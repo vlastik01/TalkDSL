@@ -12,6 +12,7 @@ public static class MauiMigrator
     public static MauiMigrationResult Migrate(string mauiProjectDir, string outputDir, bool buildNativeTargets = false)
     {
         var project = MauiProjectScanner.Scan(mauiProjectDir);
+        MauiMockData.Apply(project, Path.GetFullPath(outputDir));
         var route = FlyoutMigrationRouter.Classify(project);
         var emitted = TalkDSLMvuEmitter.Emit(project);
 
@@ -262,8 +263,70 @@ public static class MauiMigrator
             }
         }
 
+        foreach (var file in XamarinHeadFonts(mauiRoot))
+        {
+            var leaf = Path.GetFileName(file);
+            if (copied.Contains(leaf, StringComparer.OrdinalIgnoreCase)) continue;
+            try
+            {
+                File.Copy(file, Path.Combine(assetsDir, leaf), overwrite: true);
+                copied.Add(leaf);
+            }
+            catch
+            {
+                // best-effort
+            }
+        }
+
         WriteMauiFontAliases(mauiRoot, assetsDir);
         return copied;
+    }
+
+    /// <summary>
+    /// Xamarin.Forms heads link shared fonts into the app (<c>AndroidAsset</c> / <c>BundleResource</c>
+    /// / <c>Content Include="..\CommonResources\Fonts\poppins\Poppins-Regular.ttf"</c>) or keep them in Assets.
+    /// </summary>
+    private static List<string> XamarinHeadFonts(string sharedRoot)
+    {
+        var fonts = new List<string>();
+        var parent = Path.GetDirectoryName(Path.GetFullPath(sharedRoot).TrimEnd(Path.DirectorySeparatorChar));
+        if (parent is null || !Directory.Exists(parent)) return fonts;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string[] heads;
+        try { heads = Directory.GetDirectories(parent); }
+        catch { return fonts; }
+        foreach (var head in heads)
+        {
+            try
+            {
+                var csprojs = Directory.GetFiles(head, "*.csproj");
+                if (csprojs.Length == 0) continue;
+                foreach (var csproj in csprojs)
+                {
+                    foreach (Match m in Regex.Matches(
+                                 File.ReadAllText(csproj), @"Include=""(?<path>[^""]+\.(?:ttf|otf))""", RegexOptions.IgnoreCase))
+                    {
+                        var full = Path.GetFullPath(Path.Combine(head, m.Groups["path"].Value.Replace('\\', Path.DirectorySeparatorChar)));
+                        if (File.Exists(full) && seen.Add(Path.GetFileName(full)))
+                            fonts.Add(full);
+                    }
+                }
+                var assets = Path.Combine(head, "Assets");
+                if (!Directory.Exists(assets)) continue;
+                foreach (var f in Directory.GetFiles(assets, "*.*", SearchOption.AllDirectories))
+                {
+                    var ext = Path.GetExtension(f);
+                    if ((ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase) || ext.Equals(".otf", StringComparison.OrdinalIgnoreCase)) &&
+                        seen.Add(Path.GetFileName(f)))
+                        fonts.Add(f);
+                }
+            }
+            catch
+            {
+                // best-effort: unreadable or vanishing sibling folders
+            }
+        }
+        return fonts;
     }
 
     public const string FontAliasesFileName = "font-aliases.txt";
@@ -377,9 +440,22 @@ public static class MauiMigrator
         foreach (var leaf in assets)
             byStem.TryAdd(Path.GetFileNameWithoutExtension(leaf), leaf);
         if (byStem.Count == 0) return appSource;
+        // Seeded row fields shown through source: (item at: #picture) → #picture -> 'img_1' in init.
+        var sourceKeys = Regex.Matches(appSource, @"source:\s*\(+(?:item|model) at: #(?<k>[A-Za-z_][A-Za-z0-9_]*)\)")
+            .Select(m => Regex.Escape(m.Groups["k"].Value))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var seededField = sourceKeys.Count == 0
+            ? null
+            : new Regex(@"#(?:" + string.Join("|", sourceKeys) + @") -> '(?<name>[A-Za-z0-9_\-]+)'");
         var lines = appSource.Split('\n');
         for (var i = 0; i < lines.Length; i++)
         {
+            if (seededField is not null)
+                lines[i] = seededField.Replace(lines[i], m =>
+                    byStem.TryGetValue(m.Groups["name"].Value, out var leaf)
+                        ? m.Value[..(m.Groups["name"].Index - m.Index)] + leaf + "'"
+                        : m.Value);
             if (!lines[i].Contains("source: ", StringComparison.Ordinal)) continue;
             lines[i] = Regex.Replace(lines[i], @"'(?<name>[A-Za-z0-9_\-]+)'", m =>
                 byStem.TryGetValue(m.Groups["name"].Value, out var leaf) ? $"'{leaf}'" : m.Value);

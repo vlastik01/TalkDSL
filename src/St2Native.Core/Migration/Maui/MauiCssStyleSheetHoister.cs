@@ -110,8 +110,10 @@ internal static class MauiCssStyleSheetHoister
         var inline = new HashSet<string>(node.Attributes.Keys, StringComparer.OrdinalIgnoreCase);
         foreach (var (prop, value) in node.Bindings)
         {
-            // Bindings to another element's property ({Reference X}) have no model key to bind; CSS may replace them.
-            if (!value.RawExpression.Contains("Reference", StringComparison.Ordinal))
+            // Bindings to another element's property ({Reference X}) have no model key to bind; CSS may replace them,
+            // except an entry's LineColor, which the interaction hoister links to the entry's visual state.
+            if (!value.RawExpression.Contains("Reference", StringComparison.Ordinal) ||
+                value.Path.EndsWith("LineColor", StringComparison.Ordinal))
                 inline.Add(prop);
         }
 

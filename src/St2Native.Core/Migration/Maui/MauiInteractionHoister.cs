@@ -25,6 +25,7 @@ public static class MauiInteractionHoister
             HoistTree(page.RootContent, page, vm, project);
             HoistTree(page.FlyoutContent, page, vm, project);
             HoistTree(page.DetailContent, page, vm, project);
+            LinkLineColorLabels(page.RootContent);
 
             // Second pass: strip attachment subtrees after they were consumed.
             StripAttachmentSubtrees(page.RootContent);
@@ -1042,6 +1043,71 @@ public static class MauiInteractionHoister
         return baked;
     }
 
+    /// <summary>
+    /// Entry subclass with a <c>LineColor</c> visual state (the renderer draws it as the underline):
+    /// stamp the per-state colour as a model expression so the field gets a coloured underline,
+    /// and Focused/Normal follow focus.
+    /// </summary>
+    private static void StampLineColor(MauiXamlNode node, string stateKey, string setMsg, MauiStyleCatalog? catalog)
+    {
+        if (!node.VisualStateSetters.Values.Any(s => s.ContainsKey("LineColor")))
+            return;
+        string? Color(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            if (raw.Trim().StartsWith('#')) return raw.Trim();
+            return catalog?.TryResolveColorToken(raw, out var hex) == true ? hex : null;
+        }
+        var textColor = Color(node.Attributes.GetValueOrDefault("TextColor")) ?? "#FFFFFF";
+        var normal = node.VisualStateSetters.TryGetValue("Normal", out var normalSetters)
+            ? Color(normalSetters.GetValueOrDefault("LineColor")) ?? textColor
+            : textColor;
+        var expr = MauiNaming.EscapeSmalltalkString(normal);
+        foreach (var (state, setters) in node.VisualStateSetters)
+        {
+            if (state.Equals("Normal", StringComparison.OrdinalIgnoreCase) ||
+                Color(setters.GetValueOrDefault("LineColor")) is not { } color)
+                continue;
+            expr = $"(((model at: #{stateKey}) asString = '{state}') ifTrue: [ {MauiNaming.EscapeSmalltalkString(color)} ] ifFalse: [ {expr} ])";
+        }
+        node.Attributes["ssLineColorExpr"] = expr;
+        if (node.VisualStateSetters.ContainsKey("Focused"))
+            node.Attributes["ssFocusStateMsg"] = setMsg;
+        // LineColor is the only state difference: one field plus an underline replaces the match: copies.
+        if (node.VisualStateSetters.Values.All(s => s.Keys.All(k => k.Equals("LineColor", StringComparison.OrdinalIgnoreCase))))
+            node.VisualStateSetters.Clear();
+    }
+
+    /// <summary>Label <c>TextColor="{Binding LineColor, Source={Reference Entry}}"</c> takes the entry's line colour.</summary>
+    private static void LinkLineColorLabels(MauiXamlNode? root)
+    {
+        if (root is null) return;
+        var byName = new Dictionary<string, MauiXamlNode>(StringComparer.Ordinal);
+        void Index(MauiXamlNode n)
+        {
+            var name = n.Attributes.GetValueOrDefault("x:Name") ?? n.Attributes.GetValueOrDefault("Name");
+            if (!string.IsNullOrWhiteSpace(name) && n.Attributes.ContainsKey("ssLineColorExpr"))
+                byName[name] = n;
+            foreach (var c in n.Children) Index(c);
+        }
+        Index(root);
+        if (byName.Count == 0) return;
+        void Link(MauiXamlNode n)
+        {
+            if (n.Bindings.TryGetValue("TextColor", out var b) &&
+                b.Path.EndsWith("LineColor", StringComparison.Ordinal) &&
+                Regex.Match(b.RawExpression, @"Reference\s+(?<name>\w+)") is { Success: true } m &&
+                byName.TryGetValue(m.Groups["name"].Value, out var entry))
+            {
+                n.Bindings.Remove("TextColor");
+                n.Attributes.Remove("TextColor");
+                n.Attributes["ssColorExpr"] = entry.Attributes["ssLineColorExpr"];
+            }
+            foreach (var c in n.Children) Link(c);
+        }
+        Link(root);
+    }
+
     private static void HoistVisualStateManager(
         MauiXamlNode node,
         MauiPageInfo page,
@@ -1108,6 +1174,7 @@ public static class MauiInteractionHoister
 
         // Message to set visual state explicitly (used by triggers / future callers).
         var setMsg = "set" + char.ToUpperInvariant(stateKey[0]) + stateKey[1..];
+        StampLineColor(node, stateKey, setMsg, project.StyleCatalog);
         if (!vm.Commands.Any(c => c.MessageSymbol.Equals(setMsg, StringComparison.OrdinalIgnoreCase)))
         {
             var cmd = new MauiCommandInfo

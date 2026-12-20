@@ -13,6 +13,9 @@ public static class ScreenMetrics
     public static string SizeClass { get; private set; } = "expanded";
     public static string Platform { get; private set; } = "MacCatalyst";
 
+    /// <summary>MAUI phone idiom: narrower than 600, the same rule Android applies to smallestScreenWidthDp.</summary>
+    public static bool IsPhone => Width < 600;
+
     public static bool IsLandscape =>
         Orientation.Contains("landscape", StringComparison.OrdinalIgnoreCase);
 

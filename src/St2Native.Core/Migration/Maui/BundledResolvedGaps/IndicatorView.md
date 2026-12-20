@@ -8,7 +8,7 @@
 ## Implemented Smalltalk
 
 ```smalltalk
-"In init"
+"In init — bind to the CarouselView ItemsSource (Animals for ControlGallery, Notifications for SmartHotel Home)"
 #animals -> ('' mauiAnimals).
 #indicatorIndex -> 0.
 #selectedItem -> ''.

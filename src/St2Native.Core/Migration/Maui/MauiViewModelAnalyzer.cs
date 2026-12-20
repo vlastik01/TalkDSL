@@ -214,7 +214,7 @@ public static class MauiViewModelAnalyzer
                 Line = GetLine(method)
             };
 
-            AnalyzeMethodBody(method, cmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+            AnalyzeMethodBody(method, cmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
             vm.Commands.Add(cmd);
             seenCommands.Add(cmdName);
         }
@@ -263,7 +263,7 @@ public static class MauiViewModelAnalyzer
                 cmd.MethodName = targetMethod.Identifier.Text;
                 cmd.IsAsync = targetMethod.Modifiers.Any(m => m.IsKind(SyntaxKind.AsyncKeyword));
                 cmd.ParameterName = targetMethod.ParameterList.Parameters.FirstOrDefault()?.Identifier.Text;
-                AnalyzeMethodBody(targetMethod, cmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+                AnalyzeMethodBody(targetMethod, cmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
             }
             else if (firstArg is LambdaExpressionSyntax lambda)
             {
@@ -273,7 +273,7 @@ public static class MauiViewModelAnalyzer
                 else if (lambda is ParenthesizedLambdaExpressionSyntax parenLambda)
                     cmd.ParameterName = parenLambda.ParameterList.Parameters.FirstOrDefault()?.Identifier.Text;
 
-                AnalyzeStatements(ExtractLambdaStatements(lambda), cmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+                AnalyzeStatements(ExtractLambdaStatements(lambda), cmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
             }
 
             CaptureCanExecute(creation, cmd, propByClr, backingFieldToProp);
@@ -300,7 +300,8 @@ public static class MauiViewModelAnalyzer
         Dictionary<string, MauiStateProperty> propByClr,
         Dictionary<string, MauiStateProperty> backingFieldToProp,
         string relativePath,
-        List<MauiMigrationDiagnostic> diagnostics)
+        List<MauiMigrationDiagnostic> diagnostics,
+        ClassDeclarationSyntax? cls = null)
     {
         IEnumerable<StatementSyntax> statements;
         if (method.Body is not null)
@@ -310,7 +311,7 @@ public static class MauiViewModelAnalyzer
         else
             return;
 
-        AnalyzeStatements(statements, cmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+        AnalyzeStatements(statements, cmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
     }
 
     private static void AnalyzeStatements(
@@ -319,7 +320,8 @@ public static class MauiViewModelAnalyzer
         Dictionary<string, MauiStateProperty> propByClr,
         Dictionary<string, MauiStateProperty> backingFieldToProp,
         string relativePath,
-        List<MauiMigrationDiagnostic> diagnostics)
+        List<MauiMigrationDiagnostic> diagnostics,
+        ClassDeclarationSyntax? cls = null)
     {
         var stmtList = statements.ToList();
         var locals = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -336,7 +338,9 @@ public static class MauiViewModelAnalyzer
                     continue;
 
                 // Otherwise analyze the try block statements directly and note catch.
-                AnalyzeStatements(tryStmt.Block.Statements, cmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+                AnalyzeStatements(tryStmt.Block.Statements, cmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
+                if (tryStmt.Finally is not null)
+                    AnalyzeStatements(tryStmt.Finally.Block.Statements, cmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
                 continue;
             }
 
@@ -350,10 +354,10 @@ public static class MauiViewModelAnalyzer
                 }
 
                 // Handle simple conditional mutation on collection count: if (Items.Count > 0) Items.RemoveAt(...)
-                if (TryLowerCollectionCountGuard(ifStmt, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics))
+                if (TryLowerCollectionCountGuard(ifStmt, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics, cls))
                     continue;
 
-                if (TryLowerConditionalMutation(ifStmt, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics))
+                if (TryLowerConditionalMutation(ifStmt, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics, cls))
                     continue;
 
                 RecordUnsupported(stmt, cmd, "Complex conditional statement", relativePath, diagnostics);
@@ -407,6 +411,12 @@ public static class MauiViewModelAnalyzer
                         locals[v.Identifier.Text] = stExpr;
                         handled = true;
                     }
+                    else if (v.Initializer is not null &&
+                             TryLowerLoginAsyncLocal(v.Initializer.Value, out stExpr))
+                    {
+                        locals[v.Identifier.Text] = stExpr;
+                        handled = true;
+                    }
                 }
 
                 if (!handled)
@@ -437,7 +447,7 @@ public static class MauiViewModelAnalyzer
                             Line = line
                         };
                         if (remaining.Count > 0)
-                            AnalyzeStatements(remaining, followCmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+                            AnalyzeStatements(remaining, followCmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
 
                         cmd.Operations.Add(new DelayCmdOp(
                             DelayMsExpr: msExpr,
@@ -451,7 +461,7 @@ public static class MauiViewModelAnalyzer
                     continue;
                 }
 
-                if (TryLowerExpressionStatement(exprStmt.Expression, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics))
+                if (TryLowerExpressionStatement(exprStmt.Expression, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics, cls))
                     continue;
 
                 RecordUnsupported(stmt, cmd, "Unsupported C# statement", relativePath, diagnostics);
@@ -628,7 +638,8 @@ public static class MauiViewModelAnalyzer
         Dictionary<string, MauiStateProperty> backingFieldToProp,
         Dictionary<string, string> locals,
         string relativePath,
-        List<MauiMigrationDiagnostic> diagnostics)
+        List<MauiMigrationDiagnostic> diagnostics,
+        ClassDeclarationSyntax? cls = null)
     {
         // Pattern: if (Items.Count > 0) { Items.RemoveAt(Items.Count - 1); }
         if (ifStmt.Condition is BinaryExpressionSyntax bin &&
@@ -643,7 +654,7 @@ public static class MauiViewModelAnalyzer
 
             if (innerStmts.Count == 1 &&
                 innerStmts[0] is ExpressionStatementSyntax es &&
-                TryLowerExpressionStatement(es.Expression, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics))
+                TryLowerExpressionStatement(es.Expression, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics, cls))
             {
                 return true;
             }
@@ -738,12 +749,16 @@ public static class MauiViewModelAnalyzer
         Dictionary<string, MauiStateProperty> backingFieldToProp,
         Dictionary<string, string> locals,
         string relativePath,
-        List<MauiMigrationDiagnostic> diagnostics)
+        List<MauiMigrationDiagnostic> diagnostics,
+        ClassDeclarationSyntax? cls = null)
     {
         // PersonEdit.PropertyChanged += / -= is notification glue; MVU re-reads the model.
         if (expr is AssignmentExpressionSyntax notifyEarly &&
             notifyEarly.Left is MemberAccessExpressionSyntax notifyLeftEarly &&
             notifyLeftEarly.Name.Identifier.Text == "PropertyChanged")
+            return true;
+
+        if (TrySkipLoginSideEffect(expr))
             return true;
 
         // Postfix / prefix ++ / --
@@ -845,6 +860,12 @@ public static class MauiViewModelAnalyzer
                         cmd.Operations.Add(new ToggleBoolOp(target.Key));
                         return true;
                     }
+                }
+
+                if (TryLowerValidateAssignment(assign.Right, cls, propByClr, backingFieldToProp, out var validateExpr))
+                {
+                    cmd.Operations.Add(new SetPropertyOp(target.Key, validateExpr));
+                    return true;
                 }
 
                 if (TryTranslateExpr(assign.Right, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var rhs))
@@ -1127,7 +1148,8 @@ public static class MauiViewModelAnalyzer
         Dictionary<string, MauiStateProperty> backingFieldToProp,
         Dictionary<string, string> locals,
         string relativePath,
-        List<MauiMigrationDiagnostic> diagnostics)
+        List<MauiMigrationDiagnostic> diagnostics,
+        ClassDeclarationSyntax? cls = null)
     {
         if (ifStmt.Else is not null) return false;
         if (!TryTranslateExpr(ifStmt.Condition, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var cond))
@@ -1143,7 +1165,7 @@ public static class MauiViewModelAnalyzer
             ParameterName = cmd.ParameterName
         };
         var nestedDiagnostics = new List<MauiMigrationDiagnostic>();
-        AnalyzeStatements(inner, nested, propByClr, backingFieldToProp, relativePath, nestedDiagnostics);
+        AnalyzeStatements(inner, nested, propByClr, backingFieldToProp, relativePath, nestedDiagnostics, cls);
         if (nested.Operations.Count == 0 || nested.Operations.Any(o => o is UnsupportedStatementOp))
             return false;
 
@@ -1317,6 +1339,13 @@ public static class MauiViewModelAnalyzer
                     }
                 }
                 var owner = ResolveProperty(ma.Expression, propByClr, backingFieldToProp);
+                if (owner is not null &&
+                    ma.Name.Identifier.Text == "Value" &&
+                    owner.TypeName.Contains("ValidatableObject", StringComparison.Ordinal))
+                {
+                    talkDSLExpr = $"(model at: #{owner.Key}Value)";
+                    return true;
+                }
                 if (owner is not null && !owner.IsCollection)
                 {
                     talkDSLExpr = $"((model at: #{owner.Key}) at: #{MauiNaming.ToCamelCase(ma.Name.Identifier.Text)})";
@@ -1720,6 +1749,124 @@ public static class MauiViewModelAnalyzer
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// SmartHotel/eShop login: <c>await auth.LoginAsync(...)</c> succeeds for Live;
+    /// <c>LoginWithMicrosoftAsync</c> stays false until an OAuth primitive exists.
+    /// </summary>
+    private static bool TryLowerLoginAsyncLocal(ExpressionSyntax expr, out string talkDSLExpr)
+    {
+        talkDSLExpr = string.Empty;
+        var inner = expr is AwaitExpressionSyntax aw ? aw.Expression : expr;
+        if (inner is not InvocationExpressionSyntax inv ||
+            inv.Expression is not MemberAccessExpressionSyntax ma)
+            return false;
+
+        var name = ma.Name.Identifier.Text;
+        if (name == "LoginWithMicrosoftAsync")
+        {
+            talkDSLExpr = "false";
+            return true;
+        }
+
+        if (name == "LoginAsync")
+        {
+            talkDSLExpr = "true";
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TrySkipLoginSideEffect(ExpressionSyntax expr)
+    {
+        var inner = expr is AwaitExpressionSyntax aw ? aw.Expression : expr;
+        if (inner is not InvocationExpressionSyntax inv)
+            return false;
+
+        if (inv.Expression is MemberAccessExpressionSyntax ma)
+        {
+            var name = ma.Name.Identifier.Text;
+            if (name == "TrackEvent")
+                return true;
+            if (name == "Send" &&
+                ma.Expression.ToString().Contains("MessagingCenter", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryLowerValidateAssignment(
+        ExpressionSyntax rhs,
+        ClassDeclarationSyntax? cls,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        out string talkDSLExpr)
+    {
+        talkDSLExpr = string.Empty;
+        if (cls is null) return false;
+        if (rhs is not InvocationExpressionSyntax inv || inv.ArgumentList.Arguments.Count != 0)
+            return false;
+
+        var methodName = inv.Expression switch
+        {
+            IdentifierNameSyntax id => id.Identifier.Text,
+            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: IdentifierNameSyntax n } => n.Identifier.Text,
+            _ => null
+        };
+        if (!string.Equals(methodName, "Validate", StringComparison.Ordinal))
+            return false;
+
+        var checks = new List<string>();
+        foreach (var prop in propByClr.Values)
+        {
+            if (!prop.TypeName.Contains("ValidatableObject", StringComparison.Ordinal))
+                continue;
+            var valueKey = prop.Key + "Value";
+            checks.Add($"(((model at: #{valueKey}) asString trim) notEmpty)");
+            if (ClassRequiresEmail(cls, prop, backingFieldToProp))
+                checks.Add($"(((model at: #{valueKey}) asString) isValidEmail)");
+        }
+
+        if (checks.Count == 0)
+            return false;
+
+        talkDSLExpr = checks[0];
+        for (var i = 1; i < checks.Count; i++)
+            talkDSLExpr = $"({talkDSLExpr} and: [ {checks[i]} ])";
+        return true;
+    }
+
+    private static bool ClassRequiresEmail(
+        ClassDeclarationSyntax cls,
+        MauiStateProperty prop,
+        Dictionary<string, MauiStateProperty> backingFieldToProp)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { prop.ClrName, prop.Key };
+        foreach (var kv in backingFieldToProp)
+        {
+            if (kv.Value.Key.Equals(prop.Key, StringComparison.OrdinalIgnoreCase))
+                names.Add(kv.Key);
+        }
+
+        foreach (var inv in cls.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (inv.Expression is not MemberAccessExpressionSyntax add ||
+                add.Name.Identifier.Text != "Add")
+                continue;
+            if (add.Expression is not MemberAccessExpressionSyntax validations ||
+                validations.Name.Identifier.Text != "Validations")
+                continue;
+            var owner = validations.Expression.ToString().TrimStart('_');
+            if (!names.Contains(owner) && !names.Contains(validations.Expression.ToString()))
+                continue;
+            if (inv.ArgumentList.Arguments.Any(a => a.ToString().Contains("EmailRule", StringComparison.Ordinal)))
+                return true;
+        }
+
+        return false;
     }
 
     private static int GetLine(SyntaxNode node)

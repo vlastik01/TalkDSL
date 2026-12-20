@@ -222,6 +222,22 @@ public static partial class TalkDSLMvuEmitter
         /// <summary>MAUI IndicatorView + CarouselView Position dots (#indicatorIndex).</summary>
         public bool HasIndicatorCarouselDemo { get; set; }
 
+        /// <summary>CarouselView ItemsSource key that IndicatorView dots follow.</summary>
+        public string IndicatorItemsKey { get; set; } = "animals";
+
+        /// <summary>MAUI IndicatorView.MaximumVisible (ControlGallery demo uses 12).</summary>
+        public int IndicatorMaximumVisible { get; set; } = 12;
+
+        public string IndicatorIdleColor { get; set; } = "#C4B5FD";
+        public string IndicatorSelectedColor { get; set; } = "#512BD4";
+        public int IndicatorDotSize { get; set; } = 12;
+        public string? IndicatorDotsMargin { get; set; }
+        public bool IndicatorItemsHaveName { get; set; } = true;
+
+        /// <summary>FlyoutPage hosts another migrated page as Detail / Flyout.</summary>
+        public string? HostedDetailAppClassName { get; set; }
+        public string? HostedFlyoutAppClassName { get; set; }
+
         /// <summary>MAUI RefreshView pull-to-refresh + FlexLayout item cards.</summary>
         public bool HasRefreshViewDemo { get; set; }
 
@@ -245,6 +261,7 @@ public static partial class TalkDSLMvuEmitter
         public string ClassName { get; set; } = "";
         public MauiStyleCatalog? StyleCatalog { get; set; }
         public string CodeBehindText { get; set; } = "";
+        public string ViewModelText { get; set; } = "";
         public bool HasNamedSliderSource { get; set; }
         public string NamedSliderDefault { get; set; } = "0";
         public bool HasReverseOpacityBinding { get; set; }
@@ -310,7 +327,10 @@ public static partial class TalkDSLMvuEmitter
             RewritesThemeLabel = page.RewritesThemeLabel,
             RootContent = page.RootContent,
             StyleCatalog = project.StyleCatalog,
-            CodeBehindText = ReadPageCodeBehind(page)
+            CodeBehindText = ReadPageCodeBehind(page),
+            ViewModelText = page.ViewModel is { FilePath: { Length: > 0 } vmPath } && File.Exists(vmPath)
+                ? File.ReadAllText(vmPath)
+                : ""
         };
 
         if (page.ViewModel is { } vm)
@@ -338,7 +358,15 @@ public static partial class TalkDSLMvuEmitter
                                        TreeHasIndicatorCarouselDemo(page.FlyoutContent) ||
                                        TreeHasIndicatorCarouselDemo(page.DetailContent);
         if (ctx.HasIndicatorCarouselDemo)
+        {
+            CaptureIndicatorCarouselBinding(page, ctx);
             EnsureIndicatorCarouselDemoModel(ctx);
+        }
+        if (page.IsFlyoutPage)
+        {
+            ctx.HostedDetailAppClassName = HostedAppClassName(project, page.DetailHostPageName);
+            ctx.HostedFlyoutAppClassName = HostedAppClassName(project, page.FlyoutHostPageName);
+        }
         ctx.HasRefreshViewDemo = page.RootContent is not null && TreeHasRefreshViewDemo(page.RootContent);
         if (ctx.HasRefreshViewDemo)
             EnsureRefreshViewDemoModel(ctx);
@@ -516,7 +544,7 @@ public static partial class TalkDSLMvuEmitter
         sb.AppendLine();
 
         // 3. view:dispatch:
-        EmitView(cls, page, ctx, diagnostics, sb);
+        EmitView(cls, page, ctx, diagnostics, sb, project);
 
         foreach (var method in ctx.ExtraMethods)
         {
@@ -551,6 +579,12 @@ public static partial class TalkDSLMvuEmitter
     private static void CollectXamlBindings(MauiXamlNode node, PageEmitContext ctx)
     {
         var el = node.ElementName;
+        if (el is "ListView" or "CollectionView" &&
+            !ctx.UsesModalNavigation &&
+            !node.HoistedEventCommands.ContainsKey("onSelect") &&
+            !node.Attributes.ContainsKey("SelectionChanged") &&
+            !node.Attributes.ContainsKey("ssVideoSelect"))
+            TwoWaySelectedItemMessage(node, ctx);
         if (el is "Entry" or "Editor")
         {
             if (node.Bindings.TryGetValue("Text", out var tb) && tb.Path != ".")
@@ -928,7 +962,7 @@ public static partial class TalkDSLMvuEmitter
             EmitProgressBarTimerDemoUpdateBranches(sb, emittedBranches);
 
         if (ctx.HasIndicatorCarouselDemo)
-            EmitIndicatorCarouselDemoUpdateBranches(sb, emittedBranches);
+            EmitIndicatorCarouselDemoUpdateBranches(sb, ctx, emittedBranches);
 
         if (ctx.HasRefreshViewDemo)
             EmitRefreshViewDemoUpdateBranches(sb, emittedBranches);
@@ -951,7 +985,7 @@ public static partial class TalkDSLMvuEmitter
             sb.AppendLine("        ].");
         }
 
-        sb.AppendLine("        #_ -> [ model ]");
+        sb.AppendLine("        #_ -> [ " + FlyoutHostedUpdateFallback(ctx) + " ]");
         sb.AppendLine("    }");
         sb.AppendLine("]");
 
@@ -1783,17 +1817,125 @@ public static partial class TalkDSLMvuEmitter
 
     private static void EnsureIndicatorCarouselDemoModel(PageEmitContext ctx)
     {
-        var animals = ctx.EnsureProperty("Animals", isCollection: true);
-        if (string.IsNullOrWhiteSpace(animals.TalkDSLDefault) ||
-            animals.TalkDSLDefault == "#( )" ||
-            animals.TalkDSLDefault == "''")
-            animals.TalkDSLDefault = "'' mauiAnimals";
-        ctx.EnsureProperty("SelectedItem");
+        if (ctx.IndicatorItemsHaveName)
+        {
+            var animals = ctx.EnsureProperty("Animals", isCollection: true);
+            if (string.IsNullOrWhiteSpace(animals.TalkDSLDefault) ||
+                animals.TalkDSLDefault == "#( )" ||
+                animals.TalkDSLDefault == "''")
+                animals.TalkDSLDefault = "'' mauiAnimals";
+            ctx.EnsureProperty("SelectedItem");
+        }
+        else
+        {
+            ctx.EnsureProperty(ctx.IndicatorItemsKey, isCollection: true);
+        }
         var index = ctx.EnsureProperty("IndicatorIndex");
         index.TypeName = "int";
         index.TalkDSLDefault = "0";
         if (!ctx.PropsByKey.ContainsKey("status"))
             ctx.EnsureProperty("Status");
+    }
+
+    private static void CaptureIndicatorCarouselBinding(MauiPageInfo page, PageEmitContext ctx)
+    {
+        var carousel = FindPageXamlDescendant(page, "CarouselView");
+        var indicator = FindPageXamlDescendant(page, "IndicatorView");
+
+        var itemsPath = "Animals";
+        if (carousel is not null &&
+            carousel.Bindings.TryGetValue("ItemsSource", out var itemsBind) &&
+            !string.IsNullOrWhiteSpace(itemsBind.Path) &&
+            itemsBind.Path != ".")
+            itemsPath = itemsBind.Path;
+
+        ctx.IndicatorItemsKey = MauiNaming.ToCamelCase(itemsPath);
+        ctx.IndicatorItemsHaveName = itemsPath.Equals("Animals", StringComparison.OrdinalIgnoreCase);
+
+        if (indicator is null)
+            return;
+
+        if (indicator.Attributes.TryGetValue("MaximumVisible", out var maxText) &&
+            int.TryParse(maxText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var max) &&
+            max > 0)
+            ctx.IndicatorMaximumVisible = max;
+
+        if (indicator.Attributes.TryGetValue("IndicatorSize", out var sizeText) &&
+            double.TryParse(sizeText, NumberStyles.Float, CultureInfo.InvariantCulture, out var size) &&
+            size > 0)
+            ctx.IndicatorDotSize = (int)Math.Round(size);
+
+        ctx.IndicatorIdleColor = ResolveIndicatorColor(
+            indicator, "IndicatorColor", ctx.StyleCatalog, ctx.IndicatorIdleColor);
+        ctx.IndicatorSelectedColor = ResolveIndicatorColor(
+            indicator, "SelectedIndicatorColor", ctx.StyleCatalog, ctx.IndicatorSelectedColor);
+
+        if (indicator.Attributes.TryGetValue("Margin", out var margin) &&
+            !string.IsNullOrWhiteSpace(margin))
+            ctx.IndicatorDotsMargin = margin.Trim();
+        else if (!ctx.IndicatorItemsHaveName)
+            ctx.IndicatorDotsMargin = "0,0,0,8";
+    }
+
+    private static string ResolveIndicatorColor(
+        MauiXamlNode indicator,
+        string attr,
+        MauiStyleCatalog? catalog,
+        string fallback)
+    {
+        if (!indicator.Attributes.TryGetValue(attr, out var raw) || string.IsNullOrWhiteSpace(raw))
+            return fallback;
+        raw = raw.Trim();
+        if (catalog?.TryResolveColorToken(raw, out var hex) == true && !string.IsNullOrWhiteSpace(hex))
+            return hex;
+        if (raw.StartsWith('#'))
+            return raw;
+        if (raw.Equals("White", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("WhiteColor", StringComparison.OrdinalIgnoreCase))
+            return "#FFFFFF";
+        return fallback;
+    }
+
+    private static string? HostedAppClassName(MauiProjectInfo project, string? pageName)
+    {
+        if (string.IsNullOrWhiteSpace(pageName))
+            return null;
+        return project.Pages.FirstOrDefault(p =>
+            p.PageName.Equals(pageName, StringComparison.Ordinal))?.AppClassName;
+    }
+
+    private static string FlyoutHostedUpdateFallback(PageEmitContext ctx)
+    {
+        var detail = ctx.HostedDetailAppClassName;
+        var flyout = ctx.HostedFlyoutAppClassName;
+        if (string.IsNullOrWhiteSpace(detail) && string.IsNullOrWhiteSpace(flyout))
+            return "model";
+        if (!string.IsNullOrWhiteSpace(detail) && !string.IsNullOrWhiteSpace(flyout) &&
+            !detail.Equals(flyout, StringComparison.Ordinal))
+        {
+            return "| next | next := " + detail +
+                   " new update: msg model: model. (next == model) ifTrue: [ " +
+                   flyout + " new update: msg model: model ] ifFalse: [ next ]";
+        }
+        var hosted = !string.IsNullOrWhiteSpace(detail) ? detail : flyout;
+        return hosted + " new update: msg model: model";
+    }
+
+    private static MauiXamlNode? FindPageXamlDescendant(MauiPageInfo page, string elementName)
+    {
+        if (page.RootContent is not null)
+        {
+            var found = FindXamlDescendant(page.RootContent, elementName);
+            if (found is not null) return found;
+        }
+        if (page.FlyoutContent is not null)
+        {
+            var found = FindXamlDescendant(page.FlyoutContent, elementName);
+            if (found is not null) return found;
+        }
+        if (page.DetailContent is not null)
+            return FindXamlDescendant(page.DetailContent, elementName);
+        return null;
     }
 
     private static void EnsureRefreshViewDemoModel(PageEmitContext ctx)
@@ -1991,22 +2133,31 @@ public static partial class TalkDSLMvuEmitter
 
     private static void EmitIndicatorCarouselDemoUpdateBranches(
         StringBuilder sb,
+        PageEmitContext ctx,
         HashSet<string> emittedBranches)
     {
+        var itemsKey = ctx.IndicatorItemsKey;
         if (emittedBranches.Add("selectCarouselItem"))
         {
             sb.AppendLine("        #selectCarouselItem -> [");
-            sb.AppendLine("            | name animals names page next dot |");
-            sb.AppendLine("            name := (msg at: #value) asString.");
-            sb.AppendLine("            animals := (model at: #animals) ifNil: [ #( ) ].");
-            sb.AppendLine("            names := animals collect: [ :a | (a at: #name) asString ].");
-            sb.AppendLine("            page := names indexOf: name.");
-            sb.AppendLine("            (page < 1) ifTrue: [ page := 1 ].");
-            sb.AppendLine("            page := page - 1.");
-            sb.AppendLine("            dot := self dotForPage: page animals: animals.");
-            sb.AppendLine("            next := model at: #selectedItem putImmutable: name.");
-            sb.AppendLine("            next := next at: #indicatorIndex putImmutable: dot.");
-            sb.AppendLine("            next at: #status putImmutable: ('Selected ' , name)");
+            if (ctx.IndicatorItemsHaveName)
+            {
+                sb.AppendLine("            | name animals names page next dot |");
+                sb.AppendLine("            name := (msg at: #value) asString.");
+                sb.AppendLine($"            animals := (model at: #{itemsKey}) ifNil: [ #( ) ].");
+                sb.AppendLine("            names := animals collect: [ :a | (a at: #name) asString ].");
+                sb.AppendLine("            page := names indexOf: name.");
+                sb.AppendLine("            (page < 1) ifTrue: [ page := 1 ].");
+                sb.AppendLine("            page := page - 1.");
+                sb.AppendLine("            dot := self dotForPage: page animals: animals.");
+                sb.AppendLine("            next := model at: #selectedItem putImmutable: name.");
+                sb.AppendLine("            next := next at: #indicatorIndex putImmutable: dot.");
+                sb.AppendLine("            next at: #status putImmutable: ('Selected ' , name)");
+            }
+            else
+            {
+                sb.AppendLine("            model");
+            }
             sb.AppendLine("        ].");
         }
 
@@ -2016,16 +2167,23 @@ public static partial class TalkDSLMvuEmitter
             sb.AppendLine("            | idx animals page animal next |");
             sb.AppendLine("            \"From carousel scroll — highlight tracks Offset like a swipe.\"");
             sb.AppendLine("            idx := (msg at: #value) asInteger.");
-            sb.AppendLine("            animals := (model at: #animals) ifNil: [ #( ) ].");
+            sb.AppendLine($"            animals := (model at: #{itemsKey}) ifNil: [ #( ) ].");
             sb.AppendLine("            (idx < 0) ifTrue: [ idx := 0 ].");
             sb.AppendLine("            (((model at: #indicatorIndex) ifNil: [ -1 ]) = idx) ifTrue: [ ^ model ].");
             sb.AppendLine("            page := self pageForDot: idx animals: animals.");
             sb.AppendLine("            (page < 0) ifTrue: [ ^ model ].");
             sb.AppendLine("            (page >= (animals size)) ifTrue: [ ^ model ].");
-            sb.AppendLine("            animal := animals at: (page + 1).");
-            sb.AppendLine("            next := model at: #indicatorIndex putImmutable: idx.");
-            sb.AppendLine("            next := next at: #selectedItem putImmutable: ((animal at: #name) asString).");
-            sb.AppendLine("            next at: #status putImmutable: ('Selected ' , ((animal at: #name) asString))");
+            if (ctx.IndicatorItemsHaveName)
+            {
+                sb.AppendLine("            animal := animals at: (page + 1).");
+                sb.AppendLine("            next := model at: #indicatorIndex putImmutable: idx.");
+                sb.AppendLine("            next := next at: #selectedItem putImmutable: ((animal at: #name) asString).");
+                sb.AppendLine("            next at: #status putImmutable: ('Selected ' , ((animal at: #name) asString))");
+            }
+            else
+            {
+                sb.AppendLine("            model at: #indicatorIndex putImmutable: idx");
+            }
             sb.AppendLine("        ].");
         }
 
@@ -2044,12 +2202,24 @@ public static partial class TalkDSLMvuEmitter
 
     private static void EmitIndicatorCarouselDemoExtraMethods(string cls, PageEmitContext ctx)
     {
+        var itemsKey = ctx.IndicatorItemsKey;
+        var maxVisible = ctx.IndicatorMaximumVisible;
+        var dotSize = ctx.IndicatorDotSize;
+        var radius = Math.Max(1, dotSize / 2);
+        var selected = ctx.IndicatorSelectedColor.Replace("'", "''", StringComparison.Ordinal);
+        var idle = ctx.IndicatorIdleColor.Replace("'", "''", StringComparison.Ordinal);
+        var marginLine = string.IsNullOrWhiteSpace(ctx.IndicatorDotsMargin)
+            ? ""
+            : $"        margin: '{ctx.IndicatorDotsMargin.Replace("'", "''", StringComparison.Ordinal)}';\n";
+        var valignLine = string.IsNullOrWhiteSpace(ctx.IndicatorDotsMargin) && ctx.IndicatorItemsHaveName
+            ? ""
+            : "        verticalAlignment: #end;\n";
         ctx.ExtraMethods.Add(
             $"{cls} >> visibleDotCount: animals [\n" +
             "    <protocol: 'ui-views'>\n" +
             "    | count max |\n" +
             "    count := animals size.\n" +
-            "    max := 12.\n" +
+            $"    max := {maxVisible}.\n" +
             "    (count < 1) ifTrue: [ ^ 0 ].\n" +
             "    ^ (count > max) ifTrue: [ max ] ifFalse: [ count ]\n" +
             "]");
@@ -2081,7 +2251,7 @@ public static partial class TalkDSLMvuEmitter
             $"{cls} >> indicatorDots: model dispatch: dispatch [\n" +
             "    <protocol: 'ui-views'>\n" +
             "    | animals visible highlight |\n" +
-            "    animals := (model at: #animals) ifNil: [ #( ) ].\n" +
+            $"    animals := (model at: #{itemsKey}) ifNil: [ #( ) ].\n" +
             "    visible := self visibleDotCount: animals.\n" +
             "    (visible < 1) ifTrue: [ ^ HorizontalStack new yourself ].\n" +
             "    highlight := (model at: #indicatorIndex) ifNil: [ 0 ].\n" +
@@ -2090,17 +2260,19 @@ public static partial class TalkDSLMvuEmitter
             "    ^ (1 to: visible) inject: (HorizontalStack new\n" +
             "        spacing: 8;\n" +
             "        alignment: #center;\n" +
+            valignLine +
+            marginLine +
             "        pageKey: (#indicatorDots , (highlight asString));\n" +
             "        yourself) into: [ :row :i |\n" +
             "        | on |\n" +
             "        on := ((highlight + 1) = i).\n" +
             "        row add: (Card new\n" +
-            "            width: 12;\n" +
-            "            height: 12;\n" +
-            "            cornerRadius: 6;\n" +
+            $"            width: {dotSize};\n" +
+            $"            height: {dotSize};\n" +
+            $"            cornerRadius: {radius};\n" +
             "            padding: 0;\n" +
             "            borderThickness: 0;\n" +
-            "            backgroundColor: (on ifTrue: [ '#512BD4' ] ifFalse: [ '#C4B5FD' ]);\n" +
+            $"            backgroundColor: (on ifTrue: [ '{selected}' ] ifFalse: [ '{idle}' ]);\n" +
             "            onTap: [ dispatch value: #{ #type -> #swipeToIndicator. #value -> (i - 1) } ];\n" +
             "            yourself)\n" +
             "    ]\n" +
@@ -2412,7 +2584,8 @@ public static partial class TalkDSLMvuEmitter
         MauiPageInfo page,
         PageEmitContext ctx,
         List<MauiMigrationDiagnostic> diagnostics,
-        StringBuilder sb)
+        StringBuilder sb,
+        MauiProjectInfo project)
     {
         sb.AppendLine($"{cls} >> view: model dispatch: dispatch [");
         sb.AppendLine("    <protocol: 'ui-views'>");
@@ -2439,15 +2612,18 @@ public static partial class TalkDSLMvuEmitter
                 return;
             }
             // MAUI ContentPage defaults: light surfaces. Detail gets NavigationPage chrome (Menu + title).
-            var flyoutExpr = page.FlyoutContent is null
-                ? "VerticalStack new spacing: 12; padding: 16; backgroundColor: '#FFFFFF'; yourself"
-                : EnsureMauiSurface(EmitWidgetExpression(page.FlyoutContent, ctx, diagnostics, indentLevel: 2), "#FFFFFF");
-            var detailBody = page.DetailContent is null
-                ? "VerticalStack new spacing: 12; padding: 20; backgroundColor: '#FFFFFF'; yourself"
-                : EnsureMauiSurface(EmitWidgetExpression(page.DetailContent, ctx, diagnostics, indentLevel: 3), "#FFFFFF");
+            var flyoutExpr = TryHostedPageView(project, page.FlyoutHostPageName)
+                ?? (page.FlyoutContent is null
+                    ? "VerticalStack new spacing: 12; padding: 16; backgroundColor: '#FFFFFF'; yourself"
+                    : EnsureMauiSurface(EmitWidgetExpression(page.FlyoutContent, ctx, diagnostics, indentLevel: 2), "#FFFFFF"));
+            var hostedDetail = TryHostedPageView(project, page.DetailHostPageName);
+            var detailBody = hostedDetail
+                ?? (page.DetailContent is null
+                    ? "VerticalStack new spacing: 12; padding: 20; backgroundColor: '#FFFFFF'; yourself"
+                    : EnsureMauiSurface(EmitWidgetExpression(page.DetailContent, ctx, diagnostics, indentLevel: 3), "#FFFFFF"));
             var detailTitle = string.IsNullOrWhiteSpace(page.DetailTitle) ? "Detail" : page.DetailTitle!;
-            // Title="{Binding Name}" is not a literal chrome title — skip Binding-shaped titles.
-            var detailExpr = detailTitle.Contains("Binding", StringComparison.OrdinalIgnoreCase)
+            // Hosted pages already own their chrome. Title="{Binding Name}" is not a literal chrome title.
+            var detailExpr = hostedDetail is not null || detailTitle.Contains("Binding", StringComparison.OrdinalIgnoreCase)
                 ? detailBody
                 : WrapDetailWithNavigationChrome(detailBody, detailTitle);
             sb.AppendLine("    ^ Flyout new");
@@ -3146,7 +3322,7 @@ public static partial class TalkDSLMvuEmitter
         var suffix = n == 1 ? "" : n.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var rows = "bindableRows" + suffix;
         var row = "bindableRow" + suffix;
-        var expr = EmitWidgetExpression(node.ItemTemplate!, ctx, diagnostics, indentLevel + 1)
+        var expr = EmitWidgetExpression(UnwrapPlainContentView(node.ItemTemplate!), ctx, diagnostics, indentLevel + 1)
             .Replace("(model at: #", "(item at: #", StringComparison.Ordinal)
             .Replace("#value -> (model at:", "#value -> (item at:", StringComparison.Ordinal);
         var extra = new StringBuilder();
@@ -3813,6 +3989,17 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
     /// (hamburger is platform chrome; body keeps "Open menu" for explicit toggle).
     /// Skips when the Detail tree already includes a title row.
     /// </summary>
+    private static string? TryHostedPageView(MauiProjectInfo project, string? pageName)
+    {
+        if (string.IsNullOrWhiteSpace(pageName))
+            return null;
+        var hosted = project.Pages.FirstOrDefault(p =>
+            p.PageName.Equals(pageName, StringComparison.Ordinal));
+        if (hosted is null || string.IsNullOrWhiteSpace(hosted.AppClassName))
+            return null;
+        return $"{hosted.AppClassName} new view: model dispatch: dispatch";
+    }
+
     private static string WrapDetailWithNavigationChrome(string detailBody, string title)
     {
         if (DetailAlreadyHasNavigationChrome(detailBody, title))
@@ -4004,7 +4191,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (gridSpan > 1)
             stackSpacing = vItemSpace.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-        var expr = EmitWidgetExpression(node.ItemTemplate!, ctx, diagnostics, indentLevel + 1);
+        var expr = EmitWidgetExpression(UnwrapPlainContentView(node.ItemTemplate!), ctx, diagnostics, indentLevel + 1);
         expr = expr.Replace("(model at: #", "(item at: #", StringComparison.Ordinal);
         if (node.InvalidItemTemplate is not null)
         {
@@ -4029,6 +4216,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                         : ctx.HasSelectedItemColorPreview
                             ? "collectionViewSelectionChanged"
                             : null;
+        if (tap is null && !isCarousel)
+            tap = TwoWaySelectedItemMessage(node, ctx);
         if (tap is not null)
         {
             var valueExpr = isCarousel
@@ -4529,16 +4718,33 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     ? "#( )"
                     : $"(model at: #{ctx.EnsureProperty(pinsBinding.Path, isCollection: true).Key})";
                 cascades.Insert(0, $"source: (self mapUrlFor: {pinsExpr})");
+                // Every pin, fitted into view (the OSM embed page shows only one marker). The tile URL has to
+                // work without a Referer, which WebViews loading an HTML string do not send.
                 var helper =
                     $"{ctx.ClassName} >> mapUrlFor: pins [\n" +
                     "    <protocol: 'ui-views'>\n" +
-                    "    | pin lat lon |\n" +
+                    "    | markers |\n" +
                     "    ((pins == nil) or: [ pins isEmpty ]) ifTrue: [ ^ 'https://www.openstreetmap.org/export/embed.html?bbox=-180,-60,180,80&layer=mapnik' ].\n" +
-                    "    pin := pins at: 1.\n" +
+                    "    markers := pins inject: '' into: [ :acc :pin | acc , (self mapMarkerFor: pin) ].\n" +
+                    "    ^ '<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+                    "<link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\">" +
+                    "<script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\"></script>" +
+                    "<style>html,body,#map{margin:0;height:100%}</style></head><body><div id=\"map\"></div><script>" +
+                    "var map=L.map(''map'',{zoomControl:false});" +
+                    "L.tileLayer(''https://tile.openstreetmap.org/{z}/{x}/{y}.png'',{maxZoom:19,attribution:''&copy; OpenStreetMap contributors''}).addTo(map);" +
+                    "var pts=[];' , markers , 'map.fitBounds(pts,{padding:[40,40],maxZoom:15});</script></body></html>'\n" +
+                    "]\n\n" +
+                    $"{ctx.ClassName} >> mapMarkerFor: pin [\n" +
+                    "    <protocol: 'ui-views'>\n" +
+                    "    | lat lon label at |\n" +
                     "    lat := pin at: #latitude.\n" +
                     "    lon := pin at: #longitude.\n" +
                     "    (lat == nil) ifTrue: [ lat := (pin at: #position) at: #latitude. lon := (pin at: #position) at: #longitude ].\n" +
-                    "    ^ 'https://www.openstreetmap.org/export/embed.html?bbox=' , (lon - 0.05) asString , ',' , (lat - 0.05) asString , ',' , (lon + 0.05) asString , ',' , (lat + 0.05) asString , '&layer=mapnik&marker=' , lat asString , ',' , lon asString\n" +
+                    "    label := pin at: #label.\n" +
+                    "    (label == nil) ifTrue: [ label := pin at: #name ].\n" +
+                    "    (label == nil) ifTrue: [ label := '' ].\n" +
+                    "    at := '[' , lat asString , ',' , lon asString , ']'.\n" +
+                    "    ^ 'pts.push(' , at , ');L.marker(' , at , ').addTo(map).bindTooltip(\"' , label asString , '\");'\n" +
                     "]";
                 if (!ctx.ExtraMethods.Contains(helper))
                     ctx.ExtraMethods.Add(helper);
@@ -4547,7 +4753,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     node.SourceFile,
                     node.Line,
                     "Map",
-                    $"Map rendered as an OpenStreetMap WebView centered on the first pin of {pinsExpr}."));
+                    $"Map rendered as a Leaflet/OpenStreetMap WebView showing every pin of {pinsExpr}."));
                 break;
             }
 
@@ -5467,6 +5673,14 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                         var sourceExpr = $"(model at: #{prop.Key}) asString";
                         if (TryBindingFallback(srcBinding, ctx, sourceExpr, out var fallbackSource))
                             sourceExpr = fallbackSource;
+                        else if ((node.Attributes.TryGetValue("LoadingPlaceholder", out var placeholder) ||
+                                  node.Attributes.TryGetValue("ErrorPlaceholder", out placeholder)) &&
+                                 !string.IsNullOrWhiteSpace(placeholder) &&
+                                 !placeholder.TrimStart().StartsWith('{'))
+                        {
+                            // FFImageLoading CachedImage placeholder shows until the bound source loads.
+                            sourceExpr = $"({sourceExpr} isEmpty ifTrue: [ {MauiNaming.EscapeSmalltalkString(placeholder.Trim())} ] ifFalse: [ {sourceExpr} ])";
+                        }
                         cascades.Insert(0, $"source: {sourceExpr}");
                     }
                 }
@@ -5945,6 +6159,15 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (TryApplyOrEmitBoolDataTriggerWidget(widgetClass, node, cascades, pad, indentLevel, out var boolTriggerExpr))
             return boolTriggerExpr;
 
+        if (node.Attributes.TryGetValue("ssColorExpr", out var colorExpr))
+        {
+            cascades.RemoveAll(c => c.StartsWith("color:", StringComparison.Ordinal));
+            cascades.Add($"color: {colorExpr}");
+        }
+
+        if (widgetClass == "TextField" && node.Attributes.TryGetValue("ssLineColorExpr", out var lineExpr))
+            return EmitUnderlinedField(widgetClass, cascades, node, lineExpr, pad, indentLevel);
+
         // VSM / DataTrigger: wrap widget in a match: on the hoisted model key.
         if (!string.IsNullOrWhiteSpace(node.VisualStateModelKey) && node.VisualStateSetters.Count > 0)
             return EmitVisualStateWrappedWidget(widgetClass, cascades, node, pad, indentLevel);
@@ -6169,6 +6392,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         {
             cascades.Add($"opacity: {boundOpacity}");
         }
+        else if (TryEmitBoolDataTriggerOpacity(node, out var triggerOpacity))
+        {
+            cascades.Add($"opacity: {triggerOpacity}");
+        }
 
         if (ctx is not null)
             AppendBoundRotationAndScale(node, ctx, cascades);
@@ -6251,7 +6478,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             cascades.Add($"pressAnimationMs: {pressMs}");
         }
 
-        if (TryMapHorizontalAlignment(node, out var align))
+        if (TryMapIdiomAlignment(node, "HorizontalOptions", out var idiomAlign))
+            cascades.Add($"alignment: {idiomAlign}");
+        else if (TryMapHorizontalAlignment(node, out var align))
             cascades.Add($"alignment: #{align}");
         else if (TryMapFlexAlignSelf(node, out var alignSelf))
             cascades.Add($"alignment: #{alignSelf}");
@@ -6636,6 +6865,23 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             raw = hta;
         if (raw is null) return false;
         align = NormalizeMauiAlign(raw);
+        return true;
+    }
+
+    /// <summary>
+    /// <c>{OnIdiom Desktop='Center', Phone='FillAndExpand'}</c> → a <c>'' currentIdiom</c> choice,
+    /// so a phone stretches the control while desktop keeps it centred.
+    /// </summary>
+    private static bool TryMapIdiomAlignment(MauiXamlNode node, string attr, out string expr)
+    {
+        expr = "";
+        if (!node.Attributes.TryGetValue(attr, out var raw) || !OnIdiomResolver.IsOnIdiom(raw) ||
+            !OnIdiomResolver.TryResolve(raw, isPhone: true, out var phone) ||
+            !OnIdiomResolver.TryResolve(raw, isPhone: false, out var desktop))
+            return false;
+        var p = NormalizeMauiAlign(phone);
+        var d = NormalizeMauiAlign(desktop);
+        expr = p == d ? $"#{d}" : $"((('' currentIdiom) = 'phone') ifTrue: [ #{p} ] ifFalse: [ #{d} ])";
         return true;
     }
 
@@ -7097,6 +7343,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 if (justifyAlign is not null)
                     rowExpr = InjectCascadeAfterNew(rowExpr, $"alignment: #{justifyAlign}");
             }
+            // Row cross axis: AlignItems End pins the row to the bottom of its cell (sign-up footer).
+            if (!wrap && !isColumn && TryFlexRowAlignItems(node, out var rowVAlign))
+                rowExpr = InjectCascadeAfterNew(rowExpr, $"verticalAlignment: {rowVAlign}");
             return rowExpr;
         }
 
@@ -7196,6 +7445,41 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return EmitStackWithChildren("VerticalStack", ordered, ctx, diagnostics, indentLevel, spacing: 0);
     }
 
+    private static bool IsBottomOrCenterFlexRow(MauiXamlNode node)
+        => node.ElementName.Equals("FlexLayout", StringComparison.OrdinalIgnoreCase) &&
+           !(node.Attributes.TryGetValue("Direction", out var dir) && dir.StartsWith("Column", StringComparison.OrdinalIgnoreCase)) &&
+           !(node.Attributes.TryGetValue("Wrap", out var wrap) && wrap.Equals("Wrap", StringComparison.OrdinalIgnoreCase)) &&
+           TryFlexRowAlignItems(node, out _);
+
+    private static bool TryFlexRowAlignItems(MauiXamlNode node, out string expr)
+    {
+        expr = "";
+        if (!node.Attributes.TryGetValue("FlexLayout.AlignItems", out var raw) &&
+            !node.Attributes.TryGetValue("AlignItems", out raw))
+            return false;
+        static string? Map(string v) => v.Trim().ToLowerInvariant() switch
+        {
+            "end" or "flex-end" => "end",
+            "center" => "center",
+            _ => null
+        };
+        if (OnIdiomResolver.IsOnIdiom(raw))
+        {
+            if (!OnIdiomResolver.TryResolve(raw, isPhone: true, out var phone) ||
+                !OnIdiomResolver.TryResolve(raw, isPhone: false, out var desktop))
+                return false;
+            var p = Map(phone) ?? "start";
+            var d = Map(desktop) ?? "start";
+            if (p == "start" && d == "start") return false;
+            expr = p == d ? $"#{d}" : $"((('' currentIdiom) = 'phone') ifTrue: [ #{p} ] ifFalse: [ #{d} ])";
+            return true;
+        }
+        var align = Map(raw);
+        if (align is null) return false;
+        expr = $"#{align}";
+        return true;
+    }
+
     private static int GetFlexOrder(MauiXamlNode node)
     {
         foreach (var key in new[] { "FlexLayout.Order", "Order", "Flex.Order" })
@@ -7206,6 +7490,27 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// <c>&lt;DataTrigger Binding="{Binding IsEnabled}" Value="False"&gt;&lt;Setter Property="Opacity" Value="0.5"/&gt;</c>
+    /// → <c>(((model at: #isEnabled) == true) ifTrue: [ 1 ] ifFalse: [ 0.5 ])</c>.
+    /// </summary>
+    private static bool TryEmitBoolDataTriggerOpacity(MauiXamlNode node, out string expr)
+    {
+        expr = "";
+        if (string.IsNullOrWhiteSpace(node.DataTriggerBoolModelKey) ||
+            !node.VisualStateSetters.TryGetValue("Triggered", out var setters) ||
+            !setters.TryGetValue("Opacity", out var raw) ||
+            !double.TryParse(raw.Trim(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var triggered))
+            return false;
+        var lit = triggered.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var key = node.DataTriggerBoolModelKey;
+        expr = node.DataTriggerBoolExpected
+            ? $"(((model at: #{key}) == true) ifTrue: [ {lit} ] ifFalse: [ 1 ])"
+            : $"(((model at: #{key}) == true) ifTrue: [ 1 ] ifFalse: [ {lit} ])";
+        return true;
     }
 
     /// <summary>Boolean-negating converters (InverseBoolConverter, InvertedBoolConverter, NegateBooleanConverter).</summary>
@@ -7693,6 +7998,52 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         sb.Append($"{pad}    ifFalse: [ {FormatWidget(falseCascades)} ])");
         expr = sb.ToString();
         return true;
+    }
+
+    /// <summary>
+    /// Entry whose renderer draws a <c>LineColor</c> underline: the field (borderless) over a
+    /// 1px bar coloured by the visual state; focus moves the state to Focused and back to Normal.
+    /// </summary>
+    private static string EmitUnderlinedField(
+        string widgetClass,
+        List<string> cascades,
+        MauiXamlNode node,
+        string lineExpr,
+        string pad,
+        int indentLevel)
+    {
+        var field = new List<string>(cascades);
+        if (node.Attributes.TryGetValue("ssFocusStateMsg", out var focusMsg))
+        {
+            field.RemoveAll(c => c.StartsWith("onFocus:", StringComparison.Ordinal) || c.StartsWith("onBlur:", StringComparison.Ordinal));
+            field.Add($"onFocus: [ dispatch value: #{{ #type -> #{focusMsg}. #value -> 'Focused' }} ]");
+            field.Add($"onBlur: [ dispatch value: #{{ #type -> #{focusMsg}. #value -> 'Normal' }} ]");
+        }
+        // The stack carries the layout (width/alignment/margin); the field fills it.
+        var layout = field
+            .Where(c => c.StartsWith("width:", StringComparison.Ordinal) ||
+                        c.StartsWith("alignment:", StringComparison.Ordinal) ||
+                        c.StartsWith("margin:", StringComparison.Ordinal) ||
+                        c.StartsWith("rowWeight:", StringComparison.Ordinal))
+            .ToList();
+        field.RemoveAll(layout.Contains);
+        field.RemoveAll(c => c.StartsWith("borderColor:", StringComparison.Ordinal) ||
+                             c.StartsWith("focusBorderColor:", StringComparison.Ordinal));
+        field.Add("borderColor: #transparent");
+        field.Add("focusBorderColor: #transparent");
+        var inner = new string(' ', (indentLevel + 1) * 4);
+        var sb = new StringBuilder();
+        sb.AppendLine("VerticalStack new");
+        sb.AppendLine($"{pad}spacing: 0;");
+        foreach (var c in layout)
+            sb.AppendLine($"{pad}{c};");
+        sb.AppendLine($"{pad}add: ({widgetClass} new");
+        foreach (var c in field)
+            sb.AppendLine($"{inner}{c};");
+        sb.AppendLine($"{inner}yourself);");
+        sb.AppendLine($"{pad}add: (VerticalStack new height: 1; backgroundColor: {lineExpr}; yourself);");
+        sb.Append($"{pad}yourself");
+        return sb.ToString();
     }
 
     /// <summary>
@@ -8361,6 +8712,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (TryExtractColor(grid, "BackgroundColor", out var gridBg) ||
             TryExtractColor(grid, "Background", out gridBg))
             sb.AppendLine($"{pad}backgroundColor: {gridBg};");
+        if (TryExtractFirstNumber(grid, "WidthRequest", out var gridWidth))
+            sb.AppendLine($"{pad}width: {gridWidth};");
 
         var gridCascades = new List<string>();
         AppendCommonVisualProps(grid, gridCascades, diagnostics, ctx);
@@ -8375,10 +8728,16 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 sb.AppendLine($"{pad}{cascade};");
         }
 
-        foreach (var cell in grid.Children
-                     .GroupBy(c => (c.GridRow, c.GridColumn))
-                     .OrderBy(g => g.Key.GridRow)
-                     .ThenBy(g => g.Key.GridColumn))
+        var cellGroups = grid.Children.GroupBy(c => (c.GridRow, c.GridColumn)).ToList();
+        var hasOverlappingSpan = grid.Children.Any(span =>
+            (span.GridColumnSpan > 1 || span.GridRowSpan > 1) &&
+            grid.Children.Any(other => !ReferenceEquals(other, span) &&
+                other.GridColumn >= span.GridColumn && other.GridColumn < span.GridColumn + Math.Max(1, span.GridColumnSpan) &&
+                other.GridRow >= span.GridRow && other.GridRow < span.GridRow + Math.Max(1, span.GridRowSpan)));
+        IEnumerable<IGrouping<(int GridRow, int GridColumn), MauiXamlNode>> orderedCells = hasOverlappingSpan
+            ? cellGroups.OrderBy(g => grid.Children.IndexOf(g.First()))
+            : cellGroups.OrderBy(g => g.Key.GridRow).ThenBy(g => g.Key.GridColumn);
+        foreach (var cell in orderedCells)
         {
             var siblings = cell.OrderBy(c => c.GridColumn).ToList();
             string expr;
@@ -8434,6 +8793,22 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return true;
     }
 
+    /// <summary>
+    /// An inlined template control (<c>&lt;templates:SuggestionItemTemplate/&gt;</c> → ContentView) with no
+    /// props of its own: emit its content directly. A VerticalStack wrapper would give the content
+    /// unbounded height, collapsing its star rows.
+    /// </summary>
+    private static MauiXamlNode UnwrapPlainContentView(MauiXamlNode node)
+    {
+        while (node.ElementName.Equals("ContentView", StringComparison.Ordinal) &&
+               node.Children.Count == 1 &&
+               node.Bindings.Count == 0 &&
+               node.Attributes.Keys.All(k => k == MauiStyleCatalog.CustomTypeAttribute) &&
+               node.HoistedEventCommands.Count == 0)
+            node = node.Children[0];
+        return node;
+    }
+
     private static string EmitGridAsStacks(
         MauiXamlNode grid,
         PageEmitContext ctx,
@@ -8458,12 +8833,16 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             return InjectGridCellPlacement(EmitStackedGridCell(rows[0].ToList(), ctx, diagnostics, indentLevel), grid, indentLevel);
 
         // One child centered/bottomed in a plain Grid (caption bar): a stack would pin it to the top.
+        // A lone scrolling list keeps the cell's height the same way (its items' star rows need it).
         if (grid.Children.Count == 1 &&
             !grid.Attributes.ContainsKey("RowDefinitions") &&
             !grid.Attributes.ContainsKey("ColumnDefinitions") &&
-            grid.Children[0].Attributes.TryGetValue("VerticalOptions", out var onlyVOpt) &&
-            (onlyVOpt.StartsWith("Center", StringComparison.OrdinalIgnoreCase) ||
-             onlyVOpt.StartsWith("End", StringComparison.OrdinalIgnoreCase)))
+            ((grid.Children[0].Attributes.TryGetValue("VerticalOptions", out var onlyVOpt) &&
+              (onlyVOpt.StartsWith("Center", StringComparison.OrdinalIgnoreCase) ||
+               onlyVOpt.StartsWith("End", StringComparison.OrdinalIgnoreCase))) ||
+             grid.Children[0].HasItemTemplate ||
+             grid.Children[0].ElementName is "ScrollView" or "CollectionView" or "ListView" or "CarouselView" ||
+             IsBottomOrCenterFlexRow(grid.Children[0])))
         {
             var overlayPad = new string(' ', (indentLevel + 1) * 4);
             var ov = new StringBuilder();
@@ -8473,6 +8852,17 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 ov.AppendLine($"{overlayPad}{ovPadding[0]};");
             if (TryExtractColor(grid, "BackgroundColor", out var ovBg) || TryExtractColor(grid, "Background", out ovBg))
                 ov.AppendLine($"{overlayPad}backgroundColor: {ovBg};");
+            if (TryExtractFirstNumber(grid, "HeightRequest", out var ovHeight))
+                ov.AppendLine($"{overlayPad}height: {ovHeight};");
+            if (grid.Attributes.TryGetValue("VerticalOptions", out var ovVOpt))
+            {
+                var ovV = ovVOpt.StartsWith("End", StringComparison.OrdinalIgnoreCase) ? "end"
+                    : ovVOpt.StartsWith("Center", StringComparison.OrdinalIgnoreCase) ? "center"
+                    : ovVOpt.StartsWith("Start", StringComparison.OrdinalIgnoreCase) ? "start"
+                    : null;
+                if (ovV is not null)
+                    ov.AppendLine($"{overlayPad}verticalAlignment: #{ovV};");
+            }
             var ovCascades = new List<string>();
             AppendCommonVisualProps(grid, ovCascades, diagnostics, ctx);
             AppendHoistedEvents(grid, ovCascades, ctx, prefer: "onTap");
@@ -8519,6 +8909,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 cascade.StartsWith("visible:", StringComparison.Ordinal) ||
                 cascade.StartsWith("onTap:", StringComparison.Ordinal) ||
                 cascade.StartsWith("onLongPress:", StringComparison.Ordinal) ||
+                cascade.StartsWith("opacity:", StringComparison.Ordinal) ||
                 IsGridPlacementCascade(cascade))
                 sb.AppendLine($"{pad}{cascade};");
         }
@@ -8527,7 +8918,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         var rowIndex = 0;
         foreach (var rowGroup in rows)
         {
-            var rowCells = rowGroup.OrderBy(c => c.GridColumn).ToList();
+            // A cell spanning columns overlaps its neighbours, so XAML order (z-order) must survive.
+            var rowCells = rowGroup.Any(c => c.GridColumnSpan > 1)
+                ? rowGroup.ToList()
+                : rowGroup.OrderBy(c => c.GridColumn).ToList();
             // BugSweeper board cell: Board + ribbons + Play again share one Grid cell.
             // CollapseOverlayCells would keep only the last sibling and drop the Board.
             if (rowCells.Count > 1 &&
@@ -8923,6 +9317,17 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
     /// <summary>
     /// Shared emit for MAUI <c>Slider</c> / <c>Stepper</c>: value:/min:/max: (+ increment:) + onChange:.
     /// </summary>
+    /// <summary><c>Maximum="{Binding TemperatureMaximum}"</c> → model key, when its default is a number.</summary>
+    private static string? NumericBoundKey(MauiXamlNode node, string attribute, PageEmitContext ctx)
+    {
+        if (!node.Bindings.TryGetValue(attribute, out var bind) || bind.Path is "." or "" || bind.Path.Contains('.'))
+            return null;
+        var prop = ctx.EnsureProperty(bind.Path);
+        return double.TryParse(prop.TalkDSLDefault, NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+            ? prop.Key
+            : null;
+    }
+
     private static void EmitNumericRangeControl(
         MauiXamlNode node,
         PageEmitContext ctx,
@@ -8982,11 +9387,15 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
         if (TryExtractFirstNumber(node, "Minimum", out var min))
             cascades.Add($"min: {min}");
+        else if (NumericBoundKey(node, "Minimum", ctx) is { } minKey)
+            cascades.Add($"min: (model at: #{minKey})");
         else
             cascades.Add("min: 0");
 
         if (TryExtractFirstNumber(node, "Maximum", out var max))
             cascades.Add($"max: {max}");
+        else if (NumericBoundKey(node, "Maximum", ctx) is { } maxKey)
+            cascades.Add($"max: (model at: #{maxKey})");
         else
             cascades.Add("max: 1");
 
@@ -9271,6 +9680,71 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             new SetPropertyOp("selectedColor", "(msg at: #value) asString"),
             new SetPropertyOp("metrics", "((msg at: #value) asString colorConverterMetrics)"),
             new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
+    }
+
+    /// <summary>
+    /// Templated <c>ListView SelectedItem="{Binding Suggestion, Mode=TwoWay}"</c>: a row tap stores the row
+    /// (its <c>#value</c> for <c>{Binding}</c> string rows), flags <c>#selectedItem</c> on the rows when the
+    /// template reads it, and applies setter side effects such as
+    /// <c>IsNextEnabled = string.IsNullOrEmpty(suggestion) ? false : true;</c>.
+    /// </summary>
+    private static string? TwoWaySelectedItemMessage(MauiXamlNode node, PageEmitContext ctx)
+    {
+        if (node.ItemTemplate is null ||
+            !node.Bindings.TryGetValue("SelectedItem", out var sel) || sel.Path is "." or "" ||
+            !node.Bindings.TryGetValue("ItemsSource", out var items) || items.Path is "." or "")
+            return null;
+        var itemsKey = ctx.EnsureProperty(items.Path, isCollection: true).Key;
+        var selected = ctx.EnsureProperty(sel.Path);
+        var msg = "select" + char.ToUpperInvariant(selected.Key[0]) + selected.Key[1..];
+        var templateBindings = Descendants(node.ItemTemplate).SelectMany(n => n.Bindings.Values).ToList();
+        var stringRows = templateBindings.Any(b => b.Path is "." or "");
+        var value = stringRows ? "((msg at: #value) at: #value)" : "(msg at: #value)";
+        var ops = new List<MauiActionOp> { new SetPropertyOp(selected.Key, value) };
+        if (templateBindings.Any(b => b.Path == "SelectedItem"))
+        {
+            var same = stringRows ? $"((r at: #value) = {value})" : $"(r = {value})";
+            ops.Add(new SetPropertyOp(itemsKey,
+                $"((model at: #{itemsKey}) collect: [ :r | r at: #selectedItem putImmutable: {same} ])"));
+        }
+        foreach (Match side in Regex.Matches(PropertyBlock(ctx.ViewModelText, sel.Path),
+                     @"\b(?<p>[A-Z][A-Za-z0-9_]*)\s*=\s*(?:!\s*string\.IsNullOrEmpty\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*\)" +
+                     @"|string\.IsNullOrEmpty\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*\)\s*\?\s*false\s*:\s*true)\s*;"))
+        {
+            var target = ctx.EnsureProperty(side.Groups["p"].Value, isBoolean: true);
+            ops.Add(new SetPropertyOp(target.Key, $"({value} asString isEmpty not)"));
+        }
+        EnsureFlyoutCommand(ctx, "Select" + selected.Key + "Command", msg, ops.ToArray());
+        return msg;
+    }
+
+    private static IEnumerable<MauiXamlNode> Descendants(MauiXamlNode node)
+    {
+        yield return node;
+        foreach (var child in node.Children)
+        {
+            foreach (var d in Descendants(child))
+                yield return d;
+        }
+    }
+
+    /// <summary>Body of <c>public T Name { get …; set { … } }</c> in ViewModel source.</summary>
+    private static string PropertyBlock(string code, string propertyName)
+    {
+        if (string.IsNullOrEmpty(code))
+            return "";
+        var head = Regex.Match(code, @"\bpublic\s+[A-Za-z_][A-Za-z0-9_<>,\.\?\s]*\s" + Regex.Escape(propertyName) + @"\s*\{");
+        if (!head.Success)
+            return "";
+        var depth = 0;
+        for (var i = head.Index + head.Length - 1; i < code.Length; i++)
+        {
+            if (code[i] == '{')
+                depth++;
+            else if (code[i] == '}' && --depth == 0)
+                return code[(head.Index + head.Length)..i];
+        }
+        return "";
     }
 
     private static bool IsEnumPlatformPicker(MauiXamlNode node)

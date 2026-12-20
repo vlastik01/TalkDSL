@@ -659,6 +659,23 @@ public partial class MainWindow : Window
         InspectorStatusText.Text = "Inspector: Resumed device";
     }
 
+    /// <summary><c>toggleMenu</c> → symbol; <c>pushPage=#bookingView</c> → <c>#{ #type -&gt; #pushPage. #value -&gt; #bookingView }</c>.</summary>
+    internal static object SnapshotMessage(string spec)
+    {
+        var eq = spec.IndexOf('=');
+        if (eq < 0)
+            return new StSymbol(spec);
+        var raw = spec[(eq + 1)..];
+        object? value = raw.StartsWith('#') ? new StSymbol(raw[1..])
+            : long.TryParse(raw, out var n) ? n
+            : raw;
+        return new Dictionary<object, object?>
+        {
+            [new StSymbol("type")] = new StSymbol(spec[..eq]),
+            [new StSymbol("value")] = value
+        };
+    }
+
     private static object ReadDeviceDispatch(JsonElement root)
     {
         if (root.TryGetProperty("type", out var typeProp))
@@ -1067,6 +1084,13 @@ public class LiveDesktopAppWindow : Window
     private bool _suppressTextFieldBlurDispatch;
     private bool _resizeRenderPending;
     /// <summary>
+    /// A render between press and release can replace the pressed Button, so the release
+    /// never clicks (e.g. the TextBox blur fired by that press re-renders the page).
+    /// </summary>
+    private bool _pointerHeld;
+    private const string TapTargetClass = "tdsl-tap";
+    private Action? _rebuildAfterRelease;
+    /// <summary>
     /// MVU rebuilds replace ScrollViewers; keep document-order offsets so animated taps
     /// do not jump the page back to the top. Cleared when #route / #sample changes.
     /// </summary>
@@ -1093,12 +1117,26 @@ public class LiveDesktopAppWindow : Window
         // Mac Catalyst samples open near 1024×768. Match that so a side-by-side Live window shows the same page.
         Width = 1024;
         Height = 900;
+        // TALKDSL_LIVE_SIZE=412x915 opens Live at a phone size (phone idiom below 600 wide).
+        if (Environment.GetEnvironmentVariable("TALKDSL_LIVE_SIZE") is { Length: > 0 } size &&
+            size.Split('x', 'X') is [var sw, var sh] &&
+            double.TryParse(sw, System.Globalization.CultureInfo.InvariantCulture, out var sizeW) &&
+            double.TryParse(sh, System.Globalization.CultureInfo.InvariantCulture, out var sizeH))
+        {
+            Width = sizeW;
+            Height = sizeH;
+        }
         Opened += (_, _) =>
         {
             SyncScreenMetrics();
             EnqueueMvuWork(RenderCurrentModel);
             ScheduleSnapshotAndExit();
         };
+        AddHandler(PointerPressedEvent, (_, e) => _pointerHeld = (e.Source as Visual)?.GetSelfAndVisualAncestors()
+                .Any(v => v is Button || (v as Control)?.Classes.Contains(TapTargetClass) == true) == true,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, (_, _) => ReleasePointerHold(), RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerCaptureLostEvent, (_, _) => ReleasePointerHold(), RoutingStrategies.Bubble, handledEventsToo: true);
         // MAUI OnSizeAllocated / AdaptiveTrigger re-evaluate on every resize: views that read
         // Screen width (Window width: N) must follow the window, not only the 800 crossing.
         // Coalesce the drag into one render per tick; the widget diff keeps the tree mounted.
@@ -1430,6 +1468,21 @@ public class LiveDesktopAppWindow : Window
         }
     }
 
+    /// <summary><c>hotelSelected=@hotels.2</c> → the second row of <c>model at: #hotels</c> as the message value.</summary>
+    private object ResolveSnapshotRow(object msg)
+    {
+        if (msg is not Dictionary<object, object?> dict ||
+            dict.GetValueOrDefault(new StSymbol("value")) is not string spec ||
+            !spec.StartsWith('@'))
+            return msg;
+        var parts = spec[1..].Split('.');
+        if (_model is Dictionary<object, object?> model &&
+            model.GetValueOrDefault(new StSymbol(parts[0])) is System.Collections.IEnumerable rows &&
+            parts.Length == 2 && int.TryParse(parts[1], out var index))
+            dict[new StSymbol("value")] = rows.Cast<object?>().ElementAtOrDefault(index - 1);
+        return dict;
+    }
+
     private void DispatchMessage(object? msg)
     {
         if (_isClosed) return;
@@ -1641,10 +1694,18 @@ public class LiveDesktopAppWindow : Window
         var path = Environment.GetEnvironmentVariable("TALKDSL_LIVE_SNAPSHOT");
         if (string.IsNullOrWhiteSpace(path))
             return;
-        DispatcherTimer.RunOnce(() =>
+        // Comma-separated steps sent before the capture: symbol messages (e.g. toggleMenu),
+        // tap@x;y (pointer click), type@x;y=text (set TextBox text), keys@x;y=text (click, then type per key).
+        var steps = Environment.GetEnvironmentVariable("TALKDSL_LIVE_DISPATCH") is { Length: > 0 } messages
+            ? messages.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : [];
+        DispatcherTimer.RunOnce(async () =>
         {
             try
             {
+                foreach (var name in steps)
+                    await RunSnapshotStepAsync(name);
+                await Task.Delay(1500);
                 var w = Math.Max(1, (int)Math.Ceiling(Bounds.Width));
                 var h = Math.Max(1, (int)Math.Ceiling(Bounds.Height));
                 using var bitmap = new RenderTargetBitmap(new PixelSize(w, h), new Vector(96, 96));
@@ -1655,7 +1716,56 @@ public class LiveDesktopAppWindow : Window
             {
                 Environment.Exit(0);
             }
-        }, TimeSpan.FromSeconds(3));
+        }, TimeSpan.FromSeconds(1.5));
+    }
+
+    private async Task RunSnapshotStepAsync(string name)
+    {
+        var at = name.IndexOf('@');
+        if (at < 0 || name[..at] is not ("tap" or "type" or "keys"))
+        {
+            EnqueueMvuWork(() => DispatchMessage(ResolveSnapshotRow(MainWindow.SnapshotMessage(name))));
+            await Task.Delay(300);
+            return;
+        }
+        var kind = name[..at];
+        var spec = name[(at + 1)..];
+        var eq = spec.IndexOf('=');
+        var text = eq >= 0 ? spec[(eq + 1)..] : null;
+        var xy = (eq >= 0 ? spec[..eq] : spec).Split(';');
+        var point = new Point(double.Parse(xy[0]), double.Parse(xy[1]));
+        var chain = new List<Visual>();
+        for (var v = this.InputHitTest(point) as Visual; v is not null; v = v.GetVisualParent())
+            chain.Add(v);
+        Console.Error.WriteLine($"[{name}] " + string.Join(" < ", chain.Take(6).Select(v => v.GetType().Name)));
+        if (kind == "type" && chain.OfType<TextBox>().FirstOrDefault() is { } box)
+        {
+            box.Text = text;
+            await Task.Delay(300);
+            return;
+        }
+        if (chain.OfType<Control>().FirstOrDefault() is { } control)
+        {
+            var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            control.RaiseEvent(new PointerPressedEventArgs(control, pointer, this, point, 0,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
+            chain.OfType<InputElement>().FirstOrDefault(e => e.Focusable)?.Focus(NavigationMethod.Pointer);
+            await Task.Delay(120);
+            control.RaiseEvent(new PointerReleasedEventArgs(control, pointer, this, point, 0,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
+        }
+        await Task.Delay(300);
+        if (kind != "keys" || text is null)
+            return;
+        foreach (var ch in text)
+        {
+            var focused = FocusManager?.GetFocusedElement() as InputElement;
+            Console.Error.WriteLine($"[keys] '{ch}' focus={focused?.GetType().Name} text={(focused as TextBox)?.Text}");
+            focused?.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = ch.ToString() });
+            await Task.Delay(120);
+        }
+        var last = FocusManager?.GetFocusedElement();
+        Console.Error.WriteLine($"[keys] done focus={last?.GetType().Name} text={(last as TextBox)?.Text}");
     }
 
     private void SyncScreenMetrics()
@@ -1682,6 +1792,15 @@ public class LiveDesktopAppWindow : Window
         St2Native.Core.Interpreter.ScreenMetrics.Set(w, h, orient, "MacCatalyst");
     }
 
+    private void ReleasePointerHold()
+    {
+        if (!_pointerHeld) return;
+        _pointerHeld = false;
+        if (_rebuildAfterRelease is null) return;
+        // After the release has clicked; a newer render (the click's own) clears it first.
+        Dispatcher.UIThread.Post(() => _rebuildAfterRelease?.Invoke(), DispatcherPriority.Background);
+    }
+
     private void RenderCurrentModel()
     {
         SyncScreenMetrics();
@@ -1697,12 +1816,18 @@ public class LiveDesktopAppWindow : Window
         void Apply()
         {
             if (_isClosed) return;
+            _rebuildAfterRelease = null;
             // Open/close must not rebuild the page first. A full rebuild on the UI thread
             // stalls the slide, which is what makes the flyout feel like it jumps.
             if (rootWidget is StWidgetNode motionNode && TrySlideFlyout(motionNode))
             {
                 _stateBar.Text = stateText;
                 PublishScene(motionNode);
+                return;
+            }
+            if (_pointerHeld)
+            {
+                _rebuildAfterRelease = Apply;
                 return;
             }
             if (rootWidget is StWidgetNode w
@@ -4183,6 +4308,30 @@ public class LiveDesktopAppWindow : Window
                 break;
         }
 
+        // Layout containers build no tap target of their own (ListView row Grid, Overlay tile).
+        if (node.Kind is "Grid" or "Overlay" or "DockPanel"
+            && (GetProp(node, "onTap") ?? node.OnTap ?? GetProp(node, "onLongPress")) is not null)
+        {
+            var tapTarget = new Border
+            {
+                Background = Brushes.Transparent,
+                Child = control,
+                Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+                HorizontalAlignment = control.HorizontalAlignment,
+                VerticalAlignment = control.VerticalAlignment
+            };
+            control.HorizontalAlignment = HorizontalAlignment.Stretch;
+            control.VerticalAlignment = VerticalAlignment.Stretch;
+            WireMvuSelectableChrome(
+                tapTarget,
+                idleBackground: Brushes.Transparent,
+                hoverBackground: Brushes.Transparent,
+                onTap: GetProp(node, "onTap") ?? node.OnTap,
+                animateOnTap: GetProp(node, "animateOnTap"),
+                onLongPress: GetProp(node, "onLongPress"));
+            control = tapTarget;
+        }
+
         Control result = control;
         if (!handlesOwnBoxStyles)
         {
@@ -5261,8 +5410,7 @@ public class LiveDesktopAppWindow : Window
                 }
             }
         }
-        // Live is the desktop idiom (MAUI Mac Catalyst). Phone values apply on Android.
-        return OnIdiomResolver.ResolveValue(raw, isPhone: false);
+        return OnIdiomResolver.ResolveValue(raw, St2Native.Core.Interpreter.ScreenMetrics.IsPhone);
     }
 
     /// <summary>
@@ -9253,7 +9401,12 @@ public class LiveDesktopAppWindow : Window
         var pressedRotation = GetDoubleProp(node, "pressedRotation", 0);
         var hasHoverChrome = hoveredBg is not null || Math.Abs(hoveredScale - 1.0) > 0.001;
         var hasPressChrome = pressedBg is not null || Math.Abs(pressedRotation) > 0.001;
-        var hasPadding = TryGetDoubleProp(node, "padding", out var padding);
+        var hasPadding = TryParseThickness(GetProp(node, "padding"), out var paddingTh);
+        if (!hasPadding && TryGetDoubleProp(node, "padding", out var padding))
+        {
+            paddingTh = new Avalonia.Thickness(padding);
+            hasPadding = true;
+        }
         if (tap is null && longPress is null && anim is null && bg is null && !hasPadding && !hasHoverChrome && !hasPressChrome)
             return sp;
 
@@ -9273,7 +9426,7 @@ public class LiveDesktopAppWindow : Window
             VerticalAlignment = VerticalAlignment.Center
         };
         if (hasPadding)
-            border.Padding = new Avalonia.Thickness(padding);
+            border.Padding = paddingTh;
 
         WireMvuSelectableChrome(
             border,
@@ -10818,6 +10971,7 @@ public class LiveDesktopAppWindow : Window
         int pressAnimationMs = 250,
         double? pressedOpacity = null)
     {
+        target.Classes.Add(TapTargetClass);
         var hasHoverScale = Math.Abs(hoveredScale - 1.0) > 0.001;
         var hasPressedRotation = Math.Abs(pressedRotation) > 0.001;
         var hasPressedFill = pressedBackground is not null;

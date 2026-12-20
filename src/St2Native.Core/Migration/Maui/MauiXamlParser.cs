@@ -139,6 +139,13 @@ public static class MauiXamlParser
                 a.Value.Equals("False", StringComparison.OrdinalIgnoreCase))
         };
 
+        if (root.Name.LocalName.Equals("NavigationPage", StringComparison.Ordinal))
+        {
+            page.NavBarBackground = AndroidPropertyValue(root, "BarBackgroundColor");
+            page.NavBarTextColor = AndroidPropertyValue(root, "BarTextColor");
+        }
+        ReadToolbarItems(root, page);
+
         if (bindingContextObject is not null)
         {
             foreach (var attr in bindingContextObject.Attributes())
@@ -452,6 +459,14 @@ public static class MauiXamlParser
                     stack.Children.Add(UnwrapShell(child));
                 return stack;
             }
+            // Empty flyout Detail placeholders (`<ContentPage BackgroundColor="Transparent" />`)
+            // are shells, not unsupported ContentPage widgets.
+            return new MauiXamlNode
+            {
+                ElementName = "VerticalStackLayout",
+                SourceFile = node.SourceFile,
+                Line = node.Line
+            };
         }
         return node;
     }
@@ -1327,6 +1342,46 @@ public static class MauiXamlParser
         var offset = Attr("Offset");
         if (!string.IsNullOrWhiteSpace(offset))
             node.Attributes["ssShadowOffset"] = offset.Trim();
+    }
+
+    /// <summary>
+    /// Attribute value, or the Android <c>On</c> of an <c>OnPlatform</c> property element
+    /// (the migrated head is Android).
+    /// </summary>
+    private static string? AndroidPropertyValue(XElement root, string property)
+    {
+        var attr = root.Attributes().FirstOrDefault(a => a.Name.LocalName == property)?.Value?.Trim();
+        if (!string.IsNullOrEmpty(attr))
+            return attr;
+        var element = root.Elements().FirstOrDefault(e => e.Name.LocalName.EndsWith("." + property, StringComparison.Ordinal));
+        var onPlatform = element?.Elements().FirstOrDefault(e => e.Name.LocalName == "OnPlatform");
+        if (onPlatform is null)
+            return null;
+        foreach (var on in onPlatform.Elements().Where(e => e.Name.LocalName == "On"))
+        {
+            var platforms = on.Attribute("Platform")?.Value ?? "";
+            if (platforms.Split(',').Any(p => p.Trim().Equals("Android", StringComparison.OrdinalIgnoreCase)))
+                return on.Attribute("Value")?.Value?.Trim();
+        }
+        return onPlatform.Attribute("Android")?.Value?.Trim() ?? onPlatform.Attribute("Default")?.Value?.Trim();
+    }
+
+    private static readonly Regex ToolbarCommandRegex = new(@"\{\s*Binding\s+(?:Path\s*=\s*)?(?<path>[\w.]+)", RegexOptions.CultureInvariant);
+
+    private static void ReadToolbarItems(XElement root, MauiPageInfo page)
+    {
+        var items = root.Elements().FirstOrDefault(e => e.Name.LocalName.EndsWith(".ToolbarItems", StringComparison.Ordinal));
+        if (items is null)
+            return;
+        foreach (var item in items.Elements().Where(e => e.Name.LocalName == "ToolbarItem"))
+        {
+            var command = item.Attribute("Command")?.Value ?? "";
+            var match = ToolbarCommandRegex.Match(command);
+            page.ToolbarItems.Add(new MauiToolbarItem(
+                item.Attribute("Text")?.Value?.Trim() ?? "",
+                AndroidPropertyValue(item, "IconImageSource") ?? AndroidPropertyValue(item, "Icon"),
+                match.Success ? match.Groups["path"].Value : null));
+        }
     }
 
     private static int GetLine(XObject obj)

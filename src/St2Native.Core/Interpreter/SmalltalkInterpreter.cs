@@ -774,9 +774,8 @@ public class SmalltalkInterpreter
                 return System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
             if (selector == "currentPlatform")
                 return OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsWindows() ? "windows" : "linux";
-            // Live is the desktop idiom (MAUI Mac Catalyst); matches OnIdiomResolver in the browser.
             if (selector == "currentIdiom")
-                return "desktop";
+                return ScreenMetrics.IsPhone ? "phone" : "desktop";
             if (selector == "nowDateTimeDisplay")
                 return DateTime.Now.ToString(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
             if (selector == "nowDateTimeTicks")

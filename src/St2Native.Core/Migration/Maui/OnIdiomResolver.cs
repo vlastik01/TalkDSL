@@ -27,19 +27,8 @@ public static class OnIdiomResolver
     public static bool TryResolve(string? raw, bool isPhone, out string resolved)
     {
         resolved = string.Empty;
-        if (string.IsNullOrWhiteSpace(raw)) return false;
-        var match = MarkupRegex.Match(raw.Trim().Trim('\'', '"'));
-        if (!match.Success) return false;
-
-        var args = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Match arg in NamedArgRegex.Matches(match.Groups["body"].Value))
-        {
-            var value = arg.Groups["value"].Value.Trim();
-            if (value.Length >= 2 &&
-                ((value[0] == '\'' && value[^1] == '\'') || (value[0] == '"' && value[^1] == '"')))
-                value = value[1..^1];
-            args[arg.Groups["name"].Value] = value;
-        }
+        var args = ParseArgs(raw);
+        if (args is null) return false;
 
         string? picked = isPhone
             ? First(args, "Phone", "Default", "Desktop")
@@ -51,18 +40,19 @@ public static class OnIdiomResolver
 
     /// <summary>
     /// Numeric OnIdiom as a TalkDSL expression on <c>'' currentIdiom</c>, so AOT targets pick the
-    /// idiom at runtime. A side without a value takes the other side's value.
+    /// idiom at runtime. Like MAUI, an idiom without a value (and no Default) leaves the size
+    /// unset: <c>nil</c>, so a phone-less <c>WidthRequest</c> fills on a phone.
     /// </summary>
     public static bool TryNumericIntentExpression(string? raw, out string expr)
     {
         expr = string.Empty;
-        if (!TryResolve(raw, isPhone: true, out var phone) || !TryResolve(raw, isPhone: false, out var desktop))
+        var args = ParseArgs(raw);
+        if (args is null) return false;
+        var phone = First(args, "Phone", "Default");
+        var desktop = First(args, "Desktop", "Default");
+        if (phone is null && desktop is null) return false;
+        if (!TryNumberText(phone, out var phoneText) || !TryNumberText(desktop, out var desktopText))
             return false;
-        if (!double.TryParse(phone, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) ||
-            !double.TryParse(desktop, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
-            return false;
-        var phoneText = p.ToString(CultureInfo.InvariantCulture);
-        var desktopText = d.ToString(CultureInfo.InvariantCulture);
         expr = phoneText == desktopText
             ? desktopText
             : $"((('' currentIdiom) = 'phone') ifTrue: [ {phoneText} ] ifFalse: [ {desktopText} ])";
@@ -92,6 +82,34 @@ public static class OnIdiomResolver
             double.TryParse(picked, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
             return number;
         return picked;
+    }
+
+    private static Dictionary<string, string>? ParseArgs(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var match = MarkupRegex.Match(raw.Trim().Trim('\'', '"'));
+        if (!match.Success) return null;
+
+        var args = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match arg in NamedArgRegex.Matches(match.Groups["body"].Value))
+        {
+            var value = arg.Groups["value"].Value.Trim();
+            if (value.Length >= 2 &&
+                ((value[0] == '\'' && value[^1] == '\'') || (value[0] == '"' && value[^1] == '"')))
+                value = value[1..^1];
+            args[arg.Groups["name"].Value] = value;
+        }
+        return args;
+    }
+
+    private static bool TryNumberText(string? value, out string text)
+    {
+        text = "nil";
+        if (value is null) return true;
+        if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+            return false;
+        text = number.ToString(CultureInfo.InvariantCulture);
+        return true;
     }
 
     private static string? First(Dictionary<string, string> args, params string[] names)

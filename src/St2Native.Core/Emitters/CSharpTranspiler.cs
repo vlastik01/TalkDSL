@@ -668,6 +668,9 @@ public static class TalkDSLRuntime
     public static bool EndsWith(object? value, object? suffix)
         => AsString(value).EndsWith(AsString(suffix), StringComparison.Ordinal);
 
+    public static bool IncludesSubstring(object? value, object? part)
+        => AsString(value).Contains(AsString(part), StringComparison.Ordinal);
+
     public static bool Or(object? lhs, object? rhs) => Bool(lhs) || Bool(CallBlock(rhs));
 
     public static bool And(object? lhs, object? rhs) => Bool(lhs) && Bool(CallBlock(rhs));
@@ -2447,7 +2450,7 @@ internal sealed class CSharpMethodBodyTranspiler
             var symbol = expr[1..];
             if (EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
                 && ReleaseMessageCatalog.Contains(_releaseMessages, symbol))
-                return $"Msg.{ReleaseMessageCatalog.Pascal(symbol)}";
+                return $"Msg.{ReleaseMessageCatalog.CSharpMember(symbol)}";
             return $"new TalkDSLSymbol({CSharpCodegenHelpers.EscapeString(symbol)})";
         }
 
@@ -2882,6 +2885,8 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"TalkDSLRuntime.BeginsWith({recvCs}, {csArgs[0]})";
         if (selector == "endsWith:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.EndsWith({recvCs}, {csArgs[0]})";
+        if (selector == "includesSubstring:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.IncludesSubstring({recvCs}, {csArgs[0]})";
         if (selector == "or:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.Or({recvCs}, {csArgs[0]})";
         if (selector == "and:" && csArgs.Count == 1)

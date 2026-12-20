@@ -59,6 +59,18 @@ internal static class ReleaseMessageCatalog
         return char.ToUpperInvariant(symbol[0]) + symbol[1..];
     }
 
+    private static readonly HashSet<string> CSharpReservedMembers = new(StringComparer.Ordinal)
+    {
+        "Name", "Equals", "GetHashCode", "GetType", "ToString", "MemberwiseClone", "ReferenceEquals"
+    };
+
+    /// <summary><c>#name</c> → <c>Msg.Name_</c>: a static field cannot share a name with <c>Msg.Name</c> or an object member.</summary>
+    public static string CSharpMember(string symbol)
+    {
+        var pascal = Pascal(symbol);
+        return CSharpReservedMembers.Contains(pascal) ? pascal + "_" : pascal;
+    }
+
     public static void EmitKotlin(StringBuilder sb, IReadOnlyList<string> names)
     {
         if (names.Count == 0) return;
@@ -89,7 +101,7 @@ internal static class ReleaseMessageCatalog
         sb.AppendLine("    public override string ToString() => \"#\" + Name;");
         foreach (var name in names)
         {
-            sb.Append("    public static readonly Msg ").Append(Pascal(name))
+            sb.Append("    public static readonly Msg ").Append(CSharpMember(name))
                 .Append(" = new(\"").Append(name).AppendLine("\");");
         }
         sb.AppendLine("}");

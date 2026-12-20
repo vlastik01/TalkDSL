@@ -295,6 +295,9 @@ public sealed class MauiViewModelInfo
 
 public sealed record MauiEnumDataTrigger(string ModelKey, string Member, Dictionary<string, string> Setters);
 
+/// <summary>A <c>ToolbarItem</c>: icon (or text) bound to a view-model command path.</summary>
+public sealed record MauiToolbarItem(string Text, string? Icon, string? CommandPath);
+
 public sealed class MauiPageInfo
 {
     public string PageName { get; set; } = string.Empty;
@@ -328,12 +331,22 @@ public sealed class MauiPageInfo
     public string? ControlTemplateKey { get; set; }
     /// <summary>HeaderFooterPage.HeaderText baked into the page template.</summary>
     public string? HeaderText { get; set; }
+    /// <summary><c>NavigationPage</c> subclass <c>BarBackgroundColor</c> (Android value), e.g. Transparent.</summary>
+    public string? NavBarBackground { get; set; }
+    /// <summary><c>NavigationPage</c> subclass <c>BarTextColor</c>.</summary>
+    public string? NavBarTextColor { get; set; }
+    /// <summary><c>ContentPage.ToolbarItems</c>: shown at the right of the navigation bar.</summary>
+    public List<MauiToolbarItem> ToolbarItems { get; } = new();
     /// <summary>Page is a HeaderFooterPage whose template swaps on Change Theme.</summary>
     public bool UsesHeaderFooterChrome { get; set; }
     /// <summary>AccessTemplateElementPage rewrites the footer label after OnApplyTemplate.</summary>
     public bool RewritesThemeLabel { get; set; }
     public bool IsFlyoutPage { get; set; }
     public string? IsPresentedExpression { get; set; }
+    /// <summary>Migrated page hosted in <c>FlyoutPage.Flyout</c> (e.g. MenuView).</summary>
+    public string? FlyoutHostPageName { get; set; }
+    /// <summary>Migrated page hosted in <c>FlyoutPage.Detail</c>, including the page MainViewModel opens after login.</summary>
+    public string? DetailHostPageName { get; set; }
     public MauiViewModelInfo? ViewModel { get; set; }
 
     /// <summary>
@@ -352,6 +365,12 @@ public sealed class MauiPageInfo
     /// so Live reads the same keys the page view binds.
     /// </summary>
     public Dictionary<string, string> ShellSeedDefaults { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Model keys the ViewModel fills from <c>navigationData</c> in <c>InitializeAsync</c>; a push
+    /// must keep the caller's value instead of reseeding the page default.
+    /// </summary>
+    public HashSet<string> NavigationDataKeys { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Code-behind uses <c>FadeToAsync</c> on an image (Animations FadePage).
@@ -462,6 +481,9 @@ public sealed class MauiProjectInfo
     public bool UsesModalNavigation { get; set; }
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
     public MauiStyleCatalog? StyleCatalog { get; set; }
+
+    /// <summary>XAML files of reusable controls inlined into pages; their keyed resources style the inlined trees.</summary>
+    public HashSet<string> InlinedControlXamlFiles { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
     /// <summary>Code-only C# reflection ContentPage (e.g. MAUI ClassHierarchy) when no XAML page exists.</summary>
     public MauiCodeOnlyClassHierarchyInfo? CodeOnlyClassHierarchy { get; set; }

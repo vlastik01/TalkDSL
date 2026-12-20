@@ -248,6 +248,7 @@ public static class MauiProjectScanner
         // Resolve entry: prefer AppShell routes that have migrated XAML (code-only WelcomePage is skipped).
         DetectEntryFromNavigationService(project, csFiles);
         DetectMasterMenuPage(project, xamlFiles);
+        ResolveFlyoutHostedPages(project);
         ResolveEntryPage(project);
 
         // Visual style catalog + apply Style/StaticResource, then hoist Behaviors/Effects/VSM/Triggers to VM.
@@ -256,6 +257,8 @@ public static class MauiProjectScanner
         foreach (var xamlFile in Directory.GetFiles(fullRoot, "*.xaml", SearchOption.AllDirectories)
                      .Where(f => !IsIgnoredPath(fullRoot, f)))
             catalog.RegisterDeclaredKeys(xamlFile);
+        foreach (var controlXaml in project.InlinedControlXamlFiles.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+            catalog.LoadXamlResources(controlXaml, Path.GetRelativePath(fullRoot, controlXaml), project.Diagnostics);
         foreach (var page in project.Pages)
         {
             catalog.LoadXamlResources(
@@ -644,6 +647,9 @@ public static class MauiProjectScanner
         if (text.Contains("UserAppTheme", StringComparison.Ordinal))
             page.UsesUserAppTheme = true;
 
+        if (Regex.IsMatch(text, @"NavigationPage\.SetHasNavigationBar\s*\(\s*this\s*,\s*false\s*\)"))
+            page.HideNavigationBar = true;
+
         // ControlGallery ButtonDemoPage: static clickTotal + "N button click(s)" label.
         if ((text.Contains("OnButtonClicked", StringComparison.Ordinal) ||
              text.Contains("clickTotal", StringComparison.Ordinal)) &&
@@ -904,6 +910,15 @@ public static class MauiProjectScanner
 
             SeedCollectionViews(page, project.RootDirectory);
         }
+
+        // After every page is seeded: navigationData pages read rows seeded by the page that pushes them.
+        var seedsByKey = project.Pages
+            .Where(p => p.ViewModel is not null)
+            .SelectMany(p => p.ViewModel!.Properties)
+            .GroupBy(p => p.Key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => string.Join(" ", g.Select(p => p.TalkDSLDefault)), StringComparer.Ordinal);
+        foreach (var page in project.Pages)
+            ApplyEnumConverterKeys(page.RootContent, seedsByKey, EnumConverterCatalog.For(project.RootDirectory));
     }
 
     private static void SeedCollectionViews(MauiPageInfo page, string rootDirectory)
@@ -918,8 +933,383 @@ public static class MauiProjectScanner
             !string.IsNullOrWhiteSpace(page.ViewModel.FilePath) &&
             File.Exists(page.ViewModel.FilePath))
             code += "\n" + File.ReadAllText(page.ViewModel.FilePath);
+        SeedFromFakeServices(page, code, rootDirectory);
         WalkCollection(page.RootContent, page, code, rootDirectory);
+        ApplyEnumConverterColors(page.RootContent, EnumConverterCatalog.For(rootDirectory));
         StampSearchHandler(page);
+    }
+
+    /// <summary>
+    /// <c>BackgroundColor="{Binding SuggestionType, Converter={StaticResource SuggestionTypeToColorConverter}}"</c>
+    /// whose converter switches over an enum → live <c>ssBackgroundExpr</c> on the enum member name.
+    /// </summary>
+    private static void ApplyEnumConverterColors(MauiXamlNode? node, EnumConverterCatalog catalog)
+    {
+        if (node is null)
+            return;
+        if (!node.Attributes.ContainsKey("ssBackgroundExpr") &&
+            node.Bindings.TryGetValue("BackgroundColor", out var bind) &&
+            !string.IsNullOrWhiteSpace(bind.Path) && bind.Path != "." &&
+            Regex.Match(bind.RawExpression ?? "", @"Converter\s*=\s*\{\s*StaticResource\s+(?<k>[A-Za-z_][A-Za-z0-9_]*)\s*\}") is { Success: true } conv &&
+            catalog.Converters.TryGetValue(conv.Groups["k"].Value, out var map) &&
+            map.Cases.Values.All(v => v.StartsWith('#')))
+        {
+            var key = MauiNaming.ToCamelCase(bind.Path);
+            var expr = MauiNaming.EscapeSmalltalkString(map.Default is { } d && d.StartsWith('#') ? d : "#00000000");
+            foreach (var (member, color) in map.Cases.Reverse())
+                expr = $"(((model at: #{key}) asString = '{member}') ifTrue: [ '{color}' ] ifFalse: [ {expr} ])";
+            node.Attributes["ssBackgroundExpr"] = expr;
+        }
+        foreach (var child in node.Children)
+            ApplyEnumConverterColors(child, catalog);
+        ApplyEnumConverterColors(node.ItemTemplate, catalog);
+        ApplyEnumConverterColors(node.InvalidItemTemplate, catalog);
+        ApplyEnumConverterColors(node.Header, catalog);
+        ApplyEnumConverterColors(node.Footer, catalog);
+    }
+
+    /// <summary>
+    /// Inside item templates, <c>Source="{Binding Type, Converter={StaticResource NotificationTypeToIconConverter}}"</c>
+    /// reads the row key seeded with that converter's output (<see cref="EnumConverterCatalog.ConvertedKey"/>), so two
+    /// converters over the same enum field show different values.
+    /// </summary>
+    private static void ApplyEnumConverterKeys(
+        MauiXamlNode? node,
+        IReadOnlyDictionary<string, string> seedsByKey,
+        EnumConverterCatalog catalog)
+    {
+        if (node is null)
+            return;
+        if (node.ItemTemplate is not null || node.InvalidItemTemplate is not null)
+        {
+            var seeds = node.Bindings.TryGetValue("ItemsSource", out var items) &&
+                        seedsByKey.TryGetValue(MauiNaming.ToCamelCase(items.Path), out var s)
+                ? s
+                : "";
+            RewriteConvertedBindings(node.ItemTemplate, seeds, catalog);
+            RewriteConvertedBindings(node.InvalidItemTemplate, seeds, catalog);
+        }
+        foreach (var child in node.Children)
+            ApplyEnumConverterKeys(child, seedsByKey, catalog);
+        ApplyEnumConverterKeys(node.Header, seedsByKey, catalog);
+        ApplyEnumConverterKeys(node.Footer, seedsByKey, catalog);
+    }
+
+    private static void RewriteConvertedBindings(MauiXamlNode? node, string seeds, EnumConverterCatalog catalog)
+    {
+        if (node is null || seeds.Length == 0)
+            return;
+        foreach (var (attr, bind) in node.Bindings.ToList())
+        {
+            if (string.IsNullOrWhiteSpace(bind.Path) || bind.Path == "." || bind.Path.Contains('.') ||
+                (attr == "BackgroundColor" && node.Attributes.ContainsKey("ssBackgroundExpr")))
+                continue;
+            var conv = Regex.Match(bind.RawExpression ?? "",
+                @"Converter\s*=\s*\{\s*StaticResource\s+(?<k>[A-Za-z_][A-Za-z0-9_]*)\s*\}");
+            if (conv.Success && catalog.ConverterEnumTypes.ContainsKey(conv.Groups["k"].Value) &&
+                seeds.Contains("#" + EnumConverterCatalog.ConvertedKey(bind.Path, conv.Groups["k"].Value) + " ->", StringComparison.Ordinal))
+                node.Bindings[attr] = bind with { Path = bind.Path + conv.Groups["k"].Value };
+        }
+        foreach (var child in node.Children)
+            RewriteConvertedBindings(child, seeds, catalog);
+    }
+
+    /// <summary>
+    /// <c>Suggestions = await suggestionService.GetSuggestionsAsync(…)</c> with a <c>Fake*</c> class that
+    /// returns literal rows (the app's <c>UseFakes</c> path) → seed <c>#suggestions</c> from those rows.
+    /// Also follows <c>var hotels = await svc.SearchAsync(…); Hotels = hotels.ToObservableRangeCollection();</c>
+    /// and <c>new List&lt;string&gt;(cities.Select(c =&gt; c.ToString()))</c> (rows become <c>#value</c> strings
+    /// formatted by the model's interpolated <c>ToString</c>).
+    /// A collection filled by <c>foreach (var s in Suggestions) CustomPins.Add(new CustomPin { Label = s.Name, … })</c>
+    /// is seeded by projecting the seeded rows.
+    /// </summary>
+    private static void SeedFromFakeServices(MauiPageInfo page, string code, string rootDirectory)
+    {
+        var vm = page.ViewModel;
+        if (vm is null || string.IsNullOrWhiteSpace(code))
+            return;
+        foreach (Match nav in Regex.Matches(code,
+                     @"\b(?<p>[A-Z][A-Za-z0-9_]*)\s*=\s*(?:\([^()]*\)\s*)?navigationData\b"))
+        {
+            if (vm.Properties.FirstOrDefault(p => p.ClrName == nav.Groups["p"].Value) is { } navProp)
+                page.NavigationDataKeys.Add(navProp.Key);
+        }
+        var seeded = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.Ordinal);
+        foreach (var prop in vm.Properties.Where(p => p.IsCollection && p.TalkDSLDefault is "#( )" or "" or "''"))
+        {
+            var rows = FakeRowsForProperty(prop.ClrName, code, rootDirectory);
+            if (rows.Count == 0)
+                continue;
+            prop.TalkDSLDefault = SeedRows(rows);
+            seeded[prop.ClrName] = rows;
+        }
+        if (seeded.Count == 0)
+            return;
+
+        foreach (Match loop in Regex.Matches(
+                     code,
+                     @"foreach\s*\(\s*var\s+(?<v>[A-Za-z_][A-Za-z0-9_]*)\s+in\s+(?<src>[A-Za-z_][A-Za-z0-9_]*)\s*\)\s*\{\s*(?<dst>[A-Za-z_][A-Za-z0-9_]*)\.Add\s*\(\s*new\s+[A-Za-z_][A-Za-z0-9_\.]*\s*\{(?<fields>[^{}]*)\}"))
+        {
+            if (!seeded.TryGetValue(loop.Groups["src"].Value, out var sourceRows))
+                continue;
+            var target = vm.Properties.FirstOrDefault(p =>
+                p.IsCollection && p.ClrName == loop.Groups["dst"].Value && p.TalkDSLDefault is "#( )" or "" or "''");
+            if (target is null)
+                continue;
+            var v = Regex.Escape(loop.Groups["v"].Value);
+            var fields = loop.Groups["fields"].Value;
+            var projected = new List<Dictionary<string, string>>();
+            foreach (var src in sourceRows)
+            {
+                var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (Match f in Regex.Matches(fields, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*" + v + @"\.(?<m>[A-Za-z_][A-Za-z0-9_]*)\s*(?:,|$)"))
+                {
+                    if (src.TryGetValue(MauiNaming.ToCamelCase(f.Groups["m"].Value), out var value))
+                        row[MauiNaming.ToCamelCase(f.Groups["name"].Value)] = value;
+                }
+                // Position = new Position(s.Latitude, s.Longitude) → flat #latitude / #longitude.
+                var position = Regex.Match(fields,
+                    @"=\s*new\s+[A-Za-z_][A-Za-z0-9_\.]*(?:Position|Location)\s*\(\s*" + v + @"\.(?<a>[A-Za-z_][A-Za-z0-9_]*)\s*,\s*" + v + @"\.(?<b>[A-Za-z_][A-Za-z0-9_]*)\s*\)");
+                if (position.Success &&
+                    src.TryGetValue(MauiNaming.ToCamelCase(position.Groups["a"].Value), out var lat) &&
+                    src.TryGetValue(MauiNaming.ToCamelCase(position.Groups["b"].Value), out var lon))
+                {
+                    row["latitude"] = lat;
+                    row["longitude"] = lon;
+                }
+                if (row.Count > 0)
+                    projected.Add(row);
+            }
+            if (projected.Count > 0)
+                target.TalkDSLDefault = SeedRows(projected);
+        }
+    }
+
+    private static List<Dictionary<string, string>> FakeRowsForProperty(string clrName, string code, string rootDirectory)
+    {
+        var prop = Regex.Escape(clrName);
+        var direct = Regex.Match(code,
+            @"\b" + prop + @"\s*=\s*await\s+[A-Za-z_][A-Za-z0-9_]*\.(?<m>[A-Za-z_][A-Za-z0-9_]*)\s*\(");
+        if (direct.Success)
+            return HarvestFakeServiceRows(rootDirectory, direct.Groups["m"].Value).Select(r => r.Row).ToList();
+
+        foreach (Match assign in Regex.Matches(code, @"\b" + prop + @"\s*=\s*(?<rhs>[^;]+);"))
+        {
+            var rhs = assign.Groups["rhs"].Value;
+            var asText = Regex.Match(rhs,
+                @"(?<v>[A-Za-z_][A-Za-z0-9_]*)\s*\.\s*Select\s*\(\s*(?<a>[A-Za-z_][A-Za-z0-9_]*)\s*=>\s*\k<a>\s*\.\s*ToString\s*\(\s*\)\s*\)");
+            var source = asText.Success
+                ? asText
+                : Regex.Match(rhs,
+                    @"^\s*(?:new\s+[A-Za-z_][A-Za-z0-9_\.]*(?:\s*<[^()]*>)?\s*\(\s*(?<v>[A-Za-z_][A-Za-z0-9_]*)\s*\)" +
+                    @"|(?<v>[A-Za-z_][A-Za-z0-9_]*)\s*\.\s*(?:ToObservableRangeCollection|ToObservableCollection|ToList|ToArray|AsEnumerable)\s*\(\s*\))\s*$");
+            if (!source.Success)
+                continue;
+            var call = Regex.Match(code,
+                @"\b" + Regex.Escape(source.Groups["v"].Value) +
+                @"\s*=\s*await\s+[A-Za-z_][A-Za-z0-9_]*\.(?<m>[A-Za-z_][A-Za-z0-9_]*)\s*\(");
+            if (!call.Success)
+                continue;
+            var rows = HarvestFakeServiceRows(rootDirectory, call.Groups["m"].Value);
+            if (rows.Count == 0)
+                continue;
+            if (!asText.Success)
+                return rows.Select(r => r.Row).ToList();
+            var texts = new List<Dictionary<string, string>>();
+            foreach (var (type, row) in rows)
+            {
+                var text = FormatWithModelToString(rootDirectory, type, row);
+                if (text is null)
+                    return new List<Dictionary<string, string>>();
+                texts.Add(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["value"] = text });
+            }
+            return texts;
+        }
+        return new List<Dictionary<string, string>>();
+    }
+
+    /// <summary>
+    /// Rows a <c>Fake*</c> service method returns: object initializers in its body, or the static
+    /// list it returns by name (<c>return hotels;</c>, <c>return hotels.Where(…)</c>).
+    /// </summary>
+    private static List<(string Type, Dictionary<string, string> Row)> HarvestFakeServiceRows(string rootDirectory, string method)
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(rootDirectory, "Fake*.cs", SearchOption.AllDirectories))
+            {
+                if (IsIgnoredPath(rootDirectory, file))
+                    continue;
+                var text = File.ReadAllText(file);
+                var decl = Regex.Match(text,
+                    @"^[ \t]*(?:public|internal|private|protected)\b[^\n;=]*?\b" + Regex.Escape(method) + @"\s*\(",
+                    RegexOptions.Multiline);
+                if (!decl.Success)
+                    continue;
+                var body = MethodBody(text, decl.Index + decl.Length - 1);
+                if (body is null)
+                    continue;
+                var objects = TopLevelObjects(body);
+                if (objects.Count == 0 &&
+                    Regex.Match(body, @"\breturn\s+(?:Task\.FromResult\s*\(\s*)?(?<id>[A-Za-z_][A-Za-z0-9_]*)\b") is { Success: true } ret)
+                {
+                    var field = Regex.Match(text,
+                        @"\b" + Regex.Escape(ret.Groups["id"].Value) + @"\s*=\s*new\b[^;{]*\{");
+                    if (field.Success && BalancedInner(text, field.Index + field.Length - 1, out _) is { } list)
+                        objects = TopLevelObjects(list);
+                }
+                var rows = new List<(string, Dictionary<string, string>)>();
+                foreach (var (type, fields) in objects)
+                {
+                    var row = ParseRowFields(fields, rootDirectory);
+                    if (row.Count > 0)
+                        rows.Add((type, row));
+                }
+                if (rows.Count > 0)
+                    return rows;
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        return new List<(string, Dictionary<string, string>)>();
+    }
+
+    /// <summary>Body after a declaration's <c>(</c>: a <c>{ … }</c> block or an <c>=&gt; …;</c> expression.</summary>
+    private static string? MethodBody(string text, int openParen)
+    {
+        var depth = 0;
+        var i = openParen;
+        for (; i < text.Length; i++)
+        {
+            if (text[i] == '(') depth++;
+            else if (text[i] == ')' && --depth == 0) break;
+        }
+        for (i++; i < text.Length && char.IsWhiteSpace(text[i]); i++)
+        {
+        }
+        if (i >= text.Length)
+            return null;
+        if (text[i] == '{')
+            return BalancedInner(text, i, out _);
+        if (text[i] == '=' && i + 1 < text.Length && text[i + 1] == '>')
+        {
+            var end = text.IndexOf(';', i);
+            return end < 0 ? null : text[(i + 2)..end];
+        }
+        return null;
+    }
+
+    /// <summary>Text between the brace at <paramref name="open"/> and its match, skipping string literals.</summary>
+    private static string? BalancedInner(string text, int open, out int close)
+    {
+        close = -1;
+        var depth = 0;
+        for (var i = open; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c == '"')
+            {
+                for (i++; i < text.Length && text[i] != '"'; i++)
+                {
+                    if (text[i] == '\\')
+                        i++;
+                }
+                continue;
+            }
+            if (c == '\'' && i + 2 < text.Length)
+            {
+                i += text[i + 1] == '\\' ? 3 : 2;
+                continue;
+            }
+            if (c == '{')
+                depth++;
+            else if (c == '}' && --depth == 0)
+            {
+                close = i;
+                return text[(open + 1)..i];
+            }
+        }
+        return null;
+    }
+
+    private static readonly Regex ObjectInitializerStart = new(
+        @"new\s+(?<type>[A-Za-z_][A-Za-z0-9_\.]*)\s*(?:\(\s*\))?\s*\{", RegexOptions.Compiled);
+
+    /// <summary>
+    /// <c>new T { … }</c> initializers at the outer level of <paramref name="code"/> with nested blocks
+    /// (<c>Services = new List&lt;Service&gt; { … }</c>) removed from their field text.
+    /// </summary>
+    private static List<(string Type, string Fields)> TopLevelObjects(string code)
+    {
+        var objects = new List<(string, string)>();
+        var at = 0;
+        while (at < code.Length && ObjectInitializerStart.Match(code, at) is { Success: true } m)
+        {
+            var inner = BalancedInner(code, m.Index + m.Length - 1, out var close);
+            if (inner is null)
+                break;
+            var type = m.Groups["type"].Value;
+            objects.Add((type[(type.LastIndexOf('.') + 1)..], StripNestedBlocks(inner)));
+            at = close + 1;
+        }
+        return objects;
+    }
+
+    private static string StripNestedBlocks(string fields)
+    {
+        var sb = new System.Text.StringBuilder(fields.Length);
+        var at = 0;
+        while (at < fields.Length)
+        {
+            var open = fields.IndexOf('{', at);
+            if (open < 0)
+            {
+                sb.Append(fields, at, fields.Length - at);
+                break;
+            }
+            sb.Append(fields, at, open - at);
+            if (BalancedInner(fields, open, out var close) is null)
+                break;
+            at = close + 1;
+        }
+        return sb.ToString();
+    }
+
+    /// <summary><c>public override string ToString() =&gt; $"{Name}, {Country}";</c> applied to a seeded row.</summary>
+    private static string? FormatWithModelToString(string rootDirectory, string type, Dictionary<string, string> row)
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(rootDirectory, type + ".cs", SearchOption.AllDirectories))
+            {
+                if (IsIgnoredPath(rootDirectory, file))
+                    continue;
+                var fmt = Regex.Match(File.ReadAllText(file),
+                    @"string\s+ToString\s*\(\s*\)\s*(?:=>|\{\s*return)\s*\$""(?<f>[^""]*)""");
+                if (!fmt.Success)
+                    continue;
+                var missing = false;
+                var text = Regex.Replace(fmt.Groups["f"].Value, @"\{(?<p>[A-Za-z_][A-Za-z0-9_]*)\}", m =>
+                {
+                    if (row.TryGetValue(MauiNaming.ToCamelCase(m.Groups["p"].Value), out var v))
+                        return v;
+                    missing = true;
+                    return "";
+                });
+                return missing ? null : text;
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        return null;
     }
 
     private static void StampSearchHandler(MauiPageInfo page)
@@ -989,7 +1379,7 @@ public static class MauiProjectScanner
                     ? node.StaticItems
                     : HarvestXStaticRows(itemsSource ?? "", rootDirectory);
                 if (rows.Count == 0)
-                    rows = HarvestCodeBehindRows(code);
+                    rows = HarvestCodeBehindRows(code, rootDirectory);
                 if (rows.Count > 0)
                 {
                     var namesOnly = node.ItemTemplate is null && node.InvalidItemTemplate is null;
@@ -1033,24 +1423,56 @@ public static class MauiProjectScanner
         }
         if (file is null || !File.Exists(file))
             return rows;
-        return HarvestCodeBehindRows(File.ReadAllText(file));
+        return HarvestCodeBehindRows(File.ReadAllText(file), rootDirectory);
     }
 
-    private static List<Dictionary<string, string>> HarvestCodeBehindRows(string code)
+    private static List<Dictionary<string, string>> HarvestCodeBehindRows(string code, string? rootDirectory = null)
     {
         var rows = new List<Dictionary<string, string>>();
         if (string.IsNullOrWhiteSpace(code))
             return rows;
         foreach (Match block in Regex.Matches(code, @"new\s+[A-Za-z_][A-Za-z0-9_\.]*\s*\{(?<fields>[^{}]*)\}", RegexOptions.Singleline))
         {
-            var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var fields = block.Groups["fields"].Value;
+            var row = ParseRowFields(block.Groups["fields"].Value, rootDirectory);
+            if (row.Count > 0)
+                rows.Add(row);
+        }
+        return rows;
+    }
+
+    /// <summary>Marks a seeded row value as a TalkDSL expression rather than a string literal.</summary>
+    private const string SeedExpressionPrefix = "\u0001";
+
+    private static Dictionary<string, string> ParseRowFields(string fields, string? rootDirectory)
+    {
+        var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        {
             foreach (Match field in Regex.Matches(fields, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*""(?<value>[^""]*)"""))
                 row[MauiNaming.ToCamelCase(field.Groups["name"].Value)] = field.Groups["value"].Value;
-            foreach (Match field in Regex.Matches(fields, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<value>-?\d+)"))
+            foreach (Match field in Regex.Matches(fields, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<value>-?\d+(?:\.\d+)?)[fFdDmM]?\s*(?:,|$)"))
+                row[MauiNaming.ToCamelCase(field.Groups["name"].Value)] = field.Groups["value"].Value;
+            // Picture = Device.RuntimePlatform == Device.UWP ? "Assets/img_1.png" : "img_1" → mobile branch.
+            foreach (Match field in Regex.Matches(fields, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*[^,""?]+\?\s*""[^""]*""\s*:\s*""(?<value>[^""]*)"""))
                 row[MauiNaming.ToCamelCase(field.Groups["name"].Value)] = field.Groups["value"].Value;
             foreach (Match field in Regex.Matches(fields, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<value>true|false)\b", RegexOptions.IgnoreCase))
                 row[MauiNaming.ToCamelCase(field.Groups["name"].Value)] = field.Groups["value"].Value.ToLowerInvariant();
+            if (rootDirectory is not null)
+            {
+                foreach (Match field in Regex.Matches(fields, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?<type>[A-Z][A-Za-z0-9_]*)\.(?<member>[A-Z][A-Za-z0-9_]*)\s*(?:,|$)"))
+                {
+                    var enums = EnumConverterCatalog.For(rootDirectory);
+                    var type = field.Groups["type"].Value;
+                    if (!enums.IsEnum(type))
+                        continue;
+                    var member = field.Groups["member"].Value;
+                    row[MauiNaming.ToCamelCase(field.Groups["name"].Value)] = enums.Convert(type, member) ?? member;
+                    foreach (var (converter, converterEnum) in enums.ConverterEnumTypes)
+                    {
+                        if (converterEnum == type && enums.Converters[converter].Cases.TryGetValue(member, out var converted))
+                            row[EnumConverterCatalog.ConvertedKey(field.Groups["name"].Value, converter)] = converted;
+                    }
+                }
+            }
             var born = Regex.Match(fields, @"DateOfBirth\s*=\s*new\s+DateTime\s*\(\s*(?<y>\d+)\s*,\s*(?<m>\d+)\s*,\s*(?<d>\d+)\s*\)");
             if (born.Success)
             {
@@ -1061,10 +1483,10 @@ public static class MauiProjectScanner
                 row["dateOfBirth"] = date.ToString("d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
                 row["dateOfBirthYear"] = born.Groups["y"].Value;
             }
-            if (row.Count > 0)
-                rows.Add(row);
+            foreach (Match field in Regex.Matches(fields, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*DateTime\s*\.\s*(?:Today|Now)\b"))
+                row[MauiNaming.ToCamelCase(field.Groups["name"].Value)] = SeedExpressionPrefix + "'' todayDateString";
         }
-        return rows;
+        return row;
     }
 
     private static string SeedRows(List<Dictionary<string, string>> rows)
@@ -1082,10 +1504,14 @@ public static class MauiProjectScanner
 
     private static string SeedLiteral(string key, string value)
     {
+        if (value.StartsWith(SeedExpressionPrefix, StringComparison.Ordinal))
+            return value[SeedExpressionPrefix.Length..];
         if (key.EndsWith("Year", StringComparison.OrdinalIgnoreCase) &&
             int.TryParse(value, out _))
             return value;
         if (int.TryParse(value, out _) && !key.Equals("name", StringComparison.OrdinalIgnoreCase))
+            return value;
+        if (Regex.IsMatch(value, @"^-?\d+\.\d+$") && !key.Equals("name", StringComparison.OrdinalIgnoreCase))
             return value;
         if (value.Equals("true", StringComparison.OrdinalIgnoreCase) ||
             value.Equals("false", StringComparison.OrdinalIgnoreCase))
@@ -1271,7 +1697,15 @@ public static class MauiProjectScanner
                         break;
                     }
                     var key = TalkDSLNavStackEmitter.PageKey(page.PageName);
-                    ops[i] = new SetPropertyOp("stack", $"((model at: #stack) addImmutable: #{key})");
+                    // SmartHotel/eShop NavigationService replaces the window root for Login/Main.
+                    var replaceRoot = page.PageName.Equals("MainView", StringComparison.OrdinalIgnoreCase) ||
+                                      page.PageName.Equals("LoginView", StringComparison.OrdinalIgnoreCase) ||
+                                      page.IsFlyoutPage;
+                    ops[i] = new SetPropertyOp(
+                        "stack",
+                        replaceRoot
+                            ? $"(#( ) addImmutable: #{key})"
+                            : $"((model at: #stack) addImmutable: #{key})");
                     lowered++;
                     break;
                 }
@@ -1405,6 +1839,59 @@ public static class MauiProjectScanner
         }
     }
 
+    /// <summary>
+    /// Flyout slots that name another migrated page (<c>&lt;views:MenuView/&gt;</c>) host that
+    /// page. An empty Detail placeholder is filled from <c>InitializeAsync</c>
+    /// <c>NavigateToAsync&lt;HomeViewModel&gt;</c> (SmartHotel MainView).
+    /// </summary>
+    private static void ResolveFlyoutHostedPages(MauiProjectInfo project)
+    {
+        foreach (var flyout in project.Pages.Where(p => p.IsFlyoutPage))
+        {
+            flyout.FlyoutHostPageName = HostedPageName(project, flyout.FlyoutContent);
+            flyout.DetailHostPageName = HostedPageName(project, flyout.DetailContent)
+                ?? DetectFlyoutDetailFromInitialize(project, flyout);
+        }
+    }
+
+    private static string? HostedPageName(MauiProjectInfo project, MauiXamlNode? node)
+    {
+        if (node is null || string.IsNullOrWhiteSpace(node.ElementName))
+            return null;
+        var page = project.Pages.FirstOrDefault(p =>
+            p.PageName.Equals(node.ElementName, StringComparison.Ordinal));
+        return page?.PageName;
+    }
+
+    private static string? DetectFlyoutDetailFromInitialize(MauiProjectInfo project, MauiPageInfo flyout)
+    {
+        if (!IsEmptyFlyoutSlot(flyout.DetailContent))
+            return null;
+        var vmPath = flyout.ViewModel?.FilePath;
+        if (string.IsNullOrWhiteSpace(vmPath) || !File.Exists(vmPath))
+            return null;
+        string text;
+        try { text = File.ReadAllText(vmPath); }
+        catch { return null; }
+        var initAt = text.IndexOf("InitializeAsync", StringComparison.Ordinal);
+        if (initAt < 0)
+            return null;
+        foreach (Match nav in Regex.Matches(text[initAt..], @"NavigateToAsync<(?<vm>\w+)>"))
+        {
+            var page = FindPageForNavigationTarget(project, nav.Groups["vm"].Value);
+            if (page is not null && !page.IsFlyoutPage)
+                return page.PageName;
+        }
+        return null;
+    }
+
+    private static bool IsEmptyFlyoutSlot(MauiXamlNode? node)
+    {
+        if (node is null) return true;
+        if (node.Children.Count > 0) return false;
+        return node.ElementName is "ContentPage" or "VerticalStackLayout" or "NavigationPage";
+    }
+
     private static void NormalizeCustomControls(
         MauiProjectInfo project, IReadOnlyList<string> csFiles, IReadOnlyList<string> xamlFiles)
     {
@@ -1502,6 +1989,7 @@ public static class MauiProjectScanner
                 {
                     var name = node.ElementName;
                     inlined.TryAdd(name, control.Rel);
+                    project.InlinedControlXamlFiles.Add(control.Path);
                     WireCodeBehindTapCommands(node, parsed.Value.Content, control.Path + ".cs");
                     node.ElementName = "ContentView";
                     node.Children.Clear();
@@ -1732,5 +2220,143 @@ public static class MauiProjectScanner
     {
         var rel = Path.GetRelativePath(root, filePath).Replace('\\', '/');
         return rel.StartsWith("Platforms/", StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>
+/// Project enums plus <c>IValueConverter</c> switches that map each member to a string
+/// (<c>case MenuItemType.Home: return "ic_home.png";</c>). Seeded list rows hold the
+/// converted value because the item template binds the enum through that converter.
+/// </summary>
+internal sealed class EnumConverterCatalog
+{
+    private static readonly Dictionary<string, EnumConverterCatalog> Cache = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _enums = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _converted = new(StringComparer.Ordinal);
+
+    public static EnumConverterCatalog For(string rootDirectory)
+    {
+        lock (Cache)
+        {
+            if (!Cache.TryGetValue(rootDirectory, out var catalog))
+            {
+                catalog = new EnumConverterCatalog(rootDirectory);
+                Cache[rootDirectory] = catalog;
+            }
+            return catalog;
+        }
+    }
+
+    public bool IsEnum(string type) => _enums.Contains(type);
+
+    /// <summary>Converter class → enum member → returned value (string or <c>#hex</c>), plus the fallback return.</summary>
+    public Dictionary<string, (Dictionary<string, string> Cases, string? Default)> Converters { get; } = new(StringComparer.Ordinal);
+
+    public string? Convert(string type, string member)
+        => _converted.TryGetValue(type + "." + member, out var v) ? v : null;
+
+    private void IngestConverterClass(string text)
+    {
+        var cls = Regex.Match(text, @"class\s+(?<c>[A-Za-z_][A-Za-z0-9_]*)\s*:\s*IValueConverter");
+        if (!cls.Success)
+            return;
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (Match f in Regex.Matches(text, @"(?<f>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*Color\.FromHex\(\s*""(?<v>#[0-9A-Fa-f]+)""\s*\)"))
+            fields[f.Groups["f"].Value] = f.Groups["v"].Value;
+        string? Resolve(string ret)
+        {
+            ret = MobileReturnBranch(ret);
+            var hex = Regex.Match(ret, @"^Color\.FromHex\(\s*""(?<v>#[0-9A-Fa-f]+)""\s*\)$");
+            if (hex.Success) return hex.Groups["v"].Value;
+            var lit = Regex.Matches(ret, "\"(?<s>[^\"]*)\"");
+            if (lit.Count > 0 && !ret.Contains('(')) return lit[^1].Groups["s"].Value;
+            return fields.TryGetValue(ret, out var v) ? v : null;
+        }
+        var convertEnd = text.IndexOf("ConvertBack", StringComparison.Ordinal);
+        var body = convertEnd > 0 ? text[..convertEnd] : text;
+        var cases = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? enumType = null;
+        foreach (Match c in Regex.Matches(body,
+                     @"case\s+(?<type>[A-Za-z_][A-Za-z0-9_]*)\.(?<member>[A-Za-z_][A-Za-z0-9_]*)\s*:\s*return\s+(?<ret>[^;]+);"))
+        {
+            if (_enums.Contains(c.Groups["type"].Value) && Resolve(c.Groups["ret"].Value) is { } v)
+            {
+                cases[c.Groups["member"].Value] = v;
+                enumType ??= c.Groups["type"].Value;
+            }
+        }
+        if (cases.Count == 0)
+            return;
+        var returns = Regex.Matches(body, @"return\s+(?<ret>[^;]+);");
+        var fallback = returns.Count > 0 ? Resolve(returns[^1].Groups["ret"].Value) : null;
+        Converters[cls.Groups["c"].Value] = (cases, fallback);
+        if (enumType is not null)
+            ConverterEnumTypes[cls.Groups["c"].Value] = enumType;
+    }
+
+    /// <summary>Row key holding <paramref name="property"/> already passed through <paramref name="converter"/>.</summary>
+    public static string ConvertedKey(string property, string converter)
+        => MauiNaming.ToCamelCase(property + converter);
+
+    /// <summary>Converter class → the enum its <c>case</c> labels switch over.</summary>
+    public Dictionary<string, string> ConverterEnumTypes { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// <c>Device.RuntimePlatform == Device.UWP ? uwp : mobile</c> → mobile branch;
+    /// <c>string.Format("ic_room{0}", parameter ?? string.Empty)</c> → <c>"ic_room"</c> (no parameter).
+    /// </summary>
+    private static string MobileReturnBranch(string ret)
+    {
+        ret = ret.Trim();
+        var platform = Regex.Match(ret,
+            @"^Device\.RuntimePlatform\s*==\s*Device\.UWP\s*\?\s*(?:string\.Format\([^()]*\)|""[^""]*"")\s*:\s*(?<m>.+)$");
+        if (platform.Success)
+            ret = platform.Groups["m"].Value.Trim();
+        var format = Regex.Match(ret,
+            @"^string\.Format\(\s*""(?<f>[^""]*)""\s*,\s*parameter\s*\?\?\s*string\.Empty\s*\)$");
+        return format.Success ? "\"" + format.Groups["f"].Value.Replace("{0}", "") + "\"" : ret;
+    }
+
+    private EnumConverterCatalog(string rootDirectory)
+    {
+        IEnumerable<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(rootDirectory, "*.cs", SearchOption.AllDirectories)
+                .Where(f => !f.Replace('\\', '/').Split('/').Any(seg =>
+                    seg is "bin" or "obj" or "Generated" || seg.EndsWith("-TalkDSL", StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+        catch
+        {
+            return;
+        }
+        var converterTexts = new List<string>();
+        foreach (var file in files)
+        {
+            string text;
+            try { text = File.ReadAllText(file); }
+            catch { continue; }
+            foreach (Match m in Regex.Matches(text, @"\benum\s+(?<n>[A-Za-z_][A-Za-z0-9_]*)"))
+                _enums.Add(m.Groups["n"].Value);
+            if (text.Contains("IValueConverter", StringComparison.Ordinal))
+                converterTexts.Add(text);
+        }
+        foreach (var text in converterTexts)
+        {
+            foreach (Match c in Regex.Matches(
+                         text,
+                         @"case\s+(?<type>[A-Za-z_][A-Za-z0-9_]*)\.(?<member>[A-Za-z_][A-Za-z0-9_]*)\s*:\s*return\s+(?<ret>[^;]+);"))
+            {
+                var type = c.Groups["type"].Value;
+                if (!_enums.Contains(type) || c.Groups["ret"].Value.Contains("Color", StringComparison.Ordinal))
+                    continue;
+                var literals = Regex.Matches(MobileReturnBranch(c.Groups["ret"].Value), "\"(?<s>[^\"]*)\"");
+                if (literals.Count == 0)
+                    continue;
+                _converted.TryAdd(type + "." + c.Groups["member"].Value, literals[^1].Groups["s"].Value);
+            }
+            IngestConverterClass(text);
+        }
     }
 }
