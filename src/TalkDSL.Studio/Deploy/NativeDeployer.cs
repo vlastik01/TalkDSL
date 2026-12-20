@@ -4,8 +4,9 @@ using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Emitters;
 using St2Native.Core.Workspace;
+using TalkDSL.Shared.Desktop;
 
-namespace SmalltalkBrowser.Deploy;
+namespace TalkDSL.Studio.Deploy;
 
 public sealed class NativeDeployResult
 {
@@ -406,7 +407,7 @@ public static class NativeDeployer
         CancellationToken ct)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            return Fail("Mac deploy requires running Smalltalk Browser on macOS.");
+            return Fail("Mac deploy requires running TalkDSL Studio on macOS.");
 
         var swiftDir = Path.Combine(baseOut, "Swift");
         var packageSwift = Path.Combine(swiftDir, "Package.swift");
@@ -441,7 +442,7 @@ public static class NativeDeployer
         CancellationToken ct)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            return Fail("Windows deploy requires running Smalltalk Browser on Windows.");
+            return Fail("Windows deploy requires running TalkDSL Studio on Windows.");
 
         var desktopDir = Path.Combine(baseOut, "CSharpDesktop");
         var csproj = Directory.GetFiles(desktopDir, "*.csproj").FirstOrDefault();
@@ -464,7 +465,7 @@ public static class NativeDeployer
         CancellationToken ct)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            return Fail("iOS deploy requires running Smalltalk Browser on macOS.");
+            return Fail("iOS deploy requires running TalkDSL Studio on macOS.");
 
         var iosDir = Path.Combine(baseOut, "SwiftIOS");
         if (!Directory.Exists(iosDir))

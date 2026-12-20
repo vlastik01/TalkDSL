@@ -26,8 +26,8 @@ public class VideoPlaybackHostTests
         var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "VideoPlayback");
         Assert.True(row.Live && row.Swift && row.Kotlin);
 
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "LiveVideoControl.cs"));
-        var native = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "Native", "LiveVideo", "LiveVideo.swift"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "LiveVideoControl.cs"));
+        var native = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "Native", "LiveVideo", "LiveVideo.swift"));
         var kotlin = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "KotlinAndroidEmitter.cs"));
         var swift = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "SwiftEmitter.cs"));
         Assert.Contains("NativeControlHost", live, StringComparison.Ordinal);
@@ -56,7 +56,7 @@ public class VideoPlaybackHostTests
             Assert.True(row.Live && row.Swift && row.Kotlin, subject);
         }
 
-        var native = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "Native", "LiveVideo", "LiveVideo.swift"));
+        var native = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "Native", "LiveVideo", "LiveVideo.swift"));
         var kotlin = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "KotlinAndroidEmitter.cs"));
         var swift = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "SwiftEmitter.cs"));
         Assert.Contains("TalkDSL_Video_SetCallback", native, StringComparison.Ordinal);

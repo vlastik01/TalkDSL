@@ -968,7 +968,7 @@ public static class MauiMigrator
 
         sb.AppendLine("## Next Steps");
         sb.AppendLine();
-        sb.AppendLine($"1. Open `{result.OutputDirectory}` in `SmalltalkBrowser` or run `dotnet run --project src/St2Native.Cli -- \"{result.OutputDirectory}\"` to emit Swift, Kotlin, C#, and C# Desktop targets.");
+        sb.AppendLine($"1. Open `{result.OutputDirectory}` in `TalkDSL.Studio` or run `dotnet run --project src/St2Native.Cli -- \"{result.OutputDirectory}\"` to emit Swift, Kotlin, C#, and C# Desktop targets.");
         sb.AppendLine("2. Review **Migration Gaps** (and `MigrationGaps/*.md`) — implement Suggested Smalltalk in `Shared/*.st`, then set `- **Status:** Resolved …` in the gap file. Remigrate keeps those fixes. Resolutions ship in `src/St2Native.Core/Migration/Maui/BundledResolvedGaps/` (repo) and are also published to `~/.talkdsl/maui-resolved-gaps/` (machine). Override the user catalog with `TALKDSL_MAUI_RESOLVED_GAPS`.");
         sb.AppendLine("3. Wire native NuGet or platform services through `talkdsl.interop.json` if needed.");
 

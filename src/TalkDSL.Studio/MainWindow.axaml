@@ -1,8 +1,8 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:avaloniaEdit="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
-        x:Class="SmalltalkBrowser.MainWindow"
-        Title="TalkDSL — System Browser &amp; Native Project Extractor"
+        x:Class="TalkDSL.Studio.MainWindow"
+        Title="TalkDSL Studio"
         Width="1360" Height="860"
         Background="#121215">
   <DockPanel>

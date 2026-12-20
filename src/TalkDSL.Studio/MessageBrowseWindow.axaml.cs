@@ -3,7 +3,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using St2Native.Core.Ast;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 public partial class MessageBrowseWindow : Window
 {

@@ -22,13 +22,13 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit.Rendering;
-using SmalltalkBrowser.ViewModels;
+using TalkDSL.Studio.ViewModels;
 using St2Native.Core.Designer;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Migration.Maui;
 using St2Native.Core.Workspace;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 sealed class BreakpointLineRenderer : IBackgroundRenderer
 {
@@ -262,7 +262,7 @@ public partial class MainWindow : Window
         _boundVm = vm;
         if (vm is null) return;
 
-        Title = $"TalkDSL — {vm.Workspace.ProjectRoot}";
+        Title = $"TalkDSL Studio — {vm.Workspace.ProjectRoot}";
         StartSourceWatcher(vm);
 
         SmalltalkEditor.Text = vm.EditorText;

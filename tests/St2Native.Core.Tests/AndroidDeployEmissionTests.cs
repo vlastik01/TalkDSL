@@ -138,7 +138,7 @@ public class AndroidDeployEmissionTests
         var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
             ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
         Assert.NotNull(repo);
-        var deployer = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "Deploy", "NativeDeployer.cs"));
+        var deployer = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "Deploy", "NativeDeployer.cs"));
         Assert.Contains("resolve-activity --brief", deployer, StringComparison.Ordinal);
         Assert.Contains("pidof {appId}", deployer, StringComparison.Ordinal);
         Assert.Contains("FindOnDiskSt2NativeCliDll", deployer, StringComparison.Ordinal);

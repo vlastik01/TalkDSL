@@ -10,7 +10,7 @@ alwaysApply: false
 - **Live / Avalonia `Flyout` is Overlay-only.** `SplitView.DisplayMode` must stay `Overlay` with `UseLightDismissOverlayMode = true`.
 - **Never switch to `Inline` / `CompactInline` based on viewport width.** That pushes the detail page sideways instead of flying over it and shading it.
 - **Do not reintroduce** `wideBreakpoint` / `SyncFlyoutChrome` / `SyncChrome` mode flippers in:
-  - `src/SmalltalkBrowser/MainWindow.axaml.cs` (`BuildOrUpdateFlyout`)
+  - `src/TalkDSL.Studio/MainWindow.axaml.cs` (`BuildOrUpdateFlyout`)
   - `src/St2Native.Core/Emitters/CSharpDesktopEmitter.cs` (`case "Flyout"`)
   - generated `TalkDSLDesktopRuntime.cs` Flyout host code
 - Light-dismiss + dimmed detail is part of Overlay chrome; keep `onDismiss` → `#closeFlyout` wiring.

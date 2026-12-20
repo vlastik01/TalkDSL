@@ -19,6 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\St2Native.Core\St2Native.Core.csproj" />
+    <ProjectReference Include="..\TalkDSL.Shared.Desktop\TalkDSL.Shared.Desktop.csproj" />
   </ItemGroup>
 
   <!-- macOS Live SpeechToText helper (SFSpeechRecognizer + AVAudioEngine). Incremental — skip when up to date. -->
@@ -47,5 +48,21 @@
       <_VideoOut>$(OutputPath)libTalkDSLVideo.dylib</_VideoOut>
     </PropertyGroup>
     <Exec Command="swiftc -emit-library -O -o &quot;$(_VideoOut)&quot; &quot;$(_VideoSrc)&quot; -framework AVKit -framework AVFoundation -framework AppKit" IgnoreExitCode="false" ConsoleToMSBuild="false" StandardOutputImportance="Low" StandardErrorImportance="Low" />
+  </Target>
+
+  <!-- Publish copies the managed app, then these macOS Live helpers next to TalkDSL.Studio. -->
+  <Target Name="CopyMacLiveHelpersToPublish"
+          AfterTargets="Publish"
+          DependsOnTargets="BuildLiveSpeechHelper;BuildLiveWebView;BuildLiveVideo"
+          Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <ItemGroup>
+      <_MacLiveHelper Include="$(OutputPath)LiveSpeechHelper" Condition="Exists('$(OutputPath)LiveSpeechHelper')" />
+      <_MacLiveHelper Include="$(OutputPath)libTalkDSLWebView.dylib" Condition="Exists('$(OutputPath)libTalkDSLWebView.dylib')" />
+      <_MacLiveHelper Include="$(OutputPath)libTalkDSLVideo.dylib" Condition="Exists('$(OutputPath)libTalkDSLVideo.dylib')" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(OutputPath)LiveSpeechHelper')" Text="macOS publish is missing LiveSpeechHelper in $(OutputPath)." />
+    <Error Condition="!Exists('$(OutputPath)libTalkDSLWebView.dylib')" Text="macOS publish is missing libTalkDSLWebView.dylib in $(OutputPath)." />
+    <Error Condition="!Exists('$(OutputPath)libTalkDSLVideo.dylib')" Text="macOS publish is missing libTalkDSLVideo.dylib in $(OutputPath)." />
+    <Copy SourceFiles="@(_MacLiveHelper)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
   </Target>
 </Project>

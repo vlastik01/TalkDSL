@@ -6,7 +6,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using St2Native.Core.Interpreter;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 /// <summary>
 /// HOST_PARITY: TabBarSelectionSlide — MAUI Mac Catalyst floating capsule: selection thumb and

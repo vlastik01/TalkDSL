@@ -15,7 +15,7 @@ public class SearchBarTextFieldInPlacePatchTests
         var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
             ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
         Assert.NotNull(repo);
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         Assert.Contains("HOST_PARITY: SearchBarTextFieldInPlacePatch", live, StringComparison.Ordinal);
         Assert.Contains("FindMountedTextBox", live, StringComparison.Ordinal);
         Assert.Contains("shell.Child is Grid grid", live, StringComparison.Ordinal);
@@ -37,7 +37,7 @@ public class SearchBarTextFieldInPlacePatchTests
         var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
             ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
         Assert.NotNull(repo);
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         var desktop = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "CSharpDesktopEmitter.cs"));
         foreach (var src in new[] { live, desktop })
         {
@@ -55,7 +55,7 @@ public class SearchBarTextFieldInPlacePatchTests
         var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
             ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
         Assert.NotNull(repo);
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         Assert.Contains("HOST_PARITY: TextFieldColorToFluentResources", live, StringComparison.Ordinal);
         Assert.Contains("case TextBox fieldBox:", live, StringComparison.Ordinal);
         Assert.Contains("AnimationOwnsSurface", live, StringComparison.Ordinal);

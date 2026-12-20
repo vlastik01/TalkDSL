@@ -8,7 +8,7 @@ using St2Native.Core.Designer;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Workspace;
 
-namespace SmalltalkBrowser.ViewModels;
+namespace TalkDSL.Studio.ViewModels;
 
 public sealed record DesignerOutlineItem(
     string NodeId,

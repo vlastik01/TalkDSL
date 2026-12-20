@@ -1,5 +1,6 @@
 bin/
 obj/
+artifacts/
 .idea/
 .DS_Store
 *.user

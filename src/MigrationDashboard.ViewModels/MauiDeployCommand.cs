@@ -1,4 +1,4 @@
-using SmalltalkBrowser.Deploy;
+using TalkDSL.Shared.Desktop;
 using St2Native.Core.Migration.Xamarin;
 
 namespace MigrationDashboard.ViewModels;

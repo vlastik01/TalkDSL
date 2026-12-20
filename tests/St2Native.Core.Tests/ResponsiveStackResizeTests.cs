@@ -14,7 +14,7 @@ public class ResponsiveStackResizeTests
         var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
             ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
         Assert.NotNull(repo);
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         var desktop = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "CSharpDesktopEmitter.cs"));
 
         Assert.Contains("HOST_PARITY: ResponsiveStackResizePatch", live, StringComparison.Ordinal);

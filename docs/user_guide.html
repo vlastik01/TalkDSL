@@ -152,7 +152,7 @@
       <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
       <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
       <a href="#quickstart">1. Quick Start</a>
-      <a href="#browser-workflow">2. SmalltalkBrowser</a>
+      <a href="#browser-workflow">2. TalkDSL.Studio</a>
       <a href="#live-and-hosts">Live, widgets &amp; hosts</a>
       <a href="#debugging">3. Debugging &amp; Trace</a>
       <a href="#flyout-dsl">4. Flyout DSL</a>
@@ -176,7 +176,7 @@
       <h2>1. Quick Start</h2>
       <p>Run the Avalonia System Browser against <code>SampleApp</code> or invoke the CLI from the repository root:</p>
       <pre># Launch the 4-pane Smalltalk System Browser, Debugger &amp; Live MVU Runtime
-dotnet run --project src/SmalltalkBrowser -- SampleApp
+dotnet run --project src/TalkDSL.Studio -- SampleApp
 
 # Extract and generate runnable native targets for a declared project
 dotnet run --project src/St2Native.Cli -- SampleApp CounterMobileApp
@@ -199,14 +199,14 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
     </section>
 
     <section id="browser-workflow">
-      <h2>2. Using <code>SmalltalkBrowser</code></h2>
+      <h2>2. Using <code>TalkDSL.Studio</code></h2>
       <ol>
         <li><strong>Navigate the Class Hierarchy:</strong> Select a <strong>Package</strong> (including virtual built-in packages such as <code>TalkDSL-UI</code>, <code>TalkDSL-Async</code>, <code>TalkDSL-Monads</code>, and <code>TalkDSL-Kernel</code>), pick a class from <strong>Classes (Inheritance)</strong>, toggle <strong>Built-ins</strong> to show/hide built-in superclasses, or toggle <strong>Class Side</strong> for class methods. Click a class or press <strong>Class Def</strong> to view and edit its <code>subclass:</code> definition.</li>
         <li><strong>Create &amp; Edit Code In-Place:</strong> Use <strong>+ Class</strong>, <strong>+ Protocol</strong> (confirm with <code>Enter</code>, cancel with <code>Esc</code>), and <strong>+ Method</strong> to scaffold new items directly in the <strong>Smalltalk Source (.st)</strong> editor. Press <code>Ctrl+S</code> (or <code>Cmd+S</code>) to save surgically back to disk and automatically rebuild generated targets.</li>
         <li><strong>Evaluate &amp; Step in Workspace:</strong> Open the <strong>Workspace (Print It: Ctrl+P)</strong> tab, highlight any expression (or leave unselected to run the full buffer), and press <code>Ctrl+P</code> / <code>Cmd+P</code> to evaluate and insert <code>"=&gt; result"</code> inline, or click <strong>Debug It (Ctrl+D)</strong> / press <code>Ctrl+D</code> / <code>Cmd+D</code> to step through it line by line.</li>
         <li><strong>Run an MVU App Live:</strong> Click <strong>&#9654; Run Desktop App</strong> in the top toolbar to launch the currently selected <code>SmalltalkMVUApp</code> subclass (or the active project's <code>#entryClass</code> such as <code>CounterApp</code>, <code>TodoApp</code>, <code>AsyncDemoApp</code>, or <code>AsyncTimerApp</code>) in a live interactive window with a real-time model state, queued action, and active <code>Tasks</code> / <code>Subs</code> status bar. This window is the interpreter. A phone or emulator runs an emitted native build instead — see <a href="#live-and-hosts">Live, widgets &amp; hosts</a>.</li>
         <li><strong>Import a .NET MAUI App:</strong> Click <strong>Import MAUI...</strong> in the top toolbar to pick a MAUI project folder. TalkDSL converts its XAML pages and MVVM ViewModels into a new TalkDSL workspace, loads it directly into the browser, and displays <code>MIGRATION_REPORT.md</code> (and <code>FLYOUT_ROUTE.md</code> when a <code>FlyoutPage</code> is present) in the <strong>Transcript &amp; Trace</strong> tab.</li>
-        <li><strong>Resume a Halted Android Device:</strong> Emulator builds call <code>TalkDSLDevInspector.connect()</code> at startup (default host <code>10.0.2.2:5199</code> — the emulator’s loopback to the host; override with <code>--inspector-host=&lt;ip&gt;</code> on JVM / pass the LAN IP from Android). When halted, click <strong>&#9654; Resume Device</strong> in <code>SmalltalkBrowser</code>. If the browser is offline, <code>halt</code> logs and returns instead of hanging. <code>KotlinEmitter</code> turns <code>self halt</code> into <code>TalkDSLDevInspector.halt(...)</code> with source file/line comments.</li>
+        <li><strong>Resume a Halted Android Device:</strong> Emulator builds call <code>TalkDSLDevInspector.connect()</code> at startup (default host <code>10.0.2.2:5199</code> — the emulator’s loopback to the host; override with <code>--inspector-host=&lt;ip&gt;</code> on JVM / pass the LAN IP from Android). When halted, click <strong>&#9654; Resume Device</strong> in <code>TalkDSL.Studio</code>. If the browser is offline, <code>halt</code> logs and returns instead of hanging. <code>KotlinEmitter</code> turns <code>self halt</code> into <code>TalkDSLDevInspector.halt(...)</code> with source file/line comments.</li>
         <li><strong>Inspect Extraction &amp; Native Code:</strong> Open <strong>Project Extraction Manifest</strong> to see included vs. pruned classes/methods, required libraries, and async runtime detection, or inspect <strong>Extracted Swift</strong>, <strong>Extracted Kotlin</strong>, <strong>Extracted C# Desktop (JIT)</strong>, and <strong>Extracted C# NativeAOT</strong>.</li>
       </ol>
       <div class="tip">
@@ -291,7 +291,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
       <h2>3. Interactive Debugging, <code>Transcript</code> &amp; Execution Trace</h2>
       <p>
         You can debug both Workspace snippets and live MVU desktop app interactions (including async
-        <code>Task</code> and <code>Cmd</code> callbacks) right inside <code>SmalltalkBrowser</code>:
+        <code>Task</code> and <code>Cmd</code> callbacks) right inside <code>TalkDSL.Studio</code>:
       </p>
       <ul>
         <li><strong>Method Breakpoints:</strong> Select any method and click <strong>&#9675; Breakpoint</strong> (changes to <strong>&#9679; Breakpoint</strong> when active). Manage breakpoints from the <strong>Active Breakpoints</strong> list in the <strong>Debugger</strong> tab.</li>
@@ -494,7 +494,7 @@ MyDesktopProject class &gt;&gt; spec [
     }
 ]</pre>
       <p>
-        Select the project from the <strong>Active Project</strong> dropdown in <code>SmalltalkBrowser</code> and click
+        Select the project from the <strong>Active Project</strong> dropdown in <code>TalkDSL.Studio</code> and click
         <strong>Extract &amp; Build</strong> to write scoped outputs to <code>Generated/&lt;Name&gt;/</code>.
       </p>
       <h3>Built-In <code>SampleApp</code> Projects</h3>
@@ -599,8 +599,8 @@ MyDesktopProject class &gt;&gt; spec [
             <td>Declare libraries with <code>kind: "nuget"</code>, <code>nugetPackage</code>, and <code>nugetVersion</code> in <code>talkdsl.interop.json</code> (and list them in <code>#interopLibraries</code> or trigger them via <code>csharpDesktopTemplate</code> mappings) so they appear as <code>&lt;PackageReference&gt;</code> entries in the emitted <code>.csproj</code>, or add packages directly to the generated project.</td>
           </tr>
           <tr>
-            <td><strong>Live <code>SmalltalkBrowser</code> Preview</strong></td>
-            <td>Because <code>SmalltalkBrowser</code> executes via the in-memory <code>SmalltalkInterpreter</code> AST evaluator rather than compiling C# on every edit, reference the NuGet package in <code>St2Native.Core</code> / <code>SmalltalkBrowser</code> and expose a wrapper global or primitive in <code>SmalltalkInterpreter</code> when you want live browser evaluation.</td>
+            <td><strong>Live <code>TalkDSL.Studio</code> Preview</strong></td>
+            <td>Because <code>TalkDSL.Studio</code> executes via the in-memory <code>SmalltalkInterpreter</code> AST evaluator rather than compiling C# on every edit, reference the NuGet package in <code>St2Native.Core</code> / <code>TalkDSL.Studio</code> and expose a wrapper global or primitive in <code>SmalltalkInterpreter</code> when you want live browser evaluation.</td>
           </tr>
         </tbody>
       </table>
@@ -611,7 +611,7 @@ MyDesktopProject class &gt;&gt; spec [
       <p>
         TalkDSL includes an automated migrator for .NET MAUI apps built with XAML and MVVM
         (<code>CommunityToolkit.Mvvm</code> or classic <code>INotifyPropertyChanged</code>), including
-        <code>FlyoutPage</code>. You can run it from the CLI or inside <code>SmalltalkBrowser</code> via
+        <code>FlyoutPage</code>. You can run it from the CLI or inside <code>TalkDSL.Studio</code> via
         <strong>Import MAUI...</strong>. <code>FlyoutMigrationRouter</code> classifies each Flyout page as
         <code>Deterministic</code> or <code>FlyoutAgent</code> and writes the reasons into <code>FLYOUT_ROUTE.md</code>.
       </p>
@@ -625,7 +625,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/SimpleFlyoutM
 dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMaui MauiSamples/FlyoutShellMaui/FlyoutShellMaui-TalkDSL
 
 # Open a migrated workspace
-dotnet run --project src/SmalltalkBrowser -- MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-TalkDSL</pre>
+dotnet run --project src/TalkDSL.Studio -- MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-TalkDSL</pre>
       <h3>What Gets Migrated Automatically</h3>
       <table>
         <thead>
@@ -953,8 +953,8 @@ dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./
       </ul>
       <h3>Migration Dashboard</h3>
       <p>
-        The dashboard is a desktop front end for the whole pipeline: Xamarin &rarr; MAUI, then MAUI or TalkDSL &rarr; AppIr
-        &rarr; TalkDSL and native code. Source and output folders can be passed on the command line.
+        The dashboard is a desktop front end for Xamarin &rarr; MAUI: manifest, diffs, gaps, build, and deploy.
+        AppIr / TalkDSL is an optional next step. Source and output folders can be passed on the command line.
       </p>
       <pre>dotnet run --project src/MigrationDashboard [-- &lt;xamarinDir&gt; &lt;outputDir&gt;]</pre>
       <table>
@@ -965,12 +965,12 @@ dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./
           </tr>
         </thead>
         <tbody>
-          <tr><td>Source &amp; options</td><td>Choose the Xamarin solution, the output folder and the layout, then <strong>Migrate</strong>. <strong>Continue in AppIr &rarr;</strong> takes the migrated MAUI app (the project containing <code>App.xaml</code>) to the AppIr tab.</td></tr>
+          <tr><td>Source &amp; options</td><td>Choose the Xamarin solution, the output folder and the layout, then <strong>Migrate</strong>. <strong>Optional: continue in AppIr &rarr;</strong> takes the migrated MAUI app (the project containing <code>App.xaml</code>) to the AppIr tab.</td></tr>
           <tr><td>Manifest</td><td>Every file and what happened to it.</td></tr>
           <tr><td>Diff</td><td>Unified diff between the Xamarin source and the MAUI output for the selected file.</td></tr>
           <tr><td>Migration Gaps</td><td>Open or resolved gaps, with <strong>Copy what to do</strong> and <strong>Copy agent prompt</strong>.</td></tr>
           <tr><td>Build &amp; Deploy</td><td>Pick Android or iOS and a device, then <strong>Build &amp; run</strong> (<code>dotnet build -t:Run</code>).</td></tr>
-          <tr><td>AppIr</td><td>The <code>appir-*</code> commands: create a document from a TalkDSL or MAUI project, load, validate, write TalkDSL, and emit native code. See <a href="#appir">11. AppIr</a>.</td></tr>
+          <tr><td>AppIr (optional)</td><td>The <code>appir-*</code> commands: create a document from a TalkDSL or MAUI project, load, validate, write TalkDSL, and emit native code. See <a href="#appir">11. AppIr</a>.</td></tr>
           <tr><td>Log</td><td>Output of every step, including builds and native emission.</td></tr>
         </tbody>
       </table>
@@ -1083,7 +1083,7 @@ dotnet publish interop/CSharpNativeAotLib/TalkDSL.NativeAotLib.csproj -c Release
       <p>
         Android teams often prefer standard Jetpack <code>ViewModel</code> + <code>StateFlow</code> (or a UDF reducer)
         over an explicit MVU store API. Selecting <strong>Standalone &mdash; ViewModel / StateFlow</strong> in
-        <code>SmalltalkBrowser</code> or passing <code>--arch viewmodel</code> (or <code>--arch udf</code>) generates
+        <code>TalkDSL.Studio</code> or passing <code>--arch viewmodel</code> (or <code>--arch udf</code>) generates
         a brand-free, multi-file Gradle Jetpack Compose app under <code>Generated/&lt;Project&gt;/KotlinAndroid/</code>:
       </p>
       <pre># Emit Standalone ViewModel / StateFlow Android project
@@ -1119,7 +1119,7 @@ gradle :app:installDebug --rerun-tasks</pre>
         others. Native code is emitted from it through the existing TalkDSL emitters.
       </p>
       <pre>                 ┌───────────────────┐
-  MAUI ── migrate ──▶│                   │── appir-to-st ──▶ TalkDSL (.st) ── SmalltalkBrowser / emit
+  MAUI ── migrate ──▶│                   │── appir-to-st ──▶ TalkDSL (.st) ── TalkDSL.Studio / emit
   (MVVM)  + lift     │   AppIr document  │
   TalkDSL ── lift ──▶│  (*.appir.json)   │── appir-emit ───▶ C# AOT · Swift · Kotlin (MVU / ViewModel / UDF)
                      └───────────────────┘</pre>

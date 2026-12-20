@@ -412,7 +412,7 @@ public static class HostParityReport
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)
     {
-        var live = Read(Path.Combine(repoRoot, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = Read(Path.Combine(repoRoot, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         var swift = Read(Path.Combine(repoRoot, "src", "St2Native.Core", "Emitters", "SwiftEmitter.cs"));
         var kotlin = Read(Path.Combine(repoRoot, "src", "St2Native.Core", "Emitters", "KotlinAndroidEmitter.cs"));
         return Checks.Select(check => new HostParityRow(

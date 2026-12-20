@@ -1,8 +1,11 @@
 # TalkDSL
 
-**TalkDSL** is a Smalltalk-shaped MVU language for building native apps once and running them everywhere — Live desktop preview, iOS, Android, and desktop — through a shared interpreter and native emitters.
+This repository ships **two products** that share one engine:
 
-Write declarative UI and deterministic `update:model:` logic in `.st` sources. The same app can be explored in the Live host, migrated from .NET MAUI, and emitted to Swift, Kotlin, or C#.
+- **TalkDSL Studio** — Smalltalk-shaped MVU for Live preview and native iOS, Android, and desktop apps
+- **Migration Dashboard** — Xamarin.Forms → ordinary .NET MAUI, with gaps, build, and deploy
+
+Write declarative UI and deterministic `update:model:` logic in `.st` sources. The same app can be explored in the Live host, migrated from .NET MAUI, and emitted to Swift, Kotlin, or C#. A Xamarin.Forms app can stop at MAUI; TalkDSL is optional after that.
 
 > Formerly developed as *TalkDSL* / *st2native*. The language and toolchain are TalkDSL; some package and solution names still say TalkDSL while the rename lands.
 
@@ -39,7 +42,9 @@ Static site sources live in [`docs/`](docs/) (landing page: [`docs/index.html`](
 
 | Doc | Description |
 |-----|-------------|
-| [Landing page](docs/index.html) | TalkDSL overview and quick links |
+| [Landing page](docs/index.html) | Two products, one engine: TalkDSL Studio and Migration Dashboard |
+| [TalkDSL Studio](docs/talkdsl.html) | Live MVU language, widgets, and native emission |
+| [Migration Dashboard](docs/migration.html) | Xamarin.Forms → ordinary .NET MAUI |
 | [User guide](docs/user_guide.html) | Language, widgets, Live workflow, migrations, CLI, [AppIr](docs/user_guide.html#appir) |
 | [Author a mobile app](docs/authoring-a-mobile-app.html) | End-to-end tutorial: the Errands app, Live, iOS, and Android |
 | [Editing views with Figma MCP](docs/figma-mcp-views.html) | Pull Figma frames/tokens into `view:dispatch:`, push TalkDSL views to Figma, and widget mapping |
@@ -58,8 +63,9 @@ To publish as **GitHub Pages** at `https://vlastik01.github.io/TalkDSL/`, the re
 | `src/St2Native.Core/AppIrBridge` | TalkDSL ↔ AppIr lifter and printer, MAUI → AppIr, AppIr → MAUI, primitive linker |
 | `src/TalkDSL.Analyzers` | Roslyn `IOperation` guardrail analyzers (`TDSL001`–`TDSL004`) |
 | `src/St2Native.Cli` | CLI (`migrate-maui`, `migrate-xamarin`, `appir-*`, `host-parity`, emit, project tools) |
-| `src/SmalltalkBrowser` | Live Avalonia host / browser |
-| `src/MigrationDashboard` | Avalonia dashboard for Xamarin → MAUI → AppIr → TalkDSL / MAUI / native |
+| `src/TalkDSL.Studio` | TalkDSL Studio: Live Avalonia host / browser |
+| `src/TalkDSL.Shared.Desktop` | Device discovery and deploy targets shared by both desktop apps |
+| `src/MigrationDashboard` | Migration Dashboard: Xamarin → MAUI, gaps, build & deploy; AppIr is optional |
 | `docs/` | HTML documentation and GitHub Pages site |
 | `MauiSamples/` | Sample MAUI → TalkDSL migrations (incl. `SampleMAUI/` Community Toolkit golden sample) |
 | `SampleApp/` | Example TalkDSL apps |
@@ -75,15 +81,18 @@ cd TalkDSL
 # Build
 dotnet build TalkDSL.sln
 
-# Live preview (Smalltalk Browser)
-dotnet run --project src/SmalltalkBrowser
+# TalkDSL Studio (Live preview)
+dotnet run --project src/TalkDSL.Studio
 
 # Migrate a MAUI sample into TalkDSL (publishes BlazorWebView Razor apps as offline WASM when present)
 dotnet run --project src/St2Native.Cli -- migrate-maui /path/to/MauiApp ./Out-TalkDSL
 
-# Migrate a Xamarin.Forms solution to .NET MAUI (or use the dashboard)
+# Migration Dashboard: Xamarin.Forms → .NET MAUI
 dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./out --layout single
 dotnet run --project src/MigrationDashboard
+
+# Package both desktop products
+./scripts/publish-products.sh
 
 # AppIr: MAUI or TalkDSL → AppIr document → validate → native code
 dotnet run --project src/St2Native.Cli -- appir-from-maui /path/to/MauiApp ./Out-TalkDSL
@@ -121,7 +130,7 @@ Smalltalk says what the screen does. Live, Swift, and Kotlin each do it themselv
 ## Links
 
 - **GitHub:** [vlastik01/TalkDSL](https://github.com/vlastik01/TalkDSL)
-- **Docs (in repo):** [docs/index.html](docs/index.html)
+- **Docs (in repo):** [docs/index.html](docs/index.html) — [TalkDSL Studio](docs/talkdsl.html) · [Migration Dashboard](docs/migration.html)
 - **Issue tracker:** [github.com/vlastik01/TalkDSL/issues](https://github.com/vlastik01/TalkDSL/issues)
 
 ## Licensing & Generated Code

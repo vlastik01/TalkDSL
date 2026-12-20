@@ -1,6 +1,6 @@
 using Avalonia;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 internal sealed class Program
 {

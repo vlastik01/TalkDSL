@@ -1,4 +1,4 @@
-namespace SmalltalkBrowser.Deploy;
+namespace TalkDSL.Shared.Desktop;
 
 public enum DeployTargetOs
 {

@@ -8,7 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 /// <summary>
 /// HOST_PARITY: WebViewLocalAssetWasm — serves <c>Assets/&lt;bucket&gt;/</c> over loopback HTTP

@@ -147,7 +147,7 @@ public class HostParityReportTests
         Assert.True(row.Kotlin);
         Assert.False(row.IsGap);
 
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         Assert.Contains("FitCarouselPagesToViewport", live, StringComparison.Ordinal);
         Assert.Contains("CarouselDotIndex", live, StringComparison.Ordinal);
         Assert.Contains("carouselPosition: still needs an animated SnapTo", live, StringComparison.Ordinal);
@@ -183,7 +183,7 @@ public class HostParityReportTests
         Assert.False(row.IsGap);
 
         // Live must not reintroduce wheel/trackpad fling → #refresh.
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         var wireStart = live.IndexOf("private void WireRefreshPull(", StringComparison.Ordinal);
         Assert.True(wireStart >= 0);
         var wireEnd = live.IndexOf("private void WireCarouselPager(", wireStart, StringComparison.Ordinal);
@@ -206,7 +206,7 @@ public class HostParityReportTests
         Assert.True(row.Kotlin);
         Assert.False(row.IsGap);
 
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         Assert.Contains("BuildSwipeView", live, StringComparison.Ordinal);
         Assert.Contains("HOST_PARITY: SwipeViewReveal", live, StringComparison.Ordinal);
         // Must not regress to always-visible inline Delete rows.
@@ -240,7 +240,7 @@ public class HostParityReportTests
         Assert.True(row.Kotlin);
         Assert.False(row.IsGap);
 
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         Assert.Contains("AnalogClockControl", live, StringComparison.Ordinal);
         Assert.Contains("HOST_PARITY: GraphicsViewAnalogClock", live, StringComparison.Ordinal);
     }
@@ -272,7 +272,7 @@ public class HostParityReportTests
         Assert.True(row.Kotlin);
         Assert.False(row.IsGap);
 
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         Assert.Contains("HOST_PARITY: WebViewSource", live, StringComparison.Ordinal);
     }
 
@@ -289,7 +289,7 @@ public class HostParityReportTests
         Assert.True(row.Kotlin);
         Assert.False(row.IsGap);
 
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         Assert.Contains("HOST_PARITY: TabBarSelectionSlide", live, StringComparison.Ordinal);
         Assert.Contains("LiveTabBarControl", live, StringComparison.Ordinal);
     }
@@ -377,7 +377,7 @@ public class HostParityReportTests
         Assert.True(row.Kotlin);
         Assert.False(row.IsGap);
 
-        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
         Assert.Contains("HOST_PARITY: GridSpanAutoColumn", live, StringComparison.Ordinal);
         Assert.Contains("return new Size(Child.DesiredSize.Width, 0);", live, StringComparison.Ordinal);
         Assert.DoesNotContain("return new Size(0, 0);", live, StringComparison.Ordinal);

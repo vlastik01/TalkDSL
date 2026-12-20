@@ -3,10 +3,10 @@ using AvaloniaEdit;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
-using SmalltalkBrowser.ViewModels;
+using TalkDSL.Studio.ViewModels;
 using St2Native.Core.Workspace;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 /// <summary>
 /// Completion for the Smalltalk editors: classes, messages, and names in scope.

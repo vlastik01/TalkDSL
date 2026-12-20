@@ -209,7 +209,7 @@
       </div>
       <div class="tip">
         <strong>Single source of truth:</strong> Always apply UI edits to <code>Shared/*.st</code> (never to
-        <code>Generated/**</code>). While <code>SmalltalkBrowser</code> is open, <code>StSourceWatcher</code>
+        <code>Generated/**</code>). While <code>TalkDSL.Studio</code> is open, <code>StSourceWatcher</code>
         hot-reloads the Live Avalonia window within ~200ms without resetting your <code>init</code> model, so you
         see every Figma-driven change immediately.
       </div>
@@ -220,7 +220,7 @@
       <ol>
         <li><strong>Enable the official Figma MCP server</strong> in your IDE/agent configuration (for example, the official Figma plugin/MCP namespace exposing <code>create_session</code>, <code>get_design_context</code>, <code>get_variable_defs</code>, <code>download_assets</code>, and <code>use_figma</code>).</li>
         <li><strong>Verify authentication:</strong> Ask the assistant to check Figma connectivity (<code>whoami</code>). If prompted, complete OAuth sign-in for the Figma account that has access to your target files.</li>
-        <li><strong>Open your TalkDSL workspace</strong> (and launch Live preview with <code>dotnet run --project src/SmalltalkBrowser -- &lt;AppDir&gt;</code> so edits hot-reload live).</li>
+        <li><strong>Open your TalkDSL workspace</strong> (and launch Live preview with <code>dotnet run --project src/TalkDSL.Studio -- &lt;AppDir&gt;</code> so edits hot-reload live).</li>
         <li><strong>Copy a node-specific Figma URL:</strong> Select the exact screen frame or component in Figma and press <code>Cmd+L</code> / <code>Ctrl+L</code> (<em>Copy link to selection</em>) rather than linking an entire multi-page file.</li>
       </ol>
       <h3>How Figma URLs Map to MCP Parameters</h3>
@@ -292,7 +292,7 @@ Keep all existing `#increment`, `#decrement`, and `#reset` dispatches and model 
         </li>
         <li>
           <strong>Verify Live preview &amp; native targets:</strong>
-          Check the hot-reloaded Live window in <code>SmalltalkBrowser</code>, run <code>dotnet test</code> to confirm zero <code>TDSL001</code>–<code>TDSL004</code> diagnostics, and re-emit native targets when ready to test on iOS or Android.
+          Check the hot-reloaded Live window in <code>TalkDSL.Studio</code>, run <code>dotnet test</code> to confirm zero <code>TDSL001</code>–<code>TDSL004</code> diagnostics, and re-emit native targets when ready to test on iOS or Android.
         </li>
       </ol>
       <h3>Helpful Prompt Patterns</h3>
@@ -573,7 +573,7 @@ https://www.figma.com/design/AbCdEf123/Errands-Design on a new frame called "Err
       </ul>
       <div class="warn">
         <strong>Verification checklist after a Figma MCP view edit:</strong>
-        (1) Inspect the Live window in <code>SmalltalkBrowser</code> (light/dark, narrow/wide resize, tap flows),
+        (1) Inspect the Live window in <code>TalkDSL.Studio</code> (light/dark, narrow/wide resize, tap flows),
         (2) run <code>dotnet test</code> to verify zero <code>TDSL001</code>–<code>TDSL004</code> diagnostics and passing
         app logic tests, and (3) re-emit + smoke-test target builds (<code>--smoke-test</code> or device install) when
         shipping to iOS/Android.
