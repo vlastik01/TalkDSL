@@ -5,7 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 /// <summary>
 /// HOST_PARITY: VideoPlayback — MAUI Video plays <c>source:</c> (URL or file) in the platform player.

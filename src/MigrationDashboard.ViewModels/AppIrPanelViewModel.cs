@@ -125,7 +125,7 @@ public sealed partial class AppIrPanelViewModel : ObservableObject
             .Distinct(StringComparer.Ordinal)
             .ToList();
         return projects.FirstOrDefault(dir => File.Exists(Path.Combine(dir, "App.xaml")))
-               ?? (MauiDeployCommand.ProjectFor(result, SmalltalkBrowser.Deploy.DeployTargetOs.Android) is { } android ? Path.GetDirectoryName(android) : null);
+               ?? (MauiDeployCommand.ProjectFor(result, TalkDSL.Shared.Desktop.DeployTargetOs.Android) is { } android ? Path.GetDirectoryName(android) : null);
     }
 
     // Document

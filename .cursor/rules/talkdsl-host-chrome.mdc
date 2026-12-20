@@ -1,6 +1,6 @@
 ---
 description: TalkDSL Live/desktop host chrome — declared colors only, no Fluent hover/focus recolors or Nesting() styles that break MVU.
-globs: src/SmalltalkBrowser/**,src/St2Native.Core/Emitters/CSharpDesktopEmitter.cs,**/TalkDSLDesktopRuntime.cs
+globs: src/TalkDSL.Studio/**,src/St2Native.Core/Emitters/CSharpDesktopEmitter.cs,**/TalkDSLDesktopRuntime.cs
 alwaysApply: false
 ---
 

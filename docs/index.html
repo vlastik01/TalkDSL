@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TalkDSL — Smalltalk MVU for native apps</title>
-  <meta name="description" content="TalkDSL is a Smalltalk-shaped MVU language for Live preview and native iOS, Android, and desktop apps." />
+  <title>TalkDSL — two products, one engine</title>
+  <meta name="description" content="TalkDSL Studio for live MVU apps, and Migration Dashboard for Xamarin.Forms to .NET MAUI." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Sora:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -21,9 +21,7 @@
       --muted: #4a6661;
       --line: rgba(12, 46, 42, 0.12);
     }
-
     * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
     body {
       margin: 0;
       font-family: "Sora", sans-serif;
@@ -31,161 +29,29 @@
       background: var(--foam);
       line-height: 1.6;
     }
-
-    /* Atmosphere: layered wash + soft grain */
     .hero {
-      position: relative;
       min-height: 100vh;
       min-height: 100dvh;
       display: flex;
       flex-direction: column;
-      overflow: hidden;
       background:
         radial-gradient(ellipse 90% 70% at 10% 20%, rgba(13, 148, 136, 0.22), transparent 55%),
         radial-gradient(ellipse 70% 60% at 90% 10%, rgba(196, 165, 116, 0.28), transparent 50%),
         linear-gradient(165deg, #d5ebe6 0%, var(--mist) 42%, #f3f7f2 100%);
     }
-    .hero::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Ccircle cx='2' cy='2' r='1.2' fill='%230c2e2a' fill-opacity='0.06'/%3E%3C/svg%3E");
-      opacity: 0.9;
-      pointer-events: none;
-      animation: drift 28s linear infinite;
-    }
-    @keyframes drift {
-      from { transform: translateY(0); }
-      to { transform: translateY(-60px); }
-    }
-    @keyframes rise {
-      from { opacity: 0; transform: translateY(18px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    @keyframes underlineGrow {
-      from { transform: scaleX(0); }
-      to { transform: scaleX(1); }
-    }
-
     .top {
-      position: relative;
-      z-index: 1;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.25rem;
       padding: 1.25rem 1.75rem;
       max-width: 1100px;
       width: 100%;
       margin: 0 auto;
     }
-    .top a {
-      color: var(--ink-soft);
-      text-decoration: none;
-      font-size: 0.9rem;
-      font-weight: 500;
-    }
-    .top a:hover { color: var(--accent-deep); }
-    .top-links {
-      display: flex;
-      align-items: center;
-      gap: 1.25rem;
-    }
-
-    .hero-body {
-      position: relative;
-      z-index: 1;
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      padding: 2rem 1.75rem 4rem;
-      max-width: 1100px;
-      width: 100%;
-      margin: 0 auto;
-    }
-
-    .brand {
-      font-family: "Fraunces", serif;
-      font-weight: 700;
-      font-size: clamp(3.4rem, 12vw, 6.5rem);
-      line-height: 0.95;
-      letter-spacing: -0.03em;
-      color: var(--ink);
-      margin: 0 0 1.25rem;
-      animation: rise 0.8s ease-out both;
-    }
-    .brand span {
-      display: inline-block;
-      position: relative;
-    }
-    .brand span::after {
-      content: "";
-      position: absolute;
-      left: 0;
-      right: 12%;
-      bottom: 0.08em;
-      height: 0.12em;
-      background: var(--warm);
-      transform-origin: left;
-      animation: underlineGrow 0.9s 0.35s ease-out both;
-    }
-
-    .tagline {
-      font-size: clamp(1.15rem, 2.4vw, 1.45rem);
-      font-weight: 500;
-      color: var(--ink-soft);
-      max-width: 28ch;
-      margin: 0 0 0.75rem;
-      animation: rise 0.8s 0.12s ease-out both;
-    }
-    .lede {
-      font-size: 1.05rem;
-      color: var(--muted);
-      max-width: 38ch;
-      margin: 0 0 2rem;
-      animation: rise 0.8s 0.2s ease-out both;
-    }
-
-    .ctas {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75rem 1rem;
-      animation: rise 0.8s 0.28s ease-out both;
-    }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      padding: 0.85rem 1.35rem;
-      border-radius: 6px;
-      font-weight: 600;
-      font-size: 0.95rem;
-      text-decoration: none;
-      transition: transform 0.2s ease, background 0.2s ease, color 0.2s ease;
-    }
-    .btn:hover { transform: translateY(-2px); }
-    .btn-primary {
-      background: var(--ink);
-      color: #f4faf8;
-    }
-    .btn-primary:hover { background: var(--accent-deep); }
-    .btn-ghost {
-      background: transparent;
-      color: var(--ink);
-      box-shadow: inset 0 0 0 1.5px var(--ink);
-    }
-    .btn-ghost:hover { background: rgba(12, 46, 42, 0.06); }
-    .btn-sponsor {
-      gap: 0.45rem;
-      background: #f5c518;
-      color: #1a1a1a;
-      box-shadow: 0 2px 0 #c9a012;
-    }
-    .btn-sponsor:hover { background: #ffd54a; }
-    .btn-sponsor .heart {
-      color: #e11d48;
-      font-size: 1.05em;
-      line-height: 1;
-    }
+    .top a { color: var(--ink-soft); text-decoration: none; font-weight: 500; white-space: nowrap; }
+    .top-links { display: flex; gap: 1.25rem; align-items: center; flex-wrap: wrap; }
     .top-links a.sponsor-link {
       display: inline-flex;
       align-items: center;
@@ -202,92 +68,60 @@
       color: #1a1a1a;
     }
     .top-links a.sponsor-link .heart { color: #e11d48; }
-
-    .section {
-      padding: 4.5rem 1.75rem;
+    .hero-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 2rem 1.75rem 4rem;
       max-width: 1100px;
+      width: 100%;
       margin: 0 auto;
     }
-    .section h2 {
+    .brand {
       font-family: "Fraunces", serif;
-      font-size: clamp(1.75rem, 3vw, 2.25rem);
       font-weight: 700;
+      font-size: clamp(3rem, 10vw, 5.5rem);
+      line-height: 0.95;
       color: var(--ink);
-      margin: 0 0 0.75rem;
+      margin: 0 0 1rem;
     }
-    .section > p {
-      color: var(--muted);
-      max-width: 52ch;
-      margin: 0 0 2rem;
-    }
-
-    .doc-list {
-      list-style: none;
-      padding: 0;
-      margin: 0;
+    .lede { color: var(--muted); max-width: 42ch; margin: 0 0 2rem; font-size: 1.1rem; }
+    .products {
       display: grid;
-      gap: 0;
-      border-top: 1px solid var(--line);
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.25rem;
     }
-    .doc-list a {
-      display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 1rem;
-      align-items: baseline;
-      padding: 1.15rem 0;
-      border-bottom: 1px solid var(--line);
+    .card {
+      background: rgba(255,255,255,0.72);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 1.4rem 1.5rem 1.5rem;
       text-decoration: none;
       color: inherit;
-      transition: color 0.15s ease, padding-left 0.2s ease;
+      box-shadow: 0 16px 36px rgba(12, 46, 42, 0.08);
     }
-    .doc-list a:hover {
-      color: var(--accent-deep);
-      padding-left: 0.35rem;
-    }
-    .doc-list strong {
-      font-family: "Fraunces", serif;
-      font-size: 1.2rem;
-      font-weight: 600;
-    }
-    .doc-list span {
-      color: var(--muted);
-      font-size: 0.92rem;
-    }
-    .doc-list em {
+    .card:hover { border-color: var(--accent); }
+    .card em {
       font-style: normal;
-      font-size: 0.85rem;
       color: var(--warm);
       font-weight: 600;
+      font-size: 0.85rem;
     }
-
-    .code-block {
-      background: var(--ink);
-      color: #d7ebe6;
-      border-radius: 10px;
-      padding: 1.25rem 1.35rem;
-      overflow-x: auto;
-      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-      font-size: 0.86rem;
-      line-height: 1.55;
-      box-shadow: 0 18px 40px rgba(12, 46, 42, 0.18);
+    .card h2 {
+      font-family: "Fraunces", serif;
+      margin: 0.35rem 0 0.6rem;
+      font-size: 1.7rem;
+      color: var(--ink);
     }
-    .code-block .c { color: #7eb8ae; }
-    .code-block .k { color: #e8c99a; }
-
+    .card p { margin: 0; color: var(--muted); }
     footer {
-      padding: 2.5rem 1.75rem 3rem;
-      border-top: 1px solid var(--line);
+      padding: 2rem 1.75rem 2.5rem;
       color: var(--muted);
-      font-size: 0.9rem;
       text-align: center;
+      font-size: 0.9rem;
     }
     footer a { color: var(--accent-deep); }
-
-    @media (max-width: 640px) {
-      .top { padding: 1rem 1.15rem; }
-      .hero-body { padding: 1.5rem 1.15rem 3rem; }
-      .doc-list a { grid-template-columns: 1fr; gap: 0.25rem; }
-    }
   </style>
 </head>
 <body>
@@ -300,131 +134,28 @@
       </span>
     </div>
     <div class="hero-body">
-      <h1 class="brand"><span>TalkDSL</span></h1>
-      <p class="tagline">One MVU dialect. Native on every platform.</p>
+      <h1 class="brand">Two products.<br />One engine.</h1>
       <p class="lede">
-        A Smalltalk-shaped language for declarative UI and deterministic updates —
-        Live preview today, iOS, Android, and desktop from the same sources.
+        The repository ships TalkDSL Studio and the Migration Dashboard.
+        They share the compiler, migrators, and AppIr model. Each app has its own window, docs, and download.
       </p>
-      <div class="ctas">
-        <a class="btn btn-primary" href="user_guide.html">Read the user guide</a>
-        <a class="btn btn-ghost" href="https://github.com/vlastik01/TalkDSL">View on GitHub</a>
-        <a class="btn btn-sponsor" href="donate.html"><span class="heart" aria-hidden="true">♥</span> Sponsor</a>
+      <div class="products">
+        <a class="card" href="talkdsl.html">
+          <em>Live MVU</em>
+          <h2>TalkDSL Studio</h2>
+          <p>Write <code>.st</code> apps, preview them in Live, and emit Swift, Kotlin, or C#.</p>
+        </a>
+        <a class="card" href="migration.html">
+          <em>Xamarin → MAUI</em>
+          <h2>Migration Dashboard</h2>
+          <p>Port a Xamarin.Forms app to ordinary .NET MAUI, close gaps, then build and deploy.</p>
+        </a>
       </div>
     </div>
   </header>
-
-  <section class="section" id="docs">
-    <h2>Documentation</h2>
-    <p>Start with the user guide, then dig into architecture and the C# hosting model.</p>
-    <ul class="doc-list">
-      <li>
-        <a href="user_guide.html">
-          <strong>User guide</strong>
-          <em>Start here</em>
-          <span>Language, widgets, Live reload, MAUI &amp; Blazor WASM migrate, gaps &amp; remigrate contracts</span>
-        </a>
-      </li>
-      <li>
-        <a href="authoring-a-mobile-app.html">
-          <strong>Author a mobile app</strong>
-          <em>Tutorial</em>
-          <span>Build Errands: model, screens, Live window, then iPhone and Android</span>
-        </a>
-      </li>
-      <li>
-        <a href="figma-mcp-views.html">
-          <strong>Editing views with Figma MCP</strong>
-          <em>Design workflow</em>
-          <span>Pull Figma frames/tokens into Shared/*.st, push TalkDSL screens to Figma, and map widgets</span>
-        </a>
-      </li>
-      <li>
-        <a href="user_guide.html#appir">
-          <strong>AppIr</strong>
-          <em>Source of truth</em>
-          <span>One app model for MAUI/MVVM and TalkDSL/MVU: lift, validate, edit as JSON or TalkDSL, emit native code</span>
-        </a>
-      </li>
-      <li>
-        <a href="user_guide.html#xamarin-migration">
-          <strong>Xamarin.Forms &rarr; MAUI</strong>
-          <em>Migration</em>
-          <span>migrate-xamarin and the Migration Dashboard: manifest, diffs, gaps, build &amp; deploy, AppIr</span>
-        </a>
-      </li>
-      <li>
-        <a href="architecture.html">
-          <strong>Architecture</strong>
-          <em>Internals</em>
-          <span>Interpreter, emitters, Cmd/Sub effects, AppIr app model &amp; contracts, TDSL001–TDSL004 analyzers, MAUI catalog</span>
-        </a>
-      </li>
-      <li>
-        <a href="primitives.html">
-          <strong>Primitives</strong>
-          <em>Host operations</em>
-          <span>&lt;primitive: #…&gt; tags, canonical AppIr contracts, purity rules, and Live/Kotlin/Swift/C# lowering</span>
-        </a>
-      </li>
-      <li>
-        <a href="smalltalk_on_csharp.html">
-          <strong>Smalltalk on C#</strong>
-          <em>Hosting</em>
-          <span>How TalkDSL maps onto the .NET runtime and Native AOT guardrails</span>
-        </a>
-      </li>
-      <li>
-        <a href="roslyn_source_generator.html">
-          <strong>Roslyn &amp; guardrail analyzers</strong>
-          <em>Codegen &amp; checks</em>
-          <span>Static reflection-free emission and TDSL001–TDSL004 IOperation analyzers</span>
-        </a>
-      </li>
-      <li>
-        <a href="user_guide.html#sibling-repos">
-          <strong>Sibling app repositories</strong>
-          <em>Layout</em>
-          <span>Clone each app next to TalkDSL. Tests and commits stay in that app.</span>
-        </a>
-        <a href="https://github.com/vlastik01/TalkDSL/blob/main/README.md">
-          <strong>README on GitHub</strong>
-          <em>Repo</em>
-          <span>Clone, build, migrate-maui, and layout overview</span>
-        </a>
-      </li>
-    </ul>
-  </section>
-
-  <section class="section" id="example">
-    <h2>Shape of an app</h2>
-    <p>
-      Clone each application repository next to the TalkDSL folder. The migrated workspace and its tests
-      stay in that repository, under <code>{App}-TalkDSL/Shared</code> and <code>{App}-TalkDSL/Tests</code>.
-      Commit TalkDSL and the application separately.
-      State changes stay in <code>update:model:</code>. The view only declares widgets and dispatches messages.
-    </p>
-    <pre class="code-block"><code><span class="c">CounterApp >> update: msg model: model [</span>
-    ^ msg match: #{
-        <span class="k">#increment</span> -> [ model at: #count putImmutable: ((model at: #count) + 1) ].
-        <span class="k">#_</span> -> [ model ]
-    }
-]
-
-<span class="c">CounterApp >> view: model dispatch: dispatch [</span>
-    ^ VerticalStack new
-        spacing: 12;
-        add: (Label new text: (model at: #count) asString; yourself);
-        add: (Button new text: '+'; onTap: [ dispatch value: #increment ]; yourself);
-        yourself
-]</code></pre>
-  </section>
-
   <footer>
-    TalkDSL ·
-    <a href="https://github.com/vlastik01/TalkDSL">github.com/vlastik01/TalkDSL</a>
-    ·
-    <a href="donate.html">♥ Sponsor</a>
+    Shared source: <a href="https://github.com/vlastik01/TalkDSL">github.com/vlastik01/TalkDSL</a>
+    · <a href="user_guide.html">User guide</a>
   </footer>
 </body>
 </html>

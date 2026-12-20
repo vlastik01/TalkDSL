@@ -4,7 +4,8 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using SmalltalkBrowser.Deploy;
+using TalkDSL.Studio.Deploy;
+using TalkDSL.Shared.Desktop;
 using St2Native.Core.Ast;
 using St2Native.Core.Emitters;
 using St2Native.Core.Interpreter;
@@ -12,7 +13,7 @@ using St2Native.Core.Migration.Maui;
 using St2Native.Core.Project;
 using St2Native.Core.Workspace;
 
-namespace SmalltalkBrowser.ViewModels;
+namespace TalkDSL.Studio.ViewModels;
 
 public sealed record DebugSourceLine(
     int LineNumber,

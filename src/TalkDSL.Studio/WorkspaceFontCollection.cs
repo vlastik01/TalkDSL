@@ -4,7 +4,7 @@ using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Avalonia.Platform;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 /// <summary>
 /// Loads workspace <c>Assets/</c> + <c>Fonts/</c> TTF/OTF files into Avalonia so

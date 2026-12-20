@@ -1,6 +1,6 @@
 ---
 description: TalkDSL is intent; Live/Android/iOS hosts must share testable semantics — fix parity in emitter+contracts, not one host only.
-globs: src/SmalltalkBrowser/MainWindow.axaml.cs,src/St2Native.Core/Emitters/**,src/St2Native.Core/Migration/Maui/HostParityReport.cs,src/St2Native.Core/Migration/Maui/MauiBehaviorRemigrateContracts.cs,tests/St2Native.Core.Tests/HostParityReportTests.cs,tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs
+globs: src/TalkDSL.Studio/MainWindow.axaml.cs,src/St2Native.Core/Emitters/**,src/St2Native.Core/Migration/Maui/HostParityReport.cs,src/St2Native.Core/Migration/Maui/MauiBehaviorRemigrateContracts.cs,tests/St2Native.Core.Tests/HostParityReportTests.cs,tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs
 alwaysApply: false
 ---
 
@@ -44,7 +44,7 @@ Follow `.cursor/rules/talkdsl-host-reuse.mdc`: reuse the platform control, then 
 
 The Smalltalk browser shows the same list on the **Host Gaps** tab, next to Migration Gaps. `dotnet run --project src/St2Native.Cli -- host-parity` also writes `HostParityGaps.md` at the repo root. Each check in `HostParityReport.Checks` looks for a marker in:
 
-- `src/SmalltalkBrowser/MainWindow.axaml.cs` (Live)
+- `src/TalkDSL.Studio/MainWindow.axaml.cs` (Live)
 - `src/St2Native.Core/Emitters/SwiftEmitter.cs` (iOS)
 - `src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs` (Android)
 

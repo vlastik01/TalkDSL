@@ -1,5 +1,5 @@
 using MigrationDashboard.ViewModels;
-using SmalltalkBrowser.Deploy;
+using TalkDSL.Shared.Desktop;
 using St2Native.Core.Migration.Xamarin;
 using Xunit;
 

@@ -2230,7 +2230,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             case "Video":
             {
                 // HOST_PARITY: VideoPlayback — desktop has no Avalonia player; Live macOS hosts AVPlayerView
-                // (SmalltalkBrowser LiveVideoControl). Keep the black video frame and show the source.
+                // (TalkDSL.Studio LiveVideoControl). Keep the black video frame and show the source.
                 control = new Border
                 {
                     Background = Brushes.Black,
@@ -2252,7 +2252,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             case "WebView":
             {
                 // HOST_PARITY: WebViewSource — MAUI WebView source: (URL/HTML). Desktop uses fallback panel;
-                // Live macOS hosts WKWebView (see SmalltalkBrowser LiveWebViewControl).
+                // Live macOS hosts WKWebView (see TalkDSL.Studio LiveWebViewControl).
                 var src = node.StringProp("source", "about:blank");
                 control = new Border
                 {

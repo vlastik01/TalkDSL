@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using St2Native.Core.Interpreter;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 /// <summary>
 /// Live Avalonia host for <c>SpeechToText startLocale:onDevice:</c> — runs the macOS
@@ -25,7 +25,7 @@ internal sealed class LiveSpeechToTextHost : IDisposable
         if (helper is null)
         {
             throw new StTaskException(
-                "SpeechToText helper is missing. Build SmalltalkBrowser on macOS so LiveSpeechHelper is compiled.");
+                "SpeechToText helper is missing. Build TalkDSL.Studio on macOS so LiveSpeechHelper is compiled.");
         }
 
         if (!OperatingSystem.IsMacOS())

@@ -14,7 +14,7 @@ Kotlin says `Unresolved reference`, often `.tintColor()` or another widget prop 
 
 1. Rebuild the compiler: `dotnet build src/St2Native.Cli/St2Native.Cli.csproj -t:Rebuild`.
 2. Emit again with that build. `dotnet run --project src/St2Native.Cli` without `--no-build`. A 1-second incremental build can reuse the old DLL.
-3. If deploy is from the Live window, quit that `SmalltalkBrowser` and start it from the rebuild. `RebuildAllTargets` uses the assembly already loaded in the process.
+3. If deploy is from the Live window, quit that `TalkDSL.Studio` and start it from the rebuild. `RebuildAllTargets` uses the assembly already loaded in the process.
 4. Confirm the new Kotlin contains `ssWidgetProp(..., "tintColor", ...)` before installing.
 5. From `Generated/{Project}/KotlinAndroid`, run `gradle :app:installDebug --rerun-tasks`. An incremental `compileDebugKotlin` can pass while a clean compile fails.
 
@@ -41,5 +41,5 @@ Other compile breaks from the same emitter, fixed the same way:
 
 ## Do not
 
-- `pkill -f 'SmalltalkBrowser '` (that matches the shell command line and kills the launcher).
+- `pkill -f 'TalkDSL.Studio '` (that matches the shell command line and kills the launcher).
 - Treat `--no-build` as a fresh emit after an emitter change.

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace SmalltalkBrowser.Deploy;
+namespace TalkDSL.Shared.Desktop;
 
 public static class DeviceDiscovery
 {

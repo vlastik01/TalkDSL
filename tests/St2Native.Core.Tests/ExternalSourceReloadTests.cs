@@ -87,9 +87,9 @@ public class ExternalSourceReloadTests
             ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
         Assert.NotNull(repo);
 
-        var axaml = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml"));
-        var window = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
-        var vm = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "ViewModels", "SystemBrowserViewModel.cs"));
+        var axaml = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml"));
+        var window = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
+        var vm = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "ViewModels", "SystemBrowserViewModel.cs"));
 
         Assert.Contains("Name=\"RefreshMigrationGapsButton\"", axaml, StringComparison.Ordinal);
         Assert.Contains("Name=\"RefreshHostParityGapsButton\"", axaml, StringComparison.Ordinal);

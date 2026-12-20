@@ -1,6 +1,6 @@
 ---
 description: Host widgets by reusing the platform control, then its properties, then the closest subclass or style.
-globs: src/SmalltalkBrowser/**,src/St2Native.Core/Emitters/CSharpDesktopEmitter.cs,src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs,src/St2Native.Core/Emitters/SwiftEmitter.cs,src/St2Native.Core/Emitters/Standalone*.cs,**/TalkDSLDesktopRuntime.cs
+globs: src/TalkDSL.Studio/**,src/St2Native.Core/Emitters/CSharpDesktopEmitter.cs,src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs,src/St2Native.Core/Emitters/SwiftEmitter.cs,src/St2Native.Core/Emitters/Standalone*.cs,**/TalkDSLDesktopRuntime.cs
 alwaysApply: false
 ---
 

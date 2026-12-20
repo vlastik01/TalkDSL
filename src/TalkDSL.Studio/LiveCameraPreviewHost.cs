@@ -6,7 +6,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using FlashCap;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 /// <summary>
 /// Live Avalonia host for TalkDSL <c>CameraView</c> — Mac FaceTime / AVFoundation via FlashCap.

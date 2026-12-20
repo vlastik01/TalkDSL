@@ -4,11 +4,11 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
-using SmalltalkBrowser.ViewModels;
+using TalkDSL.Studio.ViewModels;
 using St2Native.Core.Designer;
 using St2Native.Core.Interpreter;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 public static class DesignerCanvasRenderer
 {

@@ -1,10 +1,10 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using SmalltalkBrowser.ViewModels;
+using TalkDSL.Studio.ViewModels;
 using St2Native.Core.Workspace;
 
-namespace SmalltalkBrowser;
+namespace TalkDSL.Studio;
 
 public partial class App : Application
 {

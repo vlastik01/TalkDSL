@@ -5611,7 +5611,7 @@ private fun talkdslOpenLocalWebAsset(
 
     private static void WriteGradleWrapper(string androidDir)
     {
-        // Thin launcher: GUI apps (Smalltalk Browser) often lack Homebrew on PATH.
+        // Thin launcher: GUI apps (TalkDSL Studio) often lack Homebrew on PATH.
         var gradlew = Path.Combine(androidDir, "gradlew");
         var script = @"#!/bin/sh
 DIR=""$(cd ""$(dirname ""$0"")"" && pwd)""

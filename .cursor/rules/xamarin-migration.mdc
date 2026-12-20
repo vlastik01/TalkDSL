@@ -20,7 +20,7 @@ alwaysApply: false
 
 ## Dashboard
 - View models live in `src/MigrationDashboard.ViewModels/` (no Avalonia) so tests run headless; the Avalonia app is `src/MigrationDashboard/` (window `MigrationDashboardWindow`).
-- Reuse SmalltalkBrowser code only by `<Compile Include ... Link>` of UI-free files (`Deploy/DeviceDiscovery.cs`, `Deploy/DeployTargetOs.cs`). Do not change SmalltalkBrowser for the dashboard.
+- Shared desktop helpers live in `src/TalkDSL.Shared.Desktop/` (`DeviceDiscovery`, `DeployTargetOs`). TalkDSL.Studio and the Migration Dashboard both reference that library. Do not link Studio files into the dashboard.
 - Deploy command lines come only from `MauiDeployCommand`.
 
 ## Verification

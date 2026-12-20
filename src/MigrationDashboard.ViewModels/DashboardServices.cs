@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using SmalltalkBrowser.Deploy;
+using TalkDSL.Shared.Desktop;
 
 namespace MigrationDashboard.ViewModels;
 
