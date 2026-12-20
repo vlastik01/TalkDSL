@@ -38,6 +38,10 @@ public static class AppIrPipeline
         return AppIrToTalkDsl.WriteProject(doc, outDir);
     }
 
+    /// <summary>Prints the document to TalkDSL and writes a MAUI app that runs that TalkDSL.</summary>
+    public static AppIrMauiResult WriteMaui(AppIrDocument doc, string documentPath, string outputDirectory)
+        => AppIrToMaui.WriteProject(doc, documentPath, outputDirectory);
+
     /// <summary>Prints the document to TalkDSL in <paramref name="outputDirectory"/> and runs the native emitters there.</summary>
     public static AppIrEmitResult Emit(AppIrDocument doc, string documentPath, string outputDirectory,
         NativeEmissionMode mode = NativeEmissionMode.Existing, StandaloneArchitecture architecture = StandaloneArchitecture.Mvu)

@@ -130,9 +130,11 @@ public static class HostParityReport
             "HOST_PARITY: ActivityIndicatorIsRunning"),
         new(
             "CarouselIndicatorPosition",
-            "MAUI CarouselView Position ↔ IndicatorView: Cmd swipe:to: scrubs Offset like a finger swipe; " +
-            "onCarouselPosition: reports progress so dots track. " +
-            "Live/desktop WireCarouselPager; Swift SsCarouselPager TabView; Kotlin HorizontalPager.",
+            "MAUI CarouselView Position ↔ IndicatorView: each page is one viewport wide; " +
+            "when dots match pages the nearest page is the highlighted dot; Cmd swipe:to: scrubs Offset like a finger swipe. " +
+            "A dot tap keeps the previous Offset and animates to the tapped page (no hard snap on rebuild). " +
+            "A finger swipe snaps the page left edge to the carousel window. " +
+            "Live/desktop WireCarouselPager FitCarouselPagesToViewport; Swift SsCarouselPager TabView; Kotlin pager pageWidth.",
             "HOST_PARITY: CarouselIndicatorPosition",
             "HOST_PARITY: CarouselIndicatorPosition",
             "HOST_PARITY: CarouselIndicatorPosition"),
@@ -264,6 +266,27 @@ public static class HostParityReport
             "HOST_PARITY: ProgressBarControl",
             "HOST_PARITY: ProgressBarControl",
             "HOST_PARITY: ProgressBarControl"),
+        new(
+            "RadialGaugeChart",
+            "Microcharts TemperatureChart draws an upper semicircle with Current/Desired captions. " +
+            "Live, desktop, Swift, and Kotlin hosts draw RadialGaugeChart from minimum/maximum/current/desired.",
+            "HOST_PARITY: RadialGaugeChart",
+            "HOST_PARITY: RadialGaugeChart",
+            "HOST_PARITY: RadialGaugeChart"),
+        new(
+            "BarGaugeChart",
+            "Microcharts LightChart draws a horizontal rounded bar with a percent caption. " +
+            "Live, desktop, Swift, and Kotlin hosts draw BarGaugeChart from minimum/maximum/current.",
+            "HOST_PARITY: BarGaugeChart",
+            "HOST_PARITY: BarGaugeChart",
+            "HOST_PARITY: BarGaugeChart"),
+        new(
+            "ImageAspectFit",
+            "MAUI Image AspectFit fills the layout cell and letterboxes the bitmap. " +
+            "Unsized aspectFit images must not collapse to the 56px thumbnail default.",
+            "HOST_PARITY: ImageAspectFit",
+            "HOST_PARITY: ImageAspectFit",
+            "HOST_PARITY: ImageAspectFit"),
         new(
             "WrapStackLayout",
             "MAUI FlexLayout Wrap / WrapStack arranges children left-to-right wrapping onto new rows. " +

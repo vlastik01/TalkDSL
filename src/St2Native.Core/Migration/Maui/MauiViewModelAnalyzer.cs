@@ -214,7 +214,8 @@ public static class MauiViewModelAnalyzer
                 Line = GetLine(method)
             };
 
-            AnalyzeMethodBody(method, cmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
+            if (!TryLowerShowConfirmMethod(method, cmd, vm, propByClr, backingFieldToProp, relativePath, diagnostics, cls))
+                AnalyzeMethodBody(method, cmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
             vm.Commands.Add(cmd);
             seenCommands.Add(cmdName);
         }
@@ -263,7 +264,8 @@ public static class MauiViewModelAnalyzer
                 cmd.MethodName = targetMethod.Identifier.Text;
                 cmd.IsAsync = targetMethod.Modifiers.Any(m => m.IsKind(SyntaxKind.AsyncKeyword));
                 cmd.ParameterName = targetMethod.ParameterList.Parameters.FirstOrDefault()?.Identifier.Text;
-                AnalyzeMethodBody(targetMethod, cmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
+                if (!TryLowerShowConfirmMethod(targetMethod, cmd, vm, propByClr, backingFieldToProp, relativePath, diagnostics, cls))
+                    AnalyzeMethodBody(targetMethod, cmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
             }
             else if (firstArg is LambdaExpressionSyntax lambda)
             {
@@ -282,7 +284,73 @@ public static class MauiViewModelAnalyzer
             seenCommands.Add(propName);
         }
 
+        ApplyConstructorBoolDefaults(cls, vm);
         return vm;
+    }
+
+    /// <summary>
+    /// Constructor calls such as <c>SetMyHotel()</c> assign the starting tab flags.
+    /// Copy literal bool assignments onto the matching init defaults.
+    /// </summary>
+    private static void ApplyConstructorBoolDefaults(ClassDeclarationSyntax cls, MauiViewModelInfo vm)
+    {
+        var methods = cls.Members.OfType<MethodDeclarationSyntax>()
+            .GroupBy(m => m.Identifier.Text, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        foreach (var ctor in cls.Members.OfType<ConstructorDeclarationSyntax>())
+        {
+            if (ctor.Body is null) continue;
+            foreach (var stmt in ctor.Body.Statements)
+            {
+                if (stmt is ExpressionStatementSyntax
+                    {
+                        Expression: InvocationExpressionSyntax
+                        {
+                            Expression: IdentifierNameSyntax id,
+                            ArgumentList.Arguments.Count: 0
+                        }
+                    } &&
+                    methods.TryGetValue(id.Identifier.Text, out var method))
+                {
+                    ApplyBoolAssignments(method.Body?.Statements ?? Enumerable.Empty<StatementSyntax>(), vm);
+                    continue;
+                }
+
+                ApplyBoolAssignments(new[] { stmt }, vm);
+            }
+        }
+    }
+
+    private static void ApplyBoolAssignments(IEnumerable<StatementSyntax> statements, MauiViewModelInfo vm)
+    {
+        foreach (var stmt in statements)
+        {
+            if (stmt is not ExpressionStatementSyntax
+                {
+                    Expression: AssignmentExpressionSyntax assign
+                })
+                continue;
+            if (!assign.Right.IsKind(SyntaxKind.TrueLiteralExpression) &&
+                !assign.Right.IsKind(SyntaxKind.FalseLiteralExpression))
+                continue;
+
+            var name = assign.Left switch
+            {
+                IdentifierNameSyntax id => id.Identifier.Text,
+                MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: IdentifierNameSyntax id } =>
+                    id.Identifier.Text,
+                _ => null
+            };
+            if (name is null) continue;
+
+            var prop = vm.Properties.FirstOrDefault(p =>
+                p.ClrName.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                p.ClrName.Equals(name.TrimStart('_'), StringComparison.OrdinalIgnoreCase));
+            if (prop is null || !prop.TypeName.Contains("bool", StringComparison.OrdinalIgnoreCase))
+                continue;
+            prop.TalkDSLDefault = assign.Right.IsKind(SyntaxKind.TrueLiteralExpression) ? "true" : "false";
+        }
     }
 
     private static IEnumerable<StatementSyntax> ExtractLambdaStatements(LambdaExpressionSyntax lambda)
@@ -415,6 +483,37 @@ public static class MauiViewModelAnalyzer
                              TryLowerLoginAsyncLocal(v.Initializer.Value, out stExpr))
                     {
                         locals[v.Identifier.Text] = stExpr;
+                        handled = true;
+                    }
+                    else if (v.Initializer is not null &&
+                             TryLowerToStringEqualsFirstOrDefault(
+                                 v.Initializer.Value, propByClr, backingFieldToProp, out stExpr))
+                    {
+                        // cities.FirstOrDefault(c => c.ToString().Equals(Suggestion)) → selected city or nil.
+                        locals[v.Identifier.Text] = stExpr;
+                        handled = true;
+                    }
+                    else if (v.Initializer is not null &&
+                             IsNavigationParameterDictionary(v.Initializer.Value))
+                    {
+                        // NavigateToAsync<T>(dictionary) does not pass parameters yet; keep the
+                        // following push instead of leaving the command hollow.
+                        locals[v.Identifier.Text] = "nil";
+                        handled = true;
+                    }
+                    else if (v.Initializer is not null &&
+                             IsServicePropertyRead(v.Initializer.Value))
+                    {
+                        // authenticationService.AuthenticatedUser and similar service reads are
+                        // host state; the following booking/login statements still lower.
+                        locals[v.Identifier.Text] = "nil";
+                        handled = true;
+                    }
+                    else if (v.Initializer?.Value is ObjectCreationExpressionSyntax createdBooking &&
+                             createdBooking.Type.ToString().Contains("Booking", StringComparison.Ordinal))
+                    {
+                        // Fake booking payload; HasBooking + NavigateToAsync carry the Live result.
+                        locals[v.Identifier.Text] = "nil";
                         handled = true;
                     }
                 }
@@ -760,6 +859,19 @@ public static class MauiViewModelAnalyzer
 
         if (TrySkipLoginSideEffect(expr))
             return true;
+
+        if (TrySkipBookingSideEffect(expr))
+            return true;
+
+        if (expr is AssignmentExpressionSyntax bookingAssign &&
+            bookingAssign.Left is MemberAccessExpressionSyntax bookingLeft &&
+            bookingLeft.Name.Identifier.Text == "HasBooking" &&
+            bookingLeft.Expression.ToString().Contains("AppSettings", StringComparison.Ordinal))
+        {
+            var on = bookingAssign.Right.IsKind(SyntaxKind.TrueLiteralExpression);
+            cmd.Operations.Add(new SetPropertyOp("hasBooking", on ? "true" : "false"));
+            return true;
+        }
 
         // Postfix / prefix ++ / --
         if (expr is PostfixUnaryExpressionSyntax post)
@@ -1755,6 +1867,64 @@ public static class MauiViewModelAnalyzer
     /// SmartHotel/eShop login: <c>await auth.LoginAsync(...)</c> succeeds for Live;
     /// <c>LoginWithMicrosoftAsync</c> stays false until an OAuth primitive exists.
     /// </summary>
+    /// <summary>
+    /// <c>new Dictionary&lt;string, object&gt; { … }</c> navigation bags are not lowered yet.
+    /// Treat the local as nil so <c>NavigateToAsync&lt;T&gt;(bag)</c> can still push the page.
+    /// </summary>
+    private static bool IsNavigationParameterDictionary(ExpressionSyntax expr)
+    {
+        var typeName = expr switch
+        {
+            ObjectCreationExpressionSyntax oc => oc.Type.ToString(),
+            ImplicitObjectCreationExpressionSyntax => "Dictionary",
+            _ => ""
+        };
+        return typeName.Contains("Dictionary", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// <c>cities.FirstOrDefault(c =&gt; c.ToString().Equals(Suggestion))</c> → the selected
+    /// suggestion string, or nil when nothing is selected (Booking Next).
+    /// </summary>
+    private static bool TryLowerToStringEqualsFirstOrDefault(
+        ExpressionSyntax expr,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        out string talkDSLExpr)
+    {
+        talkDSLExpr = string.Empty;
+        if (expr is not InvocationExpressionSyntax inv ||
+            inv.Expression is not MemberAccessExpressionSyntax ma ||
+            ma.Name.Identifier.Text != "FirstOrDefault" ||
+            inv.ArgumentList.Arguments.Count != 1)
+            return false;
+
+        var lambdaBody = inv.ArgumentList.Arguments[0].Expression switch
+        {
+            SimpleLambdaExpressionSyntax simple => simple.Body as ExpressionSyntax,
+            ParenthesizedLambdaExpressionSyntax paren => paren.Body as ExpressionSyntax,
+            _ => null
+        };
+        if (lambdaBody is not InvocationExpressionSyntax equalsInv ||
+            equalsInv.Expression is not MemberAccessExpressionSyntax equalsMa ||
+            equalsMa.Name.Identifier.Text != "Equals" ||
+            equalsInv.ArgumentList.Arguments.Count < 1)
+            return false;
+        if (equalsMa.Expression is not InvocationExpressionSyntax toStringInv ||
+            toStringInv.Expression is not MemberAccessExpressionSyntax toStringMa ||
+            toStringMa.Name.Identifier.Text != "ToString")
+            return false;
+
+        var compared = equalsInv.ArgumentList.Arguments[0].Expression;
+        var prop = ResolveProperty(compared, propByClr, backingFieldToProp);
+        if (prop is null)
+            return false;
+
+        talkDSLExpr =
+            $"((((model at: #{prop.Key}) asString) isEmpty) ifTrue: [ nil ] ifFalse: [ (model at: #{prop.Key}) ])";
+        return true;
+    }
+
     private static bool TryLowerLoginAsyncLocal(ExpressionSyntax expr, out string talkDSLExpr)
     {
         talkDSLExpr = string.Empty;
@@ -1867,6 +2037,227 @@ public static class MauiViewModelAnalyzer
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// <c>await DialogService.ShowConfirmAsync(...)</c> cannot block the MVU loop.
+    /// The command opens a Yes/No <c>#popupKind</c>; Yes continues on <c>#popupAccept</c>.
+    /// </summary>
+    private static bool TryLowerShowConfirmMethod(
+        MethodDeclarationSyntax method,
+        MauiCommandInfo cmd,
+        MauiViewModelInfo vm,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics,
+        ClassDeclarationSyntax? cls)
+    {
+        if (method.Body is null)
+            return false;
+        var statements = FlattenTryStatements(method.Body.Statements);
+        var confirmIndex = -1;
+        string? confirmLocal = null;
+        InvocationExpressionSyntax? confirmCall = null;
+        for (var i = 0; i < statements.Count; i++)
+        {
+            if (statements[i] is not LocalDeclarationStatementSyntax localDecl)
+                continue;
+            foreach (var variable in localDecl.Declaration.Variables)
+            {
+                var init = variable.Initializer?.Value;
+                if (init is AwaitExpressionSyntax awaitExpr)
+                    init = awaitExpr.Expression;
+                if (init is InvocationExpressionSyntax inv &&
+                    inv.Expression is MemberAccessExpressionSyntax ma &&
+                    ma.Name.Identifier.Text == "ShowConfirmAsync")
+                {
+                    confirmIndex = i;
+                    confirmLocal = variable.Identifier.Text;
+                    confirmCall = inv;
+                    break;
+                }
+            }
+            if (confirmIndex >= 0)
+                break;
+        }
+
+        if (confirmIndex < 0 || confirmLocal is null || confirmCall is null)
+            return false;
+
+        EnsureConfirmProperties(vm, relativePath, GetLine(method));
+        var args = confirmCall.ArgumentList.Arguments;
+        var message = args.Count > 0
+            ? ConfirmStringExpr(args[0].Expression, propByClr, backingFieldToProp)
+            : "'Confirm'";
+        var title = args.Count > 1
+            ? ConfirmStringExpr(args[1].Expression, propByClr, backingFieldToProp)
+            : "'Booking'";
+        var accept = args.Count > 2
+            ? ConfirmStringExpr(args[2].Expression, propByClr, backingFieldToProp)
+            : "'Yes'";
+        var cancel = args.Count > 3
+            ? ConfirmStringExpr(args[3].Expression, propByClr, backingFieldToProp)
+            : "'No'";
+
+        cmd.Operations.Add(new SetPropertyOp("popupKind", "#alertYesNo"));
+        cmd.Operations.Add(new SetPropertyOp("popupTitle", title));
+        cmd.Operations.Add(new SetPropertyOp("popupMessage", message));
+        cmd.Operations.Add(new SetPropertyOp("popupAccept", accept));
+        cmd.Operations.Add(new SetPropertyOp("popupCancel", cancel));
+
+        var acceptCmd = new MauiCommandInfo
+        {
+            CommandName = "PopupAcceptCommand",
+            MessageSymbol = "popupAccept",
+            MethodName = method.Identifier.Text,
+            SourceFile = relativePath,
+            Line = GetLine(method)
+        };
+        acceptCmd.Operations.Add(new SetPropertyOp("popupKind", "#none"));
+
+        var remaining = statements.Skip(confirmIndex + 1).ToList();
+        if (remaining.Count == 1 &&
+            remaining[0] is IfStatementSyntax ifStmt &&
+            ifStmt.Condition.ToString().Trim() == confirmLocal)
+        {
+            IEnumerable<StatementSyntax> body = ifStmt.Statement is BlockSyntax block
+                ? block.Statements
+                : new[] { ifStmt.Statement };
+            AnalyzeStatements(body, acceptCmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
+        }
+        else if (remaining.Count > 0)
+        {
+            AnalyzeStatements(remaining, acceptCmd, propByClr, backingFieldToProp, relativePath, diagnostics, cls);
+        }
+
+        if (!vm.Commands.Any(c => c.MessageSymbol.Equals("popupAccept", StringComparison.Ordinal)))
+            vm.Commands.Add(acceptCmd);
+        if (!vm.Commands.Any(c => c.MessageSymbol.Equals("popupCancel", StringComparison.Ordinal)))
+        {
+            var cancelCmd = new MauiCommandInfo
+            {
+                CommandName = "PopupCancelCommand",
+                MessageSymbol = "popupCancel",
+                MethodName = "PopupCancel",
+                SourceFile = relativePath,
+                Line = GetLine(method)
+            };
+            cancelCmd.Operations.Add(new SetPropertyOp("popupKind", "#none"));
+            vm.Commands.Add(cancelCmd);
+        }
+
+        return true;
+    }
+
+    private static List<StatementSyntax> FlattenTryStatements(SyntaxList<StatementSyntax> statements)
+    {
+        var flat = new List<StatementSyntax>();
+        foreach (var stmt in statements)
+        {
+            if (stmt is TryStatementSyntax tryStmt)
+                flat.AddRange(tryStmt.Block.Statements);
+            else
+                flat.Add(stmt);
+        }
+        return flat;
+    }
+
+    private static void EnsureConfirmProperties(MauiViewModelInfo vm, string relativePath, int line)
+    {
+        void Add(string clr, string key, string def)
+        {
+            if (vm.Properties.Any(p => p.Key.Equals(key, StringComparison.OrdinalIgnoreCase)))
+                return;
+            vm.Properties.Add(new MauiStateProperty
+            {
+                ClrName = clr,
+                Key = key,
+                TypeName = "string",
+                TalkDSLDefault = def,
+                SourceFile = relativePath,
+                Line = line
+            });
+        }
+
+        Add("PopupKind", "popupKind", "#none");
+        Add("PopupTitle", "popupTitle", "''");
+        Add("PopupMessage", "popupMessage", "''");
+        Add("PopupAccept", "popupAccept", "'Yes'");
+        Add("PopupCancel", "popupCancel", "'No'");
+        if (!vm.Properties.Any(p => p.Key.Equals("hasBooking", StringComparison.OrdinalIgnoreCase)))
+        {
+            vm.Properties.Add(new MauiStateProperty
+            {
+                ClrName = "HasBooking",
+                Key = "hasBooking",
+                TypeName = "bool",
+                TalkDSLDefault = "false",
+                SourceFile = relativePath,
+                Line = line
+            });
+        }
+    }
+
+    private static string ConfirmStringExpr(
+        ExpressionSyntax expr,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp)
+    {
+        if (expr is LiteralExpressionSyntax lit && lit.Token.Value is string text)
+            return MauiNaming.EscapeSmalltalkString(text);
+
+        if (expr is BinaryExpressionSyntax bin && bin.IsKind(SyntaxKind.AddExpression))
+            return "(" + ConfirmStringExpr(bin.Left, propByClr, backingFieldToProp) +
+                   " , " + ConfirmStringExpr(bin.Right, propByClr, backingFieldToProp) + ")";
+
+        if (expr is InvocationExpressionSyntax format &&
+            format.Expression is MemberAccessExpressionSyntax formatMa &&
+            formatMa.Name.Identifier.Text == "Format" &&
+            format.ArgumentList.Arguments.Count >= 2)
+        {
+            var hotel = ResolveProperty(format.ArgumentList.Arguments[1].Expression, propByClr, backingFieldToProp);
+            var hotelExpr = hotel is not null
+                ? $"((model at: #{hotel.Key}) asString)"
+                : ConfirmStringExpr(format.ArgumentList.Arguments[1].Expression, propByClr, backingFieldToProp);
+            var formatName = format.ArgumentList.Arguments[0].Expression.ToString();
+            if (formatName.Contains("DialogBookingMessage", StringComparison.Ordinal))
+                return "('Do you want to book a room in ' , " + hotelExpr + " , '?')";
+            return hotelExpr;
+        }
+
+        var resource = expr.ToString();
+        if (resource.Contains("DialogBookingTitle", StringComparison.Ordinal))
+            return "'Booking'";
+        if (resource.Contains("DialogYes", StringComparison.Ordinal))
+            return "'Yes'";
+        if (resource.Contains("DialogNo", StringComparison.Ordinal))
+            return "'No'";
+
+        var prop = ResolveProperty(expr, propByClr, backingFieldToProp);
+        if (prop is not null)
+            return $"((model at: #{prop.Key}) asString)";
+
+        return MauiNaming.EscapeSmalltalkString(resource);
+    }
+
+    private static bool IsServicePropertyRead(ExpressionSyntax expr)
+    {
+        if (expr is not MemberAccessExpressionSyntax ma)
+            return false;
+        var name = ma.Name.Identifier.Text;
+        return name is "AuthenticatedUser" or "Token" or "Email";
+    }
+
+    private static bool TrySkipBookingSideEffect(ExpressionSyntax expr)
+    {
+        var inner = expr is AwaitExpressionSyntax awaitExpr ? awaitExpr.Expression : expr;
+        if (inner is not InvocationExpressionSyntax inv)
+            return false;
+        var name = inv.Expression is MemberAccessExpressionSyntax ma
+            ? ma.Name.Identifier.Text
+            : inv.Expression.ToString();
+        return name is "CreateBookingAsync" or "Send";
     }
 
     private static int GetLine(SyntaxNode node)

@@ -183,7 +183,15 @@
               </Grid>
               <Button Content="Write TalkDSL" Command="{Binding WriteTalkDslCommand}"/>
 
-              <TextBlock Text="5. Native code" FontWeight="SemiBold" Margin="0,8,0,0"/>
+              <TextBlock Text="5. MAUI" FontWeight="SemiBold" Margin="0,8,0,0"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Text="{Binding MauiOutputDirectory}" Watermark="Folder for the MAUI project"/>
+                <Button Grid.Column="1" Content="Browse…" Click="OnBrowseAppIrMauiProjectOut"/>
+              </Grid>
+              <Button Content="Write MAUI" Command="{Binding WriteMauiCommand}" Padding="16,6"/>
+              <SelectableTextBlock Text="{Binding MauiProjectFile}" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource DashboardMuted}"/>
+
+              <TextBlock Text="6. Native code" FontWeight="SemiBold" Margin="0,8,0,0"/>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <TextBox Text="{Binding EmitOutputDirectory}" Watermark="Folder for the project and Generated/"/>
                 <Button Grid.Column="1" Content="Browse…" Click="OnBrowseAppIrEmitOut"/>

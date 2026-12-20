@@ -410,6 +410,49 @@ public static class TalkDSLRuntime
         return TimeSpan.Zero.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    public static string AsCheckInTime(object? value)
+    {
+        var raw = AsString(value);
+        if (string.IsNullOrWhiteSpace(raw))
+            return raw;
+        try
+        {
+            var date = DateTime.Parse(raw, System.Globalization.CultureInfo.CurrentCulture);
+            return date.ToString("HH:mm tt", System.Globalization.CultureInfo.CurrentCulture);
+        }
+        catch
+        {
+            return raw;
+        }
+    }
+
+    public static string AsServiceIcon(object? value)
+    {
+        var name = AsString(value).Trim();
+        var icon = name switch
+        {
+            "Airport shuttle" => "ic_airport_shutle",
+            "Bath" or "Shared bath" => "ic_bath",
+            "Breakfast" => "ic_breakfast",
+            "Elevator" => "ic_elevator",
+            "Free Wi-fi" or "Free Wi-Fi" => "ic_wifi",
+            "Green" => "ic_green",
+            "Air conditioning" => "ic_air_conditioning",
+            "Fitness centre" => "ic_fitness_centre",
+            "Dryer" => "ic_dryer",
+            "Indoor fireplace" => "ic_indoor_fireplace",
+            "Gym" => "ic_gym",
+            "Hot tub" or "Jacuzzi" => "ic_hot_tub",
+            "Laptop workspace" or "Work Table" => "ic_table",
+            "Parking" => "ic_parking",
+            "Swimming pool" or "Pool" => "ic_pool",
+            "TV" => "ic_tv",
+            "Wheelchair accessible" => "ic_wheelchair_accessible",
+            _ => "ic_green"
+        };
+        return icon + ".png";
+    }
+
     public static bool AsIntToBool(object? value) => Int(value) != 0;
 
     public static string CurrentUiCultureNativeName(object? value)
@@ -2638,6 +2681,8 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "asScientific7") return $"TalkDSLRuntime.AsScientific7({csReceiver})";
         if (selector == "asGrouped0") return $"TalkDSLRuntime.AsGrouped0({csReceiver})";
         if (selector == "asTimeSpanC") return $"TalkDSLRuntime.AsTimeSpanC({csReceiver})";
+        if (selector == "asCheckInTime") return $"TalkDSLRuntime.AsCheckInTime({csReceiver})";
+        if (selector == "asServiceIcon") return $"TalkDSLRuntime.AsServiceIcon({csReceiver})";
         if (selector == "asIntToBool") return $"TalkDSLRuntime.AsIntToBool({csReceiver})";
         if (selector == "asHex2") return $"TalkDSLRuntime.AsHex2({csReceiver})";
         if (selector == "hslHue") return $"TalkDSLRuntime.HslHue({csReceiver})";

@@ -410,6 +410,30 @@ internal static class TalkDSLPushPopNavEmitter
             }
             appSb.AppendLine($"    (name = '{p.Key}') ifTrue: [ ^ HorizontalStack new spacing: 0; dock: #right; {string.Join(" ", items.Select(i => $"add: {i};"))} yourself ].");
         }
+        foreach (var flyout in pages.Where(p => p.Page.IsFlyoutPage && !string.IsNullOrWhiteSpace(p.Page.DetailHostPageName)))
+        {
+            var detail = pages.FirstOrDefault(p =>
+                p.Page.PageName.Equals(flyout.Page.DetailHostPageName, StringComparison.OrdinalIgnoreCase));
+            if (detail.Page is null || detail.Page.ToolbarItems.Count == 0)
+                continue;
+            if (flyout.Page.ToolbarItems.Count > 0)
+                continue;
+            var items = new List<string>();
+            foreach (var item in detail.Page.ToolbarItems)
+            {
+                var tap = item.CommandPath is null
+                    ? ""
+                    : $" onTap: [ dispatch value: #{MauiNaming.CommandToMessageSymbol(MauiNaming.NormalizeCommandPath(item.CommandPath))} ];";
+                if (!string.IsNullOrWhiteSpace(item.Icon) && !item.Icon.Contains('{'))
+                {
+                    var icon = Path.HasExtension(item.Icon) ? item.Icon : item.Icon + ".png";
+                    items.Add($"(Image new source: '{EscapeSt(icon)}'; width: 24; height: 24; margin: '16,16,16,16'; verticalAlignment: #center;{tap} yourself)");
+                }
+            }
+            if (items.Count == 0)
+                continue;
+            appSb.AppendLine($"    (name = '{flyout.Key}') ifTrue: [ ^ HorizontalStack new spacing: 0; dock: #right; {string.Join(" ", items.Select(i => $"add: {i};"))} yourself ].");
+        }
         appSb.AppendLine($"    ^ Card new width: 16; height: 44; padding: 0; borderThickness: 0; backgroundColor: '{bar.Background}'; dock: #right; yourself");
         appSb.AppendLine("]");
         appSb.AppendLine();

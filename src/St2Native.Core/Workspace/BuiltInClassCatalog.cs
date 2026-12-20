@@ -1874,6 +1874,46 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "RadialGaugeChart",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "minimum maximum current desired unit",
+            Comment: "Microcharts TemperatureChart semicircle. Upper arc from minimum to maximum, with current and desired captions.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("RadialGaugeChart", "minimum:", "content", false,
+                    "\"Gauge minimum (left caption).\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("RadialGaugeChart", "maximum:", "content", false,
+                    "\"Gauge maximum (right caption).\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("RadialGaugeChart", "current:", "content", false,
+                    "\"Current sensor value.\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("RadialGaugeChart", "desired:", "content", false,
+                    "\"Desired sensor value.\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("RadialGaugeChart", "unit:", "content", false,
+                    "\"Caption suffix, typically °.\"\n    <primitive: #widgetProp>\n    ^ self", "text")
+            }),
+
+        new(
+            Name: "BarGaugeChart",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "minimum maximum current unit",
+            Comment: "Microcharts LightChart horizontal bar. Track plus current fill and a percent caption.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("BarGaugeChart", "minimum:", "content", false,
+                    "\"Bar minimum.\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("BarGaugeChart", "maximum:", "content", false,
+                    "\"Bar maximum.\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("BarGaugeChart", "current:", "content", false,
+                    "\"Current sensor value.\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("BarGaugeChart", "unit:", "content", false,
+                    "\"Caption suffix, typically %.\"\n    <primitive: #widgetProp>\n    ^ self", "text")
+            }),
+
+        new(
             Name: "EasingCard",
             SuperclassName: "View",
             PackageName: UiPackage,

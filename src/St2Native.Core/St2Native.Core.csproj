@@ -14,6 +14,8 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="AppIr\appir.schema.json" LogicalName="St2Native.Core.AppIr.appir.schema.json" />
+    <EmbeddedResource Include="AppIrBridge\MauiHost\*.cs" LogicalName="St2Native.Core.AppIrBridge.MauiHost.%(Filename)%(Extension)" />
+    <Compile Remove="AppIrBridge\MauiHost\*.cs" />
   </ItemGroup>
   <!-- Shipped MAUI gap resolutions — LoadCatalog merges these for every import. -->
   <ItemGroup>

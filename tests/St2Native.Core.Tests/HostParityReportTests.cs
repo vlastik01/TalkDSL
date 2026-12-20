@@ -82,7 +82,7 @@ public class HostParityReportTests
             ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
         Assert.NotNull(repo);
 
-        foreach (var subject in new[] { "TimePickerNativeDialog", "PickerControl", "Grid2DTracksAndSpans", "ProgressBarControl", "WrapStackLayout", "LabelUnderline" })
+        foreach (var subject in new[] { "TimePickerNativeDialog", "PickerControl", "Grid2DTracksAndSpans", "ProgressBarControl", "WrapStackLayout", "LabelUnderline", "RadialGaugeChart", "BarGaugeChart", "ImageAspectFit" })
         {
             var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == subject);
             Assert.True(row.Live);
@@ -146,6 +146,27 @@ public class HostParityReportTests
         Assert.True(row.Swift);
         Assert.True(row.Kotlin);
         Assert.False(row.IsGap);
+
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        Assert.Contains("FitCarouselPagesToViewport", live, StringComparison.Ordinal);
+        Assert.Contains("CarouselDotIndex", live, StringComparison.Ordinal);
+        Assert.Contains("carouselPosition: still needs an animated SnapTo", live, StringComparison.Ordinal);
+        Assert.Contains("CarouselPageOffsetX", live, StringComparison.Ordinal);
+        Assert.Contains("MvuTapIdleBrush", live, StringComparison.Ordinal);
+        Assert.Contains("TryPatchFlyoutInPlace", live, StringComparison.Ordinal);
+        Assert.Contains("carousel rebuild keeps the previous Offset so a dot tap can animate", live, StringComparison.Ordinal);
+        Assert.Contains("finger swipe snaps the page left edge to the carousel window", live, StringComparison.Ordinal);
+        var desktop = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "CSharpDesktopEmitter.cs"));
+        Assert.Contains("FitCarouselPagesToViewport", desktop, StringComparison.Ordinal);
+        Assert.Contains("CarouselDotIndex", desktop, StringComparison.Ordinal);
+        Assert.Contains("carousel rebuild keeps the previous Offset so a dot tap can animate", desktop, StringComparison.Ordinal);
+        Assert.Contains("finger swipe snaps the page left edge to the carousel window", desktop, StringComparison.Ordinal);
+        var swift = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "SwiftEmitter.cs"));
+        Assert.Contains("Dot tap updates carouselPosition:", swift, StringComparison.Ordinal);
+        var kotlin = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "KotlinAndroidEmitter.cs"));
+        Assert.Contains("Modifier.width(pageWidth)", kotlin, StringComparison.Ordinal);
+        Assert.Contains("fun pageForDot(dot: Int)", kotlin, StringComparison.Ordinal);
+        Assert.Contains("finger swipe snaps the page left edge to the carousel window", kotlin, StringComparison.Ordinal);
     }
 
     [Fact]

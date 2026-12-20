@@ -2020,6 +2020,45 @@ fun ssAsScientific7(value: Any?): String =
 fun ssAsGrouped0(value: Any?): String =
     String.format(java.util.Locale.US, "%,.0f", ssDouble(value))
 
+fun ssAsCheckInTime(value: Any?): String {
+    val raw = ssAsString(value).trim()
+    if (raw.isEmpty()) return raw
+    val patterns = listOf("HH:mm:ss", "HH:mm", "H:mm:ss", "h:mm:ss a", "h:mm a")
+    for (pattern in patterns) {
+        val parsed = runCatching {
+            java.time.LocalTime.parse(raw, java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.US))
+        }.getOrNull()
+        if (parsed != null) {
+            val hour = parsed.hour
+            val minute = parsed.minute
+            val ampm = if (hour < 12) "AM" else "PM"
+            return String.format(java.util.Locale.US, "%02d:%02d %s", hour, minute, ampm)
+        }
+    }
+    return raw
+}
+
+fun ssAsServiceIcon(value: Any?): String = when (ssAsString(value).trim()) {
+    "Airport shuttle" -> "ic_airport_shutle.png"
+    "Bath", "Shared bath" -> "ic_bath.png"
+    "Breakfast" -> "ic_breakfast.png"
+    "Elevator" -> "ic_elevator.png"
+    "Free Wi-fi", "Free Wi-Fi" -> "ic_wifi.png"
+    "Green" -> "ic_green.png"
+    "Air conditioning" -> "ic_air_conditioning.png"
+    "Fitness centre" -> "ic_fitness_centre.png"
+    "Dryer" -> "ic_dryer.png"
+    "Indoor fireplace" -> "ic_indoor_fireplace.png"
+    "Gym" -> "ic_gym.png"
+    "Hot tub", "Jacuzzi" -> "ic_hot_tub.png"
+    "Laptop workspace", "Work Table" -> "ic_table.png"
+    "Parking" -> "ic_parking.png"
+    "Swimming pool", "Pool" -> "ic_pool.png"
+    "TV" -> "ic_tv.png"
+    "Wheelchair accessible" -> "ic_wheelchair_accessible.png"
+    else -> "ic_green.png"
+}
+
 fun ssAsTimeSpanC(value: Any?): String {
     val raw = ssAsString(value).trim()
     val clock = runCatching {
@@ -3653,6 +3692,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "asScientific7") return $"ssAsScientific7({kotlinReceiver})";
             if (selector == "asGrouped0") return $"ssAsGrouped0({kotlinReceiver})";
             if (selector == "asTimeSpanC") return $"ssAsTimeSpanC({kotlinReceiver})";
+            if (selector == "asCheckInTime") return $"ssAsCheckInTime({kotlinReceiver})";
+            if (selector == "asServiceIcon") return $"ssAsServiceIcon({kotlinReceiver})";
             if (selector == "asIntToBool") return $"ssAsIntToBool({kotlinReceiver})";
             if (selector == "asHex2") return $"ssAsHex2({kotlinReceiver})";
             if (selector == "hslHue") return $"ssHslHue({kotlinReceiver})";

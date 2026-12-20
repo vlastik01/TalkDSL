@@ -120,7 +120,10 @@ public class MauiHomeCarouselIndicatorMigrationTests
             Assert.Contains("#80FFFFFF", shared, StringComparison.Ordinal);
             Assert.Contains("#FFFFFF", shared, StringComparison.Ordinal);
             Assert.Contains("#swipeToIndicator -> [", shared, StringComparison.Ordinal);
-            Assert.Contains("Cmd swipe: #indicatorCarousel to:", shared, StringComparison.Ordinal);
+            Assert.Contains("next := model at: #indicatorIndex putImmutable: idx.", shared, StringComparison.Ordinal);
+            Assert.Contains("^ next withCmd: (Cmd swipe: #indicatorCarousel to: idx)", shared, StringComparison.Ordinal);
+            Assert.Contains("pageKey: #indicatorDots;", shared, StringComparison.Ordinal);
+            Assert.DoesNotContain("pageKey: (#indicatorDots , (highlight asString))", shared, StringComparison.Ordinal);
             Assert.DoesNotContain("indicatorDots: model dispatch: dispatch [\n    <protocol: 'ui-views'>\n    | animals visible highlight |\n    animals := (model at: #animals)", shared, StringComparison.Ordinal);
             Assert.Contains("HomeViewApp new update: msg model: model", shared, StringComparison.Ordinal);
         }

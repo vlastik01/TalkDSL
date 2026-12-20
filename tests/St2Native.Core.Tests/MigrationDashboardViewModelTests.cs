@@ -204,6 +204,13 @@ public sealed class MigrationDashboardViewModelTests : IDisposable
         panel.WriteTalkDslCommand.Execute(null);
         Assert.True(File.Exists(Path.Combine(_root, "errands-st", "Shared", "Errands.st")));
 
+        panel.MauiOutputDirectory = Path.Combine(_root, "errands-maui");
+        panel.WriteMauiCommand.Execute(null);
+        Assert.True(File.Exists(Path.Combine(_root, "errands-maui", "Errands.Maui.csproj")));
+        Assert.True(File.Exists(Path.Combine(_root, "errands-maui", "TalkDsl", "Shared", "Errands.st")));
+        Assert.Contains("UseMaui", File.ReadAllText(Path.Combine(_root, "errands-maui", "Errands.Maui.csproj")));
+        Assert.Contains("TalkDslMauiPage", File.ReadAllText(Path.Combine(_root, "errands-maui", "App.xaml.cs")));
+
         panel.EmitOutputDirectory = Path.Combine(_root, "errands-native");
         panel.SelectedArchitecture = St2Native.Core.Emitters.StandaloneArchitecture.UdfReducer;
         Assert.Equal(St2Native.Core.Emitters.NativeEmissionMode.Standalone, panel.SelectedEmissionMode);

@@ -521,6 +521,7 @@ public static partial class TalkDSLMvuEmitter
         }
 
         PrepareTemplatedListSeeds(page, ctx);
+        EnsureMicrochartGaugeModel(page, ctx);
 
         var cls = page.AppClassName;
         sb.AppendLine($"\"Migrated from MAUI {Path.GetFileName(page.XamlFilePath)}" +
@@ -580,7 +581,6 @@ public static partial class TalkDSLMvuEmitter
     {
         var el = node.ElementName;
         if (el is "ListView" or "CollectionView" &&
-            !ctx.UsesModalNavigation &&
             !node.HoistedEventCommands.ContainsKey("onSelect") &&
             !node.Attributes.ContainsKey("SelectionChanged") &&
             !node.Attributes.ContainsKey("ssVideoSelect"))
@@ -2190,12 +2190,13 @@ public static partial class TalkDSLMvuEmitter
         if (emittedBranches.Add("swipeToIndicator"))
         {
             sb.AppendLine("        #swipeToIndicator -> [");
-            sb.AppendLine("            | idx |");
-            sb.AppendLine("            \"Dot tap → Cmd swipe:to: (host scrubs Offset like a finger swipe).\"");
+            sb.AppendLine("            | idx next |");
+            sb.AppendLine("            \"Dot tap → highlight that dot and animate the carousel to the same page.\"");
             sb.AppendLine("            idx := (msg at: #value) asInteger.");
             sb.AppendLine("            (idx < 0) ifTrue: [ idx := 0 ].");
             sb.AppendLine("            (((model at: #indicatorIndex) ifNil: [ -1 ]) = idx) ifTrue: [ ^ model ].");
-            sb.AppendLine("            ^ model withCmd: (Cmd swipe: #indicatorCarousel to: idx)");
+            sb.AppendLine("            next := model at: #indicatorIndex putImmutable: idx.");
+            sb.AppendLine("            ^ next withCmd: (Cmd swipe: #indicatorCarousel to: idx)");
             sb.AppendLine("        ].");
         }
     }
@@ -2262,7 +2263,7 @@ public static partial class TalkDSLMvuEmitter
             "        alignment: #center;\n" +
             valignLine +
             marginLine +
-            "        pageKey: (#indicatorDots , (highlight asString));\n" +
+            "        pageKey: #indicatorDots;\n" +
             "        yourself) into: [ :row :i |\n" +
             "        | on |\n" +
             "        on := ((highlight + 1) = i).\n" +
@@ -2680,7 +2681,34 @@ public static partial class TalkDSLMvuEmitter
             if (newIdx >= 0)
                 expr = expr.Insert(newIdx + " new".Length, $"\n        backgroundColor: {pageBgExpr};");
         }
-        if (ctx.CodeBehindText.Contains("DisplayAlertAsync", StringComparison.Ordinal) ||
+        if (ctx.ViewModelText.Contains("ShowConfirmAsync", StringComparison.Ordinal))
+        {
+            expr =
+                "Overlay new\n" +
+                "        fillHeight: true;\n" +
+                $"        add: ({expr});\n" +
+                "        add: ((((model at: #popupKind) asString) = 'alertYesNo') ifFalse: [ Overlay new yourself ] ifTrue: [\n" +
+                "            ModalLayer new\n" +
+                "                onDismiss: [ dispatch value: #popupCancel ];\n" +
+                "                add: (Card new\n" +
+                "                    padding: 20;\n" +
+                "                    cornerRadius: 28;\n" +
+                "                    backgroundColor: '#F2F2F7';\n" +
+                "                    add: (VerticalStack new\n" +
+                "                        spacing: 12;\n" +
+                "                        add: (Label new text: (model at: #popupTitle) asString; fontSize: 17; alignment: #center; yourself);\n" +
+                "                        add: (Label new text: (model at: #popupMessage) asString; fontSize: 13; alignment: #center; yourself);\n" +
+                "                        add: (HorizontalStack new\n" +
+                "                            spacing: 8;\n" +
+                "                            add: (Button new text: (model at: #popupCancel) asString; padding: '14,12'; cornerRadius: 14; backgroundColor: '#E5E5EA'; foregroundColor: '#007AFF'; alignment: #stretch; onTap: [ dispatch value: #popupCancel ]; yourself);\n" +
+                "                            add: (Button new text: (model at: #popupAccept) asString; padding: '14,12'; cornerRadius: 14; backgroundColor: '#E5E5EA'; foregroundColor: '#007AFF'; alignment: #stretch; onTap: [ dispatch value: #popupAccept ]; yourself);\n" +
+                "                            yourself);\n" +
+                "                        yourself);\n" +
+                "                    yourself);\n" +
+                "                yourself ]);\n" +
+                "        yourself";
+        }
+        else if (ctx.CodeBehindText.Contains("DisplayAlertAsync", StringComparison.Ordinal) ||
             ctx.CodeBehindText.Contains("DisplayAlert(", StringComparison.Ordinal))
         {
             expr =
@@ -4204,20 +4232,25 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 "        ifTrue: [\n            " + expr.Trim().Replace("\n", "\n            ") + "\n        ]\n" +
                 "        ifFalse: [\n            " + invalid.Trim().Replace("\n", "\n            ") + "\n        ]";
         }
-        var tap = ctx.UsesModalNavigation
-            ? "pushModal"
-            : isCarousel
-                ? "selectCarouselItem"
-                : node.HoistedEventCommands.TryGetValue("onSelect", out var sel) ? sel
-                : node.Attributes.TryGetValue("SelectionChanged", out var selectionHandler)
-                    ? MapClickedHandlerSymbol(selectionHandler)
-                    : node.Attributes.ContainsKey("ssVideoSelect")
-                        ? "selectVideo"
-                        : ctx.HasSelectedItemColorPreview
-                            ? "collectionViewSelectionChanged"
-                            : null;
-        if (tap is null && !isCarousel)
-            tap = TwoWaySelectedItemMessage(node, ctx);
+        // TwoWay SelectedItem (Booking suggestions) and ItemTappedCommand (Booking hotels)
+        // must win over PushModalAsync menu rows.
+        var twoWayTap = !isCarousel ? TwoWaySelectedItemMessage(node, ctx) : null;
+        var hoistedSelect = !isCarousel && node.HoistedEventCommands.TryGetValue("onSelect", out var selCmd)
+            ? selCmd
+            : null;
+        var tap = twoWayTap
+            ?? hoistedSelect
+            ?? (ctx.UsesModalNavigation
+                ? "pushModal"
+                : isCarousel
+                    ? "selectCarouselItem"
+                    : node.Attributes.TryGetValue("SelectionChanged", out var selectionHandler)
+                        ? MapClickedHandlerSymbol(selectionHandler)
+                        : node.Attributes.ContainsKey("ssVideoSelect")
+                            ? "selectVideo"
+                            : ctx.HasSelectedItemColorPreview
+                                ? "collectionViewSelectionChanged"
+                                : null);
         if (tap is not null)
         {
             var valueExpr = isCarousel
@@ -4380,6 +4413,111 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return sb.ToString();
     }
 
+    private static string ResolveMicrochartWidget(MauiXamlNode node, PageEmitContext ctx)
+    {
+        if (!node.Bindings.TryGetValue("Chart", out var bind) ||
+            string.IsNullOrWhiteSpace(bind.Path) || bind.Path == ".")
+            return "DoughnutChart";
+        var path = bind.Path;
+        var vm = ctx.ViewModelText ?? "";
+        if (vm.Contains("TemperatureChart", StringComparison.Ordinal) &&
+            path.Contains("Temperature", StringComparison.OrdinalIgnoreCase))
+            return "RadialGaugeChart";
+        if (vm.Contains("LightChart", StringComparison.Ordinal) &&
+            (path.Contains("Light", StringComparison.OrdinalIgnoreCase) ||
+             path.Contains("Ambient", StringComparison.OrdinalIgnoreCase)))
+            return "BarGaugeChart";
+        return "DoughnutChart";
+    }
+
+    private static void EnsureMicrochartGaugeModel(MauiPageInfo page, PageEmitContext ctx)
+    {
+        void Walk(MauiXamlNode? node)
+        {
+            if (node is null) return;
+            if (node.ElementName.Equals("ChartView", StringComparison.OrdinalIgnoreCase) &&
+                node.Bindings.TryGetValue("Chart", out var bind) &&
+                !string.IsNullOrWhiteSpace(bind.Path) && bind.Path != ".")
+            {
+                var kind = ResolveMicrochartWidget(node, ctx);
+                if (kind == "RadialGaugeChart")
+                    SeedGaugeChartProperties(ctx, bind.Path, radial: true);
+                else if (kind == "BarGaugeChart")
+                    SeedGaugeChartProperties(ctx, bind.Path, radial: false);
+            }
+            foreach (var child in node.Children)
+                Walk(child);
+        }
+
+        Walk(page.RootContent);
+        Walk(page.FlyoutContent);
+        Walk(page.DetailContent);
+    }
+
+    private static void SeedGaugeChartProperties(PageEmitContext ctx, string chartPath, bool radial)
+    {
+        var prefix = GaugeChartPrefix(chartPath);
+        void Seed(string clrSuffix, string fallback)
+        {
+            var prop = ctx.EnsureProperty(prefix + clrSuffix);
+            prop.TalkDSLDefault = fallback;
+            prop.TypeName = "double";
+        }
+
+        if (radial)
+        {
+            Seed("Minimum", "60");
+            Seed("Maximum", "90");
+            Seed("Current", "71");
+            Seed("Desired", "76");
+        }
+        else
+        {
+            Seed("Minimum", "0");
+            Seed("Maximum", "100");
+            Seed("Current", "80");
+        }
+    }
+
+    private static string GaugeChartPrefix(string chartPath)
+    {
+        var prefix = MauiNaming.ToCamelCase(chartPath);
+        if (prefix.EndsWith("Chart", StringComparison.OrdinalIgnoreCase) && prefix.Length > 5)
+            prefix = prefix[..^5];
+        return prefix;
+    }
+
+    private static void EmitGaugeChartBindings(
+        PageEmitContext ctx,
+        string chartPath,
+        List<string> cascades,
+        bool radial)
+    {
+        SeedGaugeChartProperties(ctx, chartPath, radial);
+        var prefix = GaugeChartPrefix(chartPath);
+        void Bind(string clrSuffix, string keySuffix)
+        {
+            var prop = ctx.EnsureProperty(prefix + clrSuffix);
+            cascades.Add($"{keySuffix}: (model at: #{prop.Key})");
+        }
+
+        if (radial)
+        {
+            Bind("Minimum", "minimum");
+            Bind("Maximum", "maximum");
+            Bind("Current", "current");
+            Bind("Desired", "desired");
+            cascades.Add("unit: '°'");
+        }
+        else
+        {
+            Bind("Minimum", "minimum");
+            Bind("Maximum", "maximum");
+            Bind("Current", "current");
+            cascades.Add("unit: '%'");
+        }
+    }
+
     private static string EmitWidgetExpression(
         MauiXamlNode node,
         PageEmitContext ctx,
@@ -4518,6 +4656,16 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 $"{pad}    yourself";
         }
 
+        // Empty filled Grid (hotel tab hairline / selected underline) is a Card, not a stretching stack.
+        if (el == "Grid" && node.Children.Count == 0 &&
+            (TryExtractColor(node, "BackgroundColor", out _) ||
+             TryExtractColor(node, "Background", out _) ||
+             TryExtractFirstNumber(node, "HeightRequest", out _)))
+        {
+            ctx.WidgetsMapped++;
+            return EmitEmptyFilledGrid(node, ctx, diagnostics);
+        }
+
         // Grid: first-class TalkDSL Grid when spans or fixed tracks matter; else flatten to stacks.
         if (el == "Grid")
         {
@@ -4638,7 +4786,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "Map" => "WebView",
             "SfCircularChart" => "DoughnutChart",
             // Microcharts.Forms ChartView (Chart="{Binding X}" built in the view model).
-            "ChartView" => "DoughnutChart",
+            "ChartView" => ResolveMicrochartWidget(node, ctx),
             // Colored BoxView fills a Grid cell (ControlGallery) → Card, not Spacer.
             // HeightRequest=0 placeholders (Sky strip) stay Spacer so Auto rows stay tight.
             "BoxView" when HasSolidBoxFill(node) && !IsZeroSizeBox(node) => "Card",
@@ -5480,6 +5628,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             {
                 var chartProp = ctx.EnsureProperty(chartBinding.Path, isCollection: true);
                 cascades.Insert(0, $"slices: (model at: #{chartProp.Key})");
+                if (node.Attributes.TryGetValue("IsVisible", out var chartVis) &&
+                    chartVis.Equals("False", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("visible: false");
                 diagnostics.Add(new MauiMigrationDiagnostic(
                     MauiDiagnosticSeverity.Info,
                     node.SourceFile,
@@ -5487,6 +5638,34 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     "ChartView",
                     $"Microcharts ChartView mapped to DoughnutChart; slices: bound to #{chartProp.Key}.",
                     $"Fill #{chartProp.Key} in update:model: with #{{ #title -> … . #value -> … . #color -> … }} entries (Microcharts ChartEntry Label/Value/Color)."));
+                break;
+            }
+
+            case "RadialGaugeChart" when node.Bindings.TryGetValue("Chart", out var radialBinding) &&
+                                         !string.IsNullOrWhiteSpace(radialBinding.Path) && radialBinding.Path != ".":
+            {
+                EmitGaugeChartBindings(ctx, radialBinding.Path, cascades, radial: true);
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    "ChartView",
+                    $"Microcharts TemperatureChart mapped to RadialGaugeChart for #{MauiNaming.ToCamelCase(radialBinding.Path)}.",
+                    "Seed minimum/maximum/current/desired from the room sensor values."));
+                break;
+            }
+
+            case "BarGaugeChart" when node.Bindings.TryGetValue("Chart", out var barBinding) &&
+                                      !string.IsNullOrWhiteSpace(barBinding.Path) && barBinding.Path != ".":
+            {
+                EmitGaugeChartBindings(ctx, barBinding.Path, cascades, radial: false);
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    "ChartView",
+                    $"Microcharts LightChart mapped to BarGaugeChart for #{MauiNaming.ToCamelCase(barBinding.Path)}.",
+                    "Seed minimum/maximum/current from the ambient-light sensor values."));
                 break;
             }
 
@@ -5671,7 +5850,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     else
                     {
                         var sourceExpr = $"(model at: #{prop.Key}) asString";
-                        if (TryBindingFallback(srcBinding, ctx, sourceExpr, out var fallbackSource))
+                        if (rawSrc.Contains("ServiceNameToIconConverter", StringComparison.OrdinalIgnoreCase))
+                            sourceExpr = $"({sourceExpr} asServiceIcon)";
+                        else if (TryBindingFallback(srcBinding, ctx, sourceExpr, out var fallbackSource))
                             sourceExpr = fallbackSource;
                         else if ((node.Attributes.TryGetValue("LoadingPlaceholder", out var placeholder) ||
                                   node.Attributes.TryGetValue("ErrorPlaceholder", out placeholder)) &&
@@ -8600,7 +8781,49 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
     /// <summary>
     /// First-class Grid when children span cells or tracks use fixed pixels
     /// (ControlGallery Auto,*,100 + RowSpan). Pure star / Auto,*,Auto list rows stay stacks.
+    /// <summary>
+    /// MAUI empty Grid used as a filled bar (tab separator HeightRequest 1 / selected underline 2).
+    /// Overlay children stretch, so the bar must keep HeightRequest and VerticalOptions End.
     /// </summary>
+    private static string EmitEmptyFilledGrid(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        var cascades = new List<string>();
+        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
+            cascades.Add($"height: {height}");
+        if (TryExtractColor(node, "BackgroundColor", out var bg) ||
+            TryExtractColor(node, "Background", out bg))
+            cascades.Add($"backgroundColor: {bg}");
+        if (TryMapVerticalAlignment(node, out var vAlign))
+            cascades.Add($"verticalAlignment: #{vAlign}");
+        if (TryEmitThicknessProp(node, "Margin", "margin", out var margin))
+            cascades.Add(margin);
+        cascades.Add("borderThickness: 0");
+        cascades.Add("padding: 0");
+        AppendCommonVisualProps(node, cascades, diagnostics, ctx);
+        // AppendCommonVisualProps repeats height/background/margin/verticalAlignment.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var unique = new List<string>();
+        foreach (var cascade in cascades)
+        {
+            var key = cascade.Split(':')[0];
+            if (!seen.Add(key))
+                continue;
+            unique.Add(cascade);
+        }
+
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            "Grid.EmptyFill",
+            "Empty MAUI Grid with BackgroundColor/HeightRequest → Card (tab hairline / underline).",
+            "Keep HeightRequest and VerticalOptions End so Overlay does not stretch the bar over the label."));
+        return "Card new " + string.Join("; ", unique) + "; yourself";
+    }
+
     private static bool ShouldEmitFirstClassGrid(MauiXamlNode grid)
     {
         if (grid.Children.Any(c => c.GridRowSpan > 1 || c.GridColumnSpan > 1))
@@ -8910,6 +9133,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 cascade.StartsWith("onTap:", StringComparison.Ordinal) ||
                 cascade.StartsWith("onLongPress:", StringComparison.Ordinal) ||
                 cascade.StartsWith("opacity:", StringComparison.Ordinal) ||
+                cascade.StartsWith("height:", StringComparison.Ordinal) ||
+                cascade.StartsWith("margin:", StringComparison.Ordinal) ||
+                cascade.StartsWith("verticalAlignment:", StringComparison.Ordinal) ||
                 IsGridPlacementCascade(cascade))
                 sb.AppendLine($"{pad}{cascade};");
         }
@@ -9454,6 +9680,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             // DateTimeOffsetConverter demo Label shows "M/d/yyyy h:mm:ss tt +00:00".
             if (ctx.DateTimeOffsetKeys.Contains(prop.Key))
                 return $"((model at: #{prop.Key}) asString asDateTimeOffsetDisplay)";
+
+            // CheckInTimeConverter — DateTime.Parse then HH:mm tt (Booking hotel Information).
+            if ((binding.RawExpression ?? "").Contains("CheckInTimeConverter", StringComparison.OrdinalIgnoreCase))
+                return $"((model at: #{prop.Key}) asString asCheckInTime)";
 
             // EnumToIntConverter Label — underlying int (= index in AllStates for IssueState).
             var rawText = binding.RawExpression ?? "";

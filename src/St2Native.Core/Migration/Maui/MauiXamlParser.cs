@@ -637,9 +637,9 @@ public static class MauiXamlParser
                     {
                         var defName = def.Name.LocalName;
                         if (defName.Equals("RowDefinition", StringComparison.OrdinalIgnoreCase))
-                            tracks.Add(def.Attribute("Height")?.Value?.Trim() ?? "*");
+                            tracks.Add(AndroidPropertyValue(def, "Height") ?? "*");
                         else if (defName.Equals("ColumnDefinition", StringComparison.OrdinalIgnoreCase))
-                            tracks.Add(def.Attribute("Width")?.Value?.Trim() ?? "*");
+                            tracks.Add(AndroidPropertyValue(def, "Width") ?? "*");
                     }
                     if (tracks.Count > 0)
                         node.Attributes[propName] = string.Join(",", tracks);

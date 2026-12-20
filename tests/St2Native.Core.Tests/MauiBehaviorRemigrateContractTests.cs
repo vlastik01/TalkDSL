@@ -276,6 +276,17 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("FlexLayoutColumnCard", subjects);
         Assert.Contains("AbsoluteLayout", subjects);
         Assert.Contains("ModalPageChrome", subjects);
+        Assert.Contains("ListViewTwoWaySelectedItem", subjects);
+        Assert.Contains("ListViewItemTappedCommand", subjects);
+        Assert.Contains("GridOnPlatformRowHeight", subjects);
+        Assert.Contains("ConstructorSetsBoolDefault", subjects);
+        Assert.Contains("EmptyGridTabUnderline", subjects);
+        Assert.Contains("ServiceNameToIconConverter", subjects);
+        Assert.Contains("CheckInTimeConverter", subjects);
+        Assert.Contains("ShowConfirmBooking", subjects);
+        Assert.Contains("MicrochartsGaugeCharts", subjects);
+        Assert.Contains("ImageAspectFit", subjects);
+        Assert.Contains("FlyoutDetailToolbar", subjects);
         Assert.Contains("DockPanelSpacingZero", subjects);
         Assert.Contains("StaticCollectionXStatic", subjects);
         Assert.Contains("ApplicationItemTemplate", subjects);
@@ -3847,6 +3858,62 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic partial class RecipeCategoryChromePage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
+            "FlyoutDetailToolbar" => (
+                "MainView",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <FlyoutPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                            xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                            xmlns:views="clr-namespace:Test"
+                            x:Class="Test.MainView">
+                    <FlyoutPage.Flyout>
+                        <views:MenuView />
+                    </FlyoutPage.Flyout>
+                    <FlyoutPage.Detail>
+                        <ContentPage BackgroundColor="Transparent" />
+                    </FlyoutPage.Detail>
+                </FlyoutPage>
+                """,
+                """
+                namespace Test;
+                public class MainViewModel {
+                    public System.Threading.Tasks.Task InitializeAsync() =>
+                        NavigationService.NavigateToAsync<HomeViewModel>();
+                }
+                public class HomeViewModel {
+                    public System.Windows.Input.ICommand OpenDoorCommand { get; } = null!;
+                }
+                public static class NavigationService {
+                    public static System.Threading.Tasks.Task NavigateToAsync<T>() =>
+                        System.Threading.Tasks.Task.CompletedTask;
+                }
+                """),
+
+            "MicrochartsGaugeCharts" => (
+                "HomeChartPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:microcharts="clr-namespace:Microcharts.Maui"
+                             x:Class="Test.HomeChartPage">
+                    <Grid>
+                        <microcharts:ChartView Chart="{Binding TemperatureChart}" />
+                        <microcharts:ChartView Chart="{Binding LightChart}" />
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public class Chart { }
+                public class TemperatureChart : Chart { }
+                public class LightChart : Chart { }
+                public class HomeChartViewModel {
+                    public Chart TemperatureChart { get; set; } = new TemperatureChart();
+                    public Chart LightChart { get; set; } = new LightChart();
+                }
+                """),
+
             "DoughnutChart" => (
                 "DoughnutChartPage",
                 """
@@ -5969,6 +6036,276 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "ListViewTwoWaySelectedItem" => (
+                "BookingView",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.BookingView">
+                    <Grid>
+                        <ListView ItemsSource="{Binding Suggestions}"
+                                  SelectedItem="{Binding Suggestion, Mode=TwoWay}">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <ViewCell>
+                                        <Label Text="{Binding}" />
+                                    </ViewCell>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <Grid>
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding NextCommand}" />
+                            </Grid.GestureRecognizers>
+                            <Label Text="NEXT" />
+                        </Grid>
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.Generic;
+                using System.Linq;
+                using System.Threading.Tasks;
+                using System.Windows.Input;
+                public class BookingViewModel {
+                    public IEnumerable<string> Suggestions { get; set; } = new[] { "Seattle, United States", "Seville, Spain" };
+                    public string Suggestion { get; set; }
+                    public bool IsNextEnabled { get; set; }
+                    public ICommand NextCommand => new AsyncCommand(NextAsync);
+                    async Task NextAsync() {
+                        var city = Suggestions.FirstOrDefault(c => c.ToString().Equals(Suggestion));
+                        if (city != null) {
+                            await NavigationService.NavigateToAsync<BookingCalendarViewModel>(city);
+                        }
+                    }
+                    public Task PushDetail() => Application.Current.MainPage.Navigation.PushModalAsync(new DetailPage());
+                    public Task PushCalendar() => Application.Current.MainPage.Navigation.PushAsync(new BookingCalendarView());
+                }
+                public class BookingCalendarViewModel { }
+                public static class NavigationService {
+                    public static Task NavigateToAsync<T>(object arg) => Task.CompletedTask;
+                }
+                """),
+
+            "ListViewItemTappedCommand" => (
+                "BookingHotelsView",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:behaviors="clr-namespace:Test"
+                             x:Class="Test.BookingHotelsView">
+                    <ListView ItemsSource="{Binding Hotels}"
+                              behaviors:ItemTappedCommandListView.ItemTappedCommand="{Binding HotelSelectedCommand}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <ViewCell>
+                                    <Label Text="{Binding Name}" />
+                                </ViewCell>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.Generic;
+                using System.Threading.Tasks;
+                using System.Windows.Input;
+                public class Hotel {
+                    public string Name { get; set; }
+                }
+                public class BookingHotelsViewModel {
+                    public IEnumerable<Hotel> Hotels { get; set; } = new[] { new Hotel { Name = "Secret Camp Hotel" } };
+                    public ICommand HotelSelectedCommand => new Command<Hotel>(OnSelectHotelAsync);
+                    async void OnSelectHotelAsync(Hotel item) {
+                        if (item != null) {
+                            var navigationParameter = new Dictionary<string, object> {
+                                { "hotel", item }
+                            };
+                            await NavigationService.NavigateToAsync<BookingHotelViewModel>(navigationParameter);
+                        }
+                    }
+                    public Task PushDetail() => Application.Current.MainPage.Navigation.PushModalAsync(new DetailPage());
+                    public Task PushHotel() => Application.Current.MainPage.Navigation.PushAsync(new BookingHotelView());
+                }
+                public class BookingHotelViewModel { }
+                public static class NavigationService {
+                    public static Task NavigateToAsync<T>(object arg) => Task.CompletedTask;
+                }
+                """),
+
+            "GridOnPlatformRowHeight" => (
+                "HotelPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.HotelPage">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition>
+                                <RowDefinition.Height>
+                                    <OnPlatform x:TypeArguments="GridLength">
+                                        <On Platform="iOS" Value="370" />
+                                        <On Platform="Android, UWP" Value="400" />
+                                    </OnPlatform>
+                                </RowDefinition.Height>
+                            </RowDefinition>
+                            <RowDefinition Height="60" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Label Grid.Row="1" Text="The Hotel" />
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public class HotelPageViewModel { }
+                """),
+
+            "ConstructorSetsBoolDefault" => (
+                "HotelPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.HotelPage">
+                    <Label Text="{Binding MyHotel}" />
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public class HotelPageViewModel {
+                    public HotelPageViewModel() { SetMyHotel(); }
+                    public bool MyHotel { get; set; }
+                    public bool Rooms { get; set; }
+                    void SetMyHotel() {
+                        MyHotel = true;
+                        Rooms = false;
+                    }
+                }
+                """),
+
+            "EmptyGridTabUnderline" => (
+                "HotelPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.HotelPage">
+                    <Grid>
+                        <Label Text="The hotel" />
+                        <Grid BackgroundColor="#F4F5F5" HeightRequest="1" VerticalOptions="End" />
+                        <Grid BackgroundColor="#378D93" HeightRequest="2" VerticalOptions="End" Margin="24,1" />
+                    </Grid>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class HotelPageViewModel { }\n"),
+
+            "ServiceNameToIconConverter" => (
+                "HotelPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.HotelPage">
+                    <Image Source="{Binding Name, Converter={StaticResource ServiceNameToIconConverter}}"
+                           HeightRequest="60" />
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public class HotelPageViewModel {
+                    public string Name { get; set; } = "Air conditioning";
+                }
+                """),
+
+            "CheckInTimeConverter" => (
+                "HotelPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.HotelPage">
+                    <Label Text="{Binding CheckInTime, Converter={StaticResource CheckInTimeConverter}}" />
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public class HotelPageViewModel {
+                    public string CheckInTime { get; set; } = "12:00:00";
+                }
+                """),
+
+            "ShowConfirmBooking" => (
+                "HotelPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.HotelPage">
+                    <Grid>
+                        <Label Text="BOOK NOW">
+                            <Label.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding BookingCommand}" />
+                            </Label.GestureRecognizers>
+                        </Label>
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                using System.Threading.Tasks;
+                using System.Windows.Input;
+                namespace Test;
+                public class HotelPageViewModel {
+                    public string HotelName { get; set; } = "Secret Camp Hotel";
+                    public bool HasBooking { get; set; }
+                    public ICommand BookingCommand => new AsyncCommand(BookingAsync);
+                    async Task BookingAsync() {
+                        var booking = await DialogService.ShowConfirmAsync(
+                            "Do you want to book a room in " + HotelName + "?",
+                            "Booking",
+                            "Yes",
+                            "No");
+                        if (booking) {
+                            HasBooking = true;
+                            await NavigationService.NavigateToAsync<MainViewModel>();
+                        }
+                    }
+                }
+                public class AsyncCommand : ICommand {
+                    public AsyncCommand(Func<Task> execute) { }
+                    public event EventHandler CanExecuteChanged;
+                    public bool CanExecute(object parameter) => true;
+                    public void Execute(object parameter) { }
+                }
+                public static class DialogService {
+                    public static Task<bool> ShowConfirmAsync(string message, string title, string ok, string cancel) => Task.FromResult(true);
+                }
+                public static class NavigationService {
+                    public static Task NavigateToAsync<T>() => Task.CompletedTask;
+                    public static Task PopAsync() => Task.CompletedTask;
+                }
+                public class MainViewModel { }
+                """),
+
+            "ImageAspectFit" => (
+                "ImageAspectFitPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.ImageAspectFitPage">
+                    <Grid>
+                        <Image Source="be_green.png" Aspect="AspectFit" />
+                    </Grid>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class ImageAspectFitPageViewModel { }\n"),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 
@@ -7021,6 +7358,114 @@ public class MauiBehaviorRemigrateContractTests
                     public const string Key = "\ue73c";
                 }
                 """);
+        }
+
+        if (subject.Equals("FlyoutDetailToolbar", StringComparison.Ordinal))
+        {
+            File.WriteAllText(Path.Combine(mauiDir, "MenuView.xaml"),
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.MenuView"
+                             Title="Menu">
+                    <Label Text="Menu" />
+                </ContentPage>
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "HomeView.xaml"),
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.HomeView"
+                             Title="Home">
+                    <ContentPage.ToolbarItems>
+                        <ToolbarItem Text="OpenDoor" IconImageSource="ic_card.png" Command="{Binding OpenDoorCommand}" />
+                    </ContentPage.ToolbarItems>
+                    <Label Text="Home" />
+                </ContentPage>
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "HomeView.xaml.cs"),
+                """
+                namespace Test;
+                public partial class HomeView : Microsoft.Maui.Controls.ContentPage
+                {
+                    async void OnNext(object? sender, System.EventArgs e) =>
+                        await Navigation.PushAsync(new MenuView());
+                }
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "App.xaml.cs"),
+                """
+                namespace Test;
+                public partial class App : Microsoft.Maui.Controls.Application
+                {
+                    protected override Microsoft.Maui.Controls.Window CreateWindow(Microsoft.Maui.IActivationState? activationState)
+                        => new Microsoft.Maui.Controls.Window(new MainView());
+                }
+                """);
+        }
+
+        if (subject.Equals("ListViewTwoWaySelectedItem", StringComparison.Ordinal))
+        {
+            File.WriteAllText(Path.Combine(mauiDir, "BookingView.xaml.cs"),
+                "namespace Test;\npublic partial class BookingView : Microsoft.Maui.Controls.ContentPage { }\n");
+            File.WriteAllText(Path.Combine(mauiDir, "BookingViewModel.cs"), vm);
+            File.WriteAllText(Path.Combine(mauiDir, "BookingCalendarView.xaml"),
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.BookingCalendarView">
+                    <Label Text="Calendar" />
+                </ContentPage>
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "BookingCalendarView.xaml.cs"),
+                "namespace Test;\npublic partial class BookingCalendarView : Microsoft.Maui.Controls.ContentPage { }\n");
+        }
+
+        if (subject.Equals("ListViewItemTappedCommand", StringComparison.Ordinal))
+        {
+            File.WriteAllText(Path.Combine(mauiDir, "BookingHotelsView.xaml.cs"),
+                "namespace Test;\npublic partial class BookingHotelsView : Microsoft.Maui.Controls.ContentPage { }\n");
+            File.WriteAllText(Path.Combine(mauiDir, "BookingHotelsViewModel.cs"), vm);
+            File.WriteAllText(Path.Combine(mauiDir, "BookingHotelView.xaml"),
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.BookingHotelView">
+                    <Label Text="Hotel" />
+                </ContentPage>
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "BookingHotelView.xaml.cs"),
+                "namespace Test;\npublic partial class BookingHotelView : Microsoft.Maui.Controls.ContentPage { }\n");
+        }
+
+        if (subject.Equals("ConstructorSetsBoolDefault", StringComparison.Ordinal))
+        {
+            File.WriteAllText(Path.Combine(mauiDir, "HotelPage.xaml.cs"),
+                "namespace Test;\npublic partial class HotelPage : Microsoft.Maui.Controls.ContentPage { }\n");
+            File.WriteAllText(Path.Combine(mauiDir, "HotelPageViewModel.cs"), vm);
+        }
+
+        if (subject.Equals("ShowConfirmBooking", StringComparison.Ordinal))
+        {
+            File.WriteAllText(Path.Combine(mauiDir, "HotelPage.xaml.cs"),
+                "namespace Test;\npublic partial class HotelPage : Microsoft.Maui.Controls.ContentPage { }\n");
+            File.WriteAllText(Path.Combine(mauiDir, "HotelPageViewModel.cs"), vm);
+            File.WriteAllText(Path.Combine(mauiDir, "MainView.xaml"),
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.MainView">
+                    <Label Text="Home" />
+                </ContentPage>
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "MainView.xaml.cs"),
+                "namespace Test;\npublic partial class MainView : Microsoft.Maui.Controls.ContentPage { }\n");
+            File.WriteAllText(Path.Combine(mauiDir, "MainViewModel.cs"),
+                "namespace Test;\npublic class MainViewModel { }\n");
         }
 
         if (subject.Equals("PushModalPage", StringComparison.Ordinal) ||

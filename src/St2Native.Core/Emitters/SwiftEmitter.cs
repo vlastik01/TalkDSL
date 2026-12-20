@@ -898,6 +898,50 @@ public func ssAsGrouped0(_ value: Any?) -> String {
     return f.string(from: NSNumber(value: ssDouble(value))) ?? "0"
 }
 
+public func ssAsCheckInTime(_ value: Any?) -> String {
+    let raw = ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines)
+    if raw.isEmpty { return raw }
+    let formats = ["HH:mm:ss", "HH:mm", "H:mm:ss", "h:mm:ss a", "h:mm a"]
+    let parser = DateFormatter()
+    parser.locale = Locale(identifier: "en_US_POSIX")
+    var parsed: Date? = nil
+    for format in formats {
+        parser.dateFormat = format
+        if let date = parser.date(from: raw) {
+            parsed = date
+            break
+        }
+    }
+    guard let date = parsed else { return raw }
+    let out = DateFormatter()
+    out.locale = Locale(identifier: "en_US_POSIX")
+    out.dateFormat = "HH:mm a"
+    return out.string(from: date)
+}
+
+public func ssAsServiceIcon(_ value: Any?) -> String {
+    switch ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines) {
+    case "Airport shuttle": return "ic_airport_shutle.png"
+    case "Bath", "Shared bath": return "ic_bath.png"
+    case "Breakfast": return "ic_breakfast.png"
+    case "Elevator": return "ic_elevator.png"
+    case "Free Wi-fi", "Free Wi-Fi": return "ic_wifi.png"
+    case "Green": return "ic_green.png"
+    case "Air conditioning": return "ic_air_conditioning.png"
+    case "Fitness centre": return "ic_fitness_centre.png"
+    case "Dryer": return "ic_dryer.png"
+    case "Indoor fireplace": return "ic_indoor_fireplace.png"
+    case "Gym": return "ic_gym.png"
+    case "Hot tub", "Jacuzzi": return "ic_hot_tub.png"
+    case "Laptop workspace", "Work Table": return "ic_table.png"
+    case "Parking": return "ic_parking.png"
+    case "Swimming pool", "Pool": return "ic_pool.png"
+    case "TV": return "ic_tv.png"
+    case "Wheelchair accessible": return "ic_wheelchair_accessible.png"
+    default: return "ic_green.png"
+    }
+}
+
 public func ssAsTimeSpanC(_ value: Any?) -> String {
     let raw = ssAsString(value)
     if let span = TimeInterval(raw) {
@@ -2933,9 +2977,12 @@ private struct SsCarouselPager: View {
         }
         .onChange(of: target) { newTarget in
             guard page != newTarget else { return }
-            applying = true
-            page = newTarget
-            applying = false
+            // Dot tap updates carouselPosition: — animate the page change like a swipe.
+            withAnimation(.easeOut(duration: 0.45)) {
+                applying = true
+                page = newTarget
+                applying = false
+            }
         }
         .onChange(of: page) { newPage in
             guard !applying else { return }
@@ -3476,6 +3523,83 @@ private struct SsDoughnutChart: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: height)
+    }
+}
+
+private struct SsRadialGaugeChart: View {
+    let node: TalkDSLWidget
+    var body: some View {
+        // HOST_PARITY: RadialGaugeChart
+        let minV = ssDouble(node.props["minimum"] ?? 60)
+        let maxV = max(ssDouble(node.props["maximum"] ?? 90), minV + 1)
+        let current = ssDouble(node.props["current"] ?? 71)
+        let desired = ssDouble(node.props["desired"] ?? 76)
+        let unit = ssAsString(node.props["unit"] ?? "°")
+        Canvas { context, size in
+            let range = maxV - minV
+            func sweep(_ value: Double) -> Double { 180.0 * min(max((value - minV) / range, 0), 1) }
+            let scale = size.width / 465.0
+            let stroke = max(4.0, scale * 28.0)
+            let radius = max(18.0, size.width / 2.0 - 4.0 * stroke)
+            let cx = size.width / 2
+            let cy = size.height / 2.0 + radius / 3.7
+            let fontSize = max(9.0, 24.0 * scale)
+            let captionMargin = 12.0
+            func arc(_ sweepDeg: Double, _ color: Color) {
+                guard sweepDeg > 0.2 else { return }
+                var path = Path()
+                path.addArc(center: CGPoint(x: cx, y: cy), radius: radius, startAngle: .degrees(180), endAngle: .degrees(180 + sweepDeg), clockwise: true)
+                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+            }
+            arc(180, Color(red: 212/255, green: 212/255, blue: 212/255))
+            if desired >= current {
+                arc(sweep(desired), Color(red: 55/255, green: 141/255, blue: 147/255))
+                arc(sweep(current), Color(red: 23/255, green: 74/255, blue: 81/255))
+            } else {
+                arc(sweep(current), Color(red: 23/255, green: 74/255, blue: 81/255))
+                arc(sweep(desired), Color(red: 55/255, green: 141/255, blue: 147/255))
+            }
+            func label(_ text: String, _ color: Color, _ x: CGFloat, _ y: CGFloat) {
+                let resolved = context.resolve(Text(text).font(.system(size: fontSize, weight: .bold)).foregroundColor(color))
+                context.draw(resolved, at: CGPoint(x: x, y: y), anchor: .center)
+            }
+            label("\(Int(minV.rounded()))\(unit)", .black, cx - radius - stroke - captionMargin, cy)
+            label("\(Int(((minV + maxV) / 2).rounded()))\(unit)", .black, cx, cy - radius - stroke - 2 * scale)
+            label("\(Int(maxV.rounded()))\(unit)", .black, cx + radius + stroke + captionMargin, cy)
+            label("Current: \(Int(current.rounded()))\(unit)", Color(red: 23/255, green: 74/255, blue: 81/255), cx, cy - radius * 1.8 / 4)
+            label("Desired: \(Int(desired.rounded()))\(unit)", Color(red: 55/255, green: 141/255, blue: 147/255), cx, cy - radius * 0.9 / 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 88)
+    }
+}
+
+private struct SsBarGaugeChart: View {
+    let node: TalkDSLWidget
+    var body: some View {
+        // HOST_PARITY: BarGaugeChart
+        let minV = ssDouble(node.props["minimum"] ?? 0)
+        let maxV = max(ssDouble(node.props["maximum"] ?? 100), minV + 1)
+        let current = ssDouble(node.props["current"] ?? 80)
+        let unit = ssAsString(node.props["unit"] ?? "%")
+        Canvas { context, size in
+            let pct = min(max((current - minV) / (maxV - minV), 0), 1)
+            let scale = size.width / 465.0
+            let stroke = max(4.0, scale * 21.0)
+            let y = size.height / 2.0 - stroke + 16
+            var track = Path()
+            track.move(to: CGPoint(x: 0, y: y))
+            track.addLine(to: CGPoint(x: size.width, y: y))
+            context.stroke(track, with: .color(Color(red: 212/255, green: 212/255, blue: 212/255)), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+            if pct > 0 {
+                var fill = Path()
+                fill.move(to: CGPoint(x: 0, y: y))
+                fill.addLine(to: CGPoint(x: size.width * pct, y: y))
+                context.stroke(fill, with: .color(Color(red: 23/255, green: 74/255, blue: 81/255)), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+            }
+            let resolved = context.resolve(Text("\(Int(current.rounded()))\(unit)").font(.system(size: max(9.0, 16.0 * scale), weight: .bold)).foregroundColor(Color(red: 40/255, green: 55/255, blue: 72/255)))
+            context.draw(resolved, at: CGPoint(x: size.width / 2 + stroke - 12, y: size.height / 2 + 16), anchor: .center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 56)
     }
 }
 
@@ -4216,6 +4340,12 @@ public struct TalkDSLWidgetView: View {
             base = AnyView(SsStepperView(node: node))
         case "DoughnutChart":
             base = AnyView(SsDoughnutChart(node: node))
+        case "RadialGaugeChart":
+            // HOST_PARITY: RadialGaugeChart
+            base = AnyView(SsRadialGaugeChart(node: node))
+        case "BarGaugeChart":
+            // HOST_PARITY: BarGaugeChart
+            base = AnyView(SsBarGaugeChart(node: node))
         case "Button":
             // HOST_PARITY: WidgetEnabled
             let buttonEnabled = node.props["enabled"] == nil || ssBool(node.props["enabled"] ?? nil)
@@ -4325,11 +4455,15 @@ public struct TalkDSLWidgetView: View {
             let hasH = node.props["height"] != nil
             let imgW = hasW ? CGFloat(ssDouble(node.props["width"]!)) : nil
             let imgH = hasH ? CGFloat(ssDouble(node.props["height"]!)) : nil
+            // HOST_PARITY: ImageAspectFit — unsized AspectFit fills the layout cell.
+            let aspectFit = ssBool(node.props["aspectFit"] ?? false) || ssAsString(node.props["aspect"] ?? "").lowercased().contains("fit")
+            let fitParent = aspectFit && !hasW && !hasH
             var img = AnyView(
                 Image(name.isEmpty ? "dotnet_bot" : name)
                     .resizable()
                     .scaledToFit()
                     .frame(width: imgW, height: imgH)
+                    .frame(maxWidth: fitParent ? .infinity : nil, maxHeight: fitParent ? .infinity : nil)
             )
             if onTap != nil {
                 img = AnyView(img.onTapGesture { _ = ssCallBlock(onTap) })
@@ -5127,6 +5261,8 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "asScientific7") return $"ssAsScientific7({swiftReceiver})";
             if (selector == "asGrouped0") return $"ssAsGrouped0({swiftReceiver})";
             if (selector == "asTimeSpanC") return $"ssAsTimeSpanC({swiftReceiver})";
+            if (selector == "asCheckInTime") return $"ssAsCheckInTime({swiftReceiver})";
+            if (selector == "asServiceIcon") return $"ssAsServiceIcon({swiftReceiver})";
             if (selector == "asIntToBool") return $"ssAsIntToBool({swiftReceiver})";
             if (selector == "asHex2") return $"ssAsHex2({swiftReceiver})";
             if (selector == "hslHue") return $"ssHslHue({swiftReceiver})";

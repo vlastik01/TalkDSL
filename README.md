@@ -55,11 +55,11 @@ To publish as **GitHub Pages** at `https://vlastik01.github.io/TalkDSL/`, the re
 | Path | Role |
 |------|------|
 | `src/St2Native.Core` | Parser, interpreter, `AppIr` app model and primitive contracts, emitters, MAUI and Xamarin migrators |
-| `src/St2Native.Core/AppIrBridge` | TalkDSL ↔ AppIr lifter and printer, MAUI → AppIr, primitive linker |
+| `src/St2Native.Core/AppIrBridge` | TalkDSL ↔ AppIr lifter and printer, MAUI → AppIr, AppIr → MAUI, primitive linker |
 | `src/TalkDSL.Analyzers` | Roslyn `IOperation` guardrail analyzers (`TDSL001`–`TDSL004`) |
 | `src/St2Native.Cli` | CLI (`migrate-maui`, `migrate-xamarin`, `appir-*`, `host-parity`, emit, project tools) |
 | `src/SmalltalkBrowser` | Live Avalonia host / browser |
-| `src/MigrationDashboard` | Avalonia dashboard for Xamarin → MAUI → AppIr → native |
+| `src/MigrationDashboard` | Avalonia dashboard for Xamarin → MAUI → AppIr → TalkDSL / MAUI / native |
 | `docs/` | HTML documentation and GitHub Pages site |
 | `MauiSamples/` | Sample MAUI → TalkDSL migrations (incl. `SampleMAUI/` Community Toolkit golden sample) |
 | `SampleApp/` | Example TalkDSL apps |
@@ -89,6 +89,7 @@ dotnet run --project src/MigrationDashboard
 dotnet run --project src/St2Native.Cli -- appir-from-maui /path/to/MauiApp ./Out-TalkDSL
 dotnet run --project src/St2Native.Cli -- appir-from-st tutorials/Errands
 dotnet run --project src/St2Native.Cli -- appir-validate tutorials/Errands/Errands.appir.json
+dotnet run --project src/St2Native.Cli -- appir-to-maui tutorials/Errands/Errands.appir.json ./errands-maui
 dotnet run --project src/St2Native.Cli -- appir-emit tutorials/Errands/Errands.appir.json ./errands-native --arch viewmodel
 
 # Refresh only the Blazor WebAssembly bundle (Assets/blazor/) for an existing TalkDSL workspace

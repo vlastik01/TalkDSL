@@ -59,6 +59,12 @@ public partial class MigrationDashboardWindow : Window
             _viewModel.AppIr.TalkDslOutputDirectory = path;
     }
 
+    private async void OnBrowseAppIrMauiProjectOut(object? sender, RoutedEventArgs e)
+    {
+        if (await PickFolderAsync("MAUI output folder") is { } path && _viewModel is not null)
+            _viewModel.AppIr.MauiOutputDirectory = path;
+    }
+
     private async void OnBrowseAppIrEmitOut(object? sender, RoutedEventArgs e)
     {
         if (await PickFolderAsync("Native output folder") is { } path && _viewModel is not null)

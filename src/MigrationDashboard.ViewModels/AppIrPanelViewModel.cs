@@ -57,7 +57,7 @@ public sealed partial class AppIrPanelViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(LiftCommand), nameof(LoadDocumentCommand), nameof(ValidateCommand), nameof(WriteTalkDslCommand), nameof(EmitCommand))]
+    [NotifyCanExecuteChangedFor(nameof(LiftCommand), nameof(LoadDocumentCommand), nameof(ValidateCommand), nameof(WriteTalkDslCommand), nameof(WriteMauiCommand), nameof(EmitCommand))]
     private bool _isBusy;
 
     private bool CanLift() => !IsBusy && Directory.Exists(SourceDirectory) && (!IsMauiSource || !string.IsNullOrWhiteSpace(MauiTalkDslDirectory));
@@ -135,7 +135,7 @@ public sealed partial class AppIrPanelViewModel : ObservableObject
     private string _documentPath = "";
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ValidateCommand), nameof(WriteTalkDslCommand), nameof(EmitCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ValidateCommand), nameof(WriteTalkDslCommand), nameof(WriteMauiCommand), nameof(EmitCommand))]
     private AppIrDocument? _document;
 
     [ObservableProperty]
@@ -251,6 +251,12 @@ public sealed partial class AppIrPanelViewModel : ObservableObject
     private string _talkDslOutputDirectory = "";
 
     [ObservableProperty]
+    private string _mauiOutputDirectory = "";
+
+    [ObservableProperty]
+    private string _mauiProjectFile = "";
+
+    [ObservableProperty]
     private string _emitOutputDirectory = "";
 
     [ObservableProperty]
@@ -266,6 +272,27 @@ public sealed partial class AppIrPanelViewModel : ObservableObject
     {
         if (value != StandaloneArchitecture.Mvu)
             SelectedEmissionMode = NativeEmissionMode.Standalone;
+    }
+
+    [RelayCommand(CanExecute = nameof(HasDocument))]
+    private void WriteMaui()
+    {
+        if (string.IsNullOrWhiteSpace(MauiOutputDirectory))
+        {
+            _log("AppIr: choose a MAUI output folder first.");
+            return;
+        }
+        try
+        {
+            var result = AppIrPipeline.WriteMaui(Document!, DocumentPath, MauiOutputDirectory);
+            MauiProjectFile = result.ProjectFile;
+            _log($"AppIr: wrote MAUI project {result.ProjectFile}");
+            _log($"AppIr: TalkDSL runtime project {result.TalkDslDirectory}");
+        }
+        catch (Exception ex) when (IsExpected(ex))
+        {
+            _log("AppIr: writing MAUI failed: " + ex.Message);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(HasDocument))]

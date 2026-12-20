@@ -223,7 +223,7 @@ public static class MauiBehaviorRemigrateContracts
                 "visibleDotCount:",
                 "dotForPage:",
                 "pageForDot:",
-                "pageKey: (#indicatorDots"
+                "pageKey: #indicatorDots"
             ],
             ["selectCarouselItem", "selectIndicator", "swipeToIndicator"]),
         new(
@@ -1142,6 +1142,33 @@ public static class MauiBehaviorRemigrateContracts
             ],
             []),
         new(
+            "MicrochartsGaugeCharts",
+            [
+                "RadialGaugeChart new",
+                "BarGaugeChart new",
+                "#temperatureMinimum -> 60",
+                "#lightCurrent -> 80",
+                "minimum: (model at: #temperatureMinimum)",
+                "current: (model at: #lightCurrent)",
+                "unit: '°'",
+                "unit: '%'"
+            ],
+            []),
+        new(
+            "ImageAspectFit",
+            [
+                "aspectFit"
+            ],
+            []),
+        new(
+            "FlyoutDetailToolbar",
+            [
+                "(name = 'mainView') ifTrue:",
+                "ic_card.png",
+                "#openDoor"
+            ],
+            []),
+        new(
             "InsertPageBeforeNavStack",
             [
                 "pageKey:",
@@ -1710,6 +1737,80 @@ public static class MauiBehaviorRemigrateContracts
                 "Video new source: (model at: #source) asString"
             ],
             []),
+        // PushModalAsync apps still select ListView TwoWay SelectedItem rows (Booking suggestions)
+        // instead of treating every row tap as #pushModal. Next navigates after a city is chosen.
+        new(
+            "ListViewTwoWaySelectedItem",
+            [
+                "#selectSuggestion -> [",
+                "onTap: [ dispatch value: #{ #type -> #selectSuggestion. #value -> item } ]",
+                "model at: #suggestion putImmutable:",
+                "#next -> ["
+            ],
+            ["selectSuggestion", "next"]),
+        // PushModalAsync apps still honor ListView ItemTappedCommand (Booking hotels)
+        // instead of treating every row tap as #pushModal. Selecting a hotel opens the detail page.
+        new(
+            "ListViewItemTappedCommand",
+            [
+                "#hotelSelected -> [",
+                "onTap: [ dispatch value: #{ #type -> #hotelSelected. #value -> item } ]",
+                "addImmutable: #bookingHotelView"
+            ],
+            ["hotelSelected"]),
+        // RowDefinition Height as OnPlatform GridLength (Booking hotel parallax spacer)
+        // must keep the Android/desktop pixel track, not fall back to *.
+        new(
+            "GridOnPlatformRowHeight",
+            [
+                "rowHeights: '400,60,*'"
+            ],
+            []),
+        // Constructor SetMyHotel() leaves the hotel tab selected when the detail page opens.
+        new(
+            "ConstructorSetsBoolDefault",
+            [
+                "#myHotel -> true"
+            ],
+            []),
+        // Empty Grid tab hairline / selected underline must keep HeightRequest and VerticalOptions End.
+        new(
+            "EmptyGridTabUnderline",
+            [
+                "Card new",
+                "height: 1",
+                "height: 2",
+                "verticalAlignment: #end",
+                "margin: '24,1'"
+            ],
+            []),
+        // ServiceNameToIconConverter maps a service Name to ic_*.png.
+        new(
+            "ServiceNameToIconConverter",
+            [
+                "asServiceIcon",
+                "Image new"
+            ],
+            []),
+        // CheckInTimeConverter formats hotel check-in/out as HH:mm tt.
+        new(
+            "CheckInTimeConverter",
+            [
+                "asCheckInTime"
+            ],
+            []),
+        // BOOK NOW ShowConfirmAsync opens a Yes/No popup; Yes sets HasBooking and returns to Main.
+        new(
+            "ShowConfirmBooking",
+            [
+                "#popupKind putImmutable: #alertYesNo",
+                "#popupTitle putImmutable: 'Booking'",
+                "#popupAccept ->",
+                "#hasBooking putImmutable: true",
+                "#( ) addImmutable: #mainView",
+                "ModalLayer new"
+            ],
+            ["booking"]),
         // ShellFlyoutSample look (Flyout + Hamburger + hierarchy cards) is locked by
         // sibling ShellFlyoutSampleLogicTests + BundledResolvedGaps/AppShell.md catalog fill.
         // DisplayAlert / ActionSheet / Prompt: catalog fill locked by

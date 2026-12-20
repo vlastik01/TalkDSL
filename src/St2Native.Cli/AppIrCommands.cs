@@ -3,7 +3,7 @@ using St2Native.Core.AppIrBridge;
 using St2Native.Core.Emitters;
 using St2Native.Core.Workspace;
 
-/// <summary><c>appir-*</c> commands: TalkDSL/MAUI → AppIr, AppIr → TalkDSL, validation and native emission.</summary>
+/// <summary><c>appir-*</c> commands: TalkDSL/MAUI → AppIr, AppIr → TalkDSL / MAUI, validation and native emission.</summary>
 internal static class AppIrCommands
 {
     public const string Usage = """
@@ -11,6 +11,7 @@ internal static class AppIrCommands
           appir-from-st   <talkdslProjectDir> [out.appir.json]
           appir-from-maui <mauiProjectDir> [outputDir] [--build]
           appir-to-st     <doc.appir.json> <outputDir>
+          appir-to-maui   <doc.appir.json> <outputDir>
           appir-validate  <doc.appir.json>
           appir-emit      <doc.appir.json> <outputDir> [--standalone|--pure-native|--release|--arch mvu|viewmodel|udf]
           appir-schema    [out.schema.json]
@@ -28,6 +29,7 @@ internal static class AppIrCommands
                 "appir-from-st" => FromSt(args),
                 "appir-from-maui" => FromMaui(args),
                 "appir-to-st" => ToSt(args),
+                "appir-to-maui" => ToMaui(args),
                 "appir-validate" => Validate(args),
                 "appir-emit" => Emit(args),
                 "appir-schema" => Schema(args),
@@ -79,6 +81,18 @@ internal static class AppIrCommands
         var docPath = Path.GetFullPath(args[1]);
         var written = AppIrPipeline.WriteTalkDsl(AppIrJson.Load(docPath), docPath, args[2], out _);
         Console.WriteLine($"[appir] Wrote {written.Count} TalkDSL file(s) to {Path.GetFullPath(args[2])}");
+        return 0;
+    }
+
+    private static int ToMaui(string[] args)
+    {
+        if (args.Length < 3) return Fail(Usage);
+        var docPath = Path.GetFullPath(args[1]);
+        var result = AppIrPipeline.WriteMaui(AppIrJson.Load(docPath), docPath, args[2]);
+        Console.WriteLine($"[appir] Wrote MAUI project {result.ProjectFile}");
+        Console.WriteLine($"  TalkDSL : {result.TalkDslDirectory}");
+        if (result.SupportFilesCopied > 0)
+            Console.WriteLine($"  Copied {result.SupportFilesCopied} support file(s).");
         return 0;
     }
 

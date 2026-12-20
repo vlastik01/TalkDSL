@@ -200,6 +200,24 @@ Gaps: 1
 - **Swift:** present
 - **Kotlin:** present
 
+## RadialGaugeChart
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## BarGaugeChart
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## ImageAspectFit
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
 ## WrapStackLayout
 
 - **Live:** present

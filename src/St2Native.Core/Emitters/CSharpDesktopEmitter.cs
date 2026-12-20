@@ -402,6 +402,9 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
     private readonly Dictionary<string, TextBox> _textFieldsByFocusKey = new(StringComparer.OrdinalIgnoreCase);
     private string? _forceFocusKey;
     private readonly List<Vector> _retainScrollOffsets = new();
+    /// <summary>Previous carousel Offset/Position so a rebuilt pager can animate a dot tap.</summary>
+    private Vector? _carouselCarryOffset;
+    private int _carouselCarryPosition = -1;
     private string? _scrollNavKey;
     private int _scrollRestoreIndex;
     private int _scrollRestoreGeneration;
@@ -532,6 +535,32 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         }
         _cmdRunner = new TalkDSLCmdRunner(msg =>
             Dispatcher.UIThread.Post(() => DispatchMessage(msg)));
+        _cmdRunner.SwipeHandler = (key, position) =>
+        {
+            void Swipe()
+            {
+                if (_isClosed) return;
+                var sv = _host.GetVisualDescendants().OfType<ScrollViewer>()
+                    .FirstOrDefault(s => s.Tag is CarouselPagerState);
+                if (sv?.Tag is not CarouselPagerState state || state.SnapTo is null) return;
+                // TryPatch / rebuild carry may already be scrubbing to this page.
+                if (state.AnimatingTo == position && state.SnapCts is not null)
+                    return;
+                if (state.HoldCarry is Vector carry)
+                {
+                    sv.Offset = carry;
+                    state.HoldCarry = null;
+                }
+                FitCarouselPagesToViewport(sv, ResolveCarouselPages(state.Content));
+                sv.UpdateLayout();
+                state.SnapTo(position, true);
+            }
+
+            if (Dispatcher.UIThread.CheckAccess())
+                Swipe();
+            else
+                Dispatcher.UIThread.Post(Swipe);
+        };
         _cmdRunner.StateChanged += RefreshStateBar;
         var (initModel, initCmd) = TalkDSLTransition.Unwrap(_app.Init());
         _model = initModel;
@@ -604,6 +633,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
 
         var view = _app.ViewDispatch(_model, dispatch);
         CaptureScrollOffsets();
+        CaptureCarouselCarry();
         _scrollRestoreIndex = 0;
         _scrollRestoreGeneration++;
         _textFieldsByFocusKey.Clear();
@@ -654,9 +684,13 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         public int DotCount { get; set; }
         public int LastSent { get; set; }
         public bool Applying { get; set; }
+        public bool PointerDown { get; set; }
         public object? OnPosition { get; set; }
         public CancellationTokenSource? DebounceCts { get; set; }
+        public CancellationTokenSource? SettleCts { get; set; }
         public CancellationTokenSource? SnapCts { get; set; }
+        public int? AnimatingTo { get; set; }
+        public Vector? HoldCarry { get; set; }
         public Action<int, bool>? SnapTo { get; set; }
     }
 
@@ -678,20 +712,42 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             OnPosition = onPosition
         };
         sv.Tag = state;
+        // carousel rebuild keeps the previous Offset so a dot tap can animate
+        if (_carouselCarryOffset is Vector carry
+            && _carouselCarryPosition >= 0
+            && _carouselCarryPosition != modelPosition)
+        {
+            state.HoldCarry = carry;
+            sv.Offset = carry;
+        }
 
         void SnapTo(int position, bool animate)
         {
             var pages = ResolveCarouselPages(state.Content);
+            FitCarouselPagesToViewport(sv, pages);
+            sv.UpdateLayout();
+            if (animate && state.HoldCarry is Vector hold)
+            {
+                sv.Offset = hold;
+                state.HoldCarry = null;
+            }
             if (pages.Children.Count == 0) return;
             var pageIdx = CarouselPageForPosition(position, state.DotCount, pages.Children.Count);
             var child = pages.Children[pageIdx];
-            if (child.Bounds.Width <= 0 && child.Bounds.Height <= 0) return;
-            var relative = child.TranslatePoint(new Point(0, 0), state.Content);
-            if (relative is null) return;
-            var x = relative.Value.X;
+            if (child.Bounds.Width <= 0 && child.Bounds.Height <= 0)
+            {
+                void Retry(object? _, EventArgs __)
+                {
+                    sv.LayoutUpdated -= Retry;
+                    if (!_isClosed) SnapTo(position, animate);
+                }
+                sv.LayoutUpdated += Retry;
+                return;
+            }
+            var x = CarouselPageOffsetX(sv, state.Content, pages, pageIdx);
             if (double.IsNaN(x) || double.IsInfinity(x)) return;
             var target = new Vector(Math.Max(0, x), sv.Offset.Y);
-            if (sv.Offset == target)
+            if (Math.Abs(sv.Offset.X - target.X) < 0.5 && Math.Abs(sv.Offset.Y - target.Y) < 0.5)
             {
                 state.LastSent = position;
                 state.ModelPosition = position;
@@ -715,6 +771,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             // Cmd swipe:to: — ScheduleReport updates Position like a finger swipe.
             var cts = new CancellationTokenSource();
             state.SnapCts = cts;
+            state.AnimatingTo = position;
             _ = AnimateCarouselOffsetAsync(sv, state, cts, target);
         }
 
@@ -737,8 +794,9 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                         if (_isClosed || token.IsCancellationRequested || state.Applying) return;
                         if (state.OnPosition is null) return;
                         var pages = ResolveCarouselPages(state.Content);
+                        FitCarouselPagesToViewport(sv, pages);
                         var dots = state.DotCount > 0 ? state.DotCount : pages.Children.Count;
-                        var idx = ProportionalCarouselDotIndex(sv, Math.Max(dots, 1));
+                        var idx = CarouselDotIndex(sv, pages, Math.Max(dots, 1));
                         if (idx == state.LastSent) return;
                         state.LastSent = idx;
                         state.ModelPosition = idx;
@@ -754,19 +812,118 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             if (_isClosed) return;
             var pages = ResolveCarouselPages(state.Content);
             if (pages.Children.Count == 0) return;
-            if (pages.Children[0].Bounds.Width <= 0) return;
+            FitCarouselPagesToViewport(sv, pages);
+            var pageWidth = CarouselPageWidth(sv, pages);
+            if (pageWidth <= 8 || pages.Children[0].Bounds.Width < pageWidth * 0.9) return;
             sv.LayoutUpdated -= OnLayoutUpdated;
-            SnapTo(modelPosition, false);
+            SnapCarouselAfterLayout(sv, state, SnapTo);
         }
 
         sv.LayoutUpdated += OnLayoutUpdated;
-        Dispatcher.UIThread.Post(() => { if (!_isClosed) SnapTo(modelPosition, false); }, DispatcherPriority.Loaded);
-        sv.ScrollChanged += (_, _) => ScheduleReport();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            FitCarouselPagesToViewport(sv, ResolveCarouselPages(state.Content));
+            SnapCarouselAfterLayout(sv, state, SnapTo);
+        }, DispatcherPriority.Loaded);
+        void ScheduleSnapToPage()
+        {
+            // finger swipe snaps the page left edge to the carousel window
+            if (_isClosed || state.Applying || state.PointerDown || state.SnapCts is not null)
+                return;
+            state.SettleCts?.Cancel();
+            state.SettleCts?.Dispose();
+            state.SettleCts = new CancellationTokenSource();
+            var token = state.SettleCts.Token;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(90, token).ConfigureAwait(false);
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (_isClosed || token.IsCancellationRequested) return;
+                        if (state.Applying || state.PointerDown || state.SnapCts is not null) return;
+                        if (state.SnapTo is null) return;
+                        var pages = ResolveCarouselPages(state.Content);
+                        FitCarouselPagesToViewport(sv, pages);
+                        if (pages.Children.Count == 0) return;
+                        var page = NearestCarouselPage(sv, pages);
+                        if (page < 0) return;
+                        var dots = state.DotCount > 0 ? state.DotCount : pages.Children.Count;
+                        var pos = dots >= pages.Children.Count || pages.Children.Count <= 1
+                            ? page
+                            : (int)Math.Round(page * (dots - 1.0) / (pages.Children.Count - 1.0));
+                        state.SnapTo(pos, true);
+                    });
+                }
+                catch (OperationCanceledException) { }
+            }, token);
+        }
+
+        sv.AddHandler(InputElement.PointerPressedEvent, (_, _) =>
+        {
+            state.PointerDown = true;
+            state.SettleCts?.Cancel();
+            state.SnapCts?.Cancel();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        sv.AddHandler(InputElement.PointerReleasedEvent, (_, _) =>
+        {
+            state.PointerDown = false;
+            ScheduleSnapToPage();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        sv.AddHandler(InputElement.PointerCaptureLostEvent, (_, _) =>
+        {
+            state.PointerDown = false;
+            ScheduleSnapToPage();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        sv.ScrollChanged += (_, _) =>
+        {
+            ScheduleReport();
+            ScheduleSnapToPage();
+        };
         sv.PropertyChanged += (_, e) =>
         {
             if (e.Property == ScrollViewer.OffsetProperty)
+            {
+                _carouselCarryOffset = sv.Offset;
+                _carouselCarryPosition = state.ModelPosition;
                 ScheduleReport();
+                ScheduleSnapToPage();
+            }
         };
+    }
+
+    private void CaptureCarouselCarry()
+    {
+        if (_host.Child is null) return;
+        foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+        {
+            if (sv.Tag is not CarouselPagerState state) continue;
+            _carouselCarryOffset = sv.Offset;
+            _carouselCarryPosition = state.ModelPosition;
+            return;
+        }
+    }
+
+    /// <summary>
+    /// After layout, keep an in-flight swipe. A rebuilt pager restores the previous
+    /// Offset and animates to the new page instead of hard-snapping.
+    /// </summary>
+    private static void SnapCarouselAfterLayout(
+        ScrollViewer sv, CarouselPagerState state, Action<int, bool> snapTo)
+    {
+        if (state.SnapCts is not null)
+            return;
+        if (state.HoldCarry is Vector carry)
+        {
+            sv.Offset = carry;
+            state.HoldCarry = null;
+            snapTo(state.ModelPosition, true);
+            return;
+        }
+        snapTo(state.ModelPosition, false);
     }
 
     /// <summary>
@@ -836,6 +993,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             {
                 state.SnapCts.Dispose();
                 state.SnapCts = null;
+                state.AnimatingTo = null;
             }
         }
     }
@@ -861,6 +1019,85 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         if (dotCount == 1) return 0;
         position = Math.Clamp(position, 0, dotCount - 1);
         return (int)Math.Round(position * (pageCount - 1.0) / (dotCount - 1.0));
+    }
+
+    /// <summary>
+    /// MAUI CarouselView pages are one viewport wide. Size each direct page so Position
+    /// is the visible card, not a short content-width strip that only lights the end dots.
+    /// </summary>
+    private static void FitCarouselPagesToViewport(ScrollViewer sv, Panel pages)
+    {
+        var width = CarouselPageWidth(sv, pages);
+        if (width <= 8) return;
+        foreach (var child in pages.Children)
+        {
+            if (child is not Control control) continue;
+            if (double.IsNaN(control.Width) || Math.Abs(control.Width - width) > 0.5)
+                control.Width = width;
+        }
+    }
+
+    private static double CarouselPageWidth(ScrollViewer sv, Panel pages)
+    {
+        _ = pages;
+        return sv.Viewport.Width;
+    }
+
+    private static double CarouselPageOffsetX(ScrollViewer sv, Panel content, Panel pages, int pageIdx)
+    {
+        if (pageIdx < 0 || pageIdx >= pages.Children.Count)
+            return 0;
+        var child = pages.Children[pageIdx];
+        var inViewer = child.TranslatePoint(new Point(0, 0), sv);
+        if (inViewer is { } viewerPoint && !double.IsNaN(viewerPoint.X))
+            return Math.Max(0, sv.Offset.X + viewerPoint.X);
+        var relative = child.TranslatePoint(new Point(0, 0), content);
+        if (relative is { } point && !double.IsNaN(point.X) && (pageIdx == 0 || point.X > 0.5))
+            return point.X;
+        var spacing = content is StackPanel stack ? stack.Spacing : 0;
+        var width = child.Bounds.Width > 0.5
+            ? child.Bounds.Width
+            : pages.Children[0].Bounds.Width;
+        return pageIdx * (width + spacing);
+    }
+
+    /// <summary>
+    /// Highlight the visible page when each page is a viewport (4 cards → dots 0,1,2,3).
+    /// Fewer dots than pages still map first=start and last=end.
+    /// </summary>
+    private static int CarouselDotIndex(ScrollViewer sv, Panel pages, int dotCount)
+    {
+        if (dotCount <= 1) return 0;
+        var pageCount = pages.Children.Count;
+        if (pageCount > 1)
+        {
+            var page = NearestCarouselPage(sv, pages);
+            if (page >= 0)
+            {
+                if (dotCount >= pageCount)
+                    return Math.Clamp(page, 0, dotCount - 1);
+                return (int)Math.Round(page * (dotCount - 1.0) / (pageCount - 1.0));
+            }
+        }
+        return ProportionalCarouselDotIndex(sv, dotCount);
+    }
+
+    private static int NearestCarouselPage(ScrollViewer sv, Panel pages)
+    {
+        var best = -1;
+        var bestDist = double.MaxValue;
+        for (var i = 0; i < pages.Children.Count; i++)
+        {
+            var inViewer = pages.Children[i].TranslatePoint(new Point(0, 0), sv);
+            if (inViewer is null) continue;
+            var dist = Math.Abs(inViewer.Value.X);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                best = i;
+            }
+        }
+        return best;
     }
 
     private static int ProportionalCarouselDotIndex(ScrollViewer sv, int dotCount)
@@ -2116,6 +2353,20 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "RadialGaugeChart":
+            {
+                // HOST_PARITY: RadialGaugeChart
+                control = BuildDesktopRadialGaugeChart(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "BarGaugeChart":
+            {
+                // HOST_PARITY: BarGaugeChart
+                control = BuildDesktopBarGaugeChart(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "EasingCard":
             {
                 // Gallery chrome: curve + title; Live host owns full tap/axis/box parity.
@@ -3189,8 +3440,12 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 // HOST_PARITY: ImageHeightOnlyAspect
                 var hasW = node.TryGetDoubleProp("width", out var declaredW);
                 var hasH = node.TryGetDoubleProp("height", out var declaredH);
-                var w = hasW ? declaredW : (hasH ? double.NaN : 56);
-                var h = hasH ? declaredH : (hasW ? double.NaN : 56);
+                // HOST_PARITY: ImageAspectFit — unsized AspectFit fills the layout cell.
+                var aspectFit = node.GetProp("aspectFit") is true
+                    || string.Equals(node.StringProp("aspect", ""), "fit", StringComparison.OrdinalIgnoreCase);
+                var fitParent = aspectFit && !hasW && !hasH;
+                var w = hasW ? declaredW : (hasH || fitParent ? double.NaN : 56);
+                var h = hasH ? declaredH : (hasW || fitParent ? double.NaN : 56);
                 var tint = ParseBrush(node.GetProp("tintColor") ?? node.GetProp("color"));
                 Bitmap? bmp = null;
                 try
@@ -3273,6 +3528,11 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     var image = new Avalonia.Controls.Image { Source = bmp, Stretch = imageStretch };
                     if (!double.IsNaN(w)) image.Width = w;
                     if (!double.IsNaN(h)) image.Height = h;
+                    if (fitParent)
+                    {
+                        image.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        image.VerticalAlignment = VerticalAlignment.Stretch;
+                    }
                     control = image;
                 }
                 else
@@ -4015,6 +4275,155 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         }
         return canvas;
     }
+
+    private Control BuildDesktopRadialGaugeChart(TalkDSLWidget node)
+    {
+        // HOST_PARITY: RadialGaugeChart
+        var gauge = new DesktopRadialGaugeControl
+        {
+            Minimum = node.DoubleProp("minimum", 60),
+            Maximum = node.DoubleProp("maximum", 90),
+            Current = node.DoubleProp("current", 71),
+            Desired = node.DoubleProp("desired", 76),
+            Unit = node.StringProp("unit", "°"),
+            MinHeight = 88,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        if (TryParseDesktopThickness(node.GetProp("margin"), out var margin))
+            gauge.Margin = margin;
+        return gauge;
+    }
+
+    private Control BuildDesktopBarGaugeChart(TalkDSLWidget node)
+    {
+        // HOST_PARITY: BarGaugeChart
+        var gauge = new DesktopBarGaugeControl
+        {
+            Minimum = node.DoubleProp("minimum", 0),
+            Maximum = node.DoubleProp("maximum", 100),
+            Current = node.DoubleProp("current", 80),
+            Unit = node.StringProp("unit", "%"),
+            MinHeight = 56,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        if (TryParseDesktopThickness(node.GetProp("margin"), out var margin))
+            gauge.Margin = margin;
+        return gauge;
+    }
+
+    private sealed class DesktopRadialGaugeControl : Control
+    {
+        public double Minimum { get; set; } = 60;
+        public double Maximum { get; set; } = 90;
+        public double Current { get; set; } = 71;
+        public double Desired { get; set; } = 76;
+        public string Unit { get; set; } = "°";
+
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            var w = Bounds.Width;
+            var h = Bounds.Height;
+            if (w < 16 || h < 16) return;
+            var min = Minimum;
+            var max = Maximum <= min ? min + 1 : Maximum;
+            var range = max - min;
+            double Sweep(double value) => 180.0 * Math.Clamp((value - min) / range, 0, 1);
+            var scale = w / 465.0;
+            var stroke = Math.Max(4, scale * 28.0);
+            var radius = Math.Max(18, w / 2.0 - 4 * stroke);
+            var cx = w / 2;
+            var cy = h / 2.0 + radius / 3.7;
+            var fontSize = Math.Max(9, 24.0 * scale);
+            const double captionMargin = 12;
+            var track = new SolidColorBrush(Color.Parse("#D4D4D4"));
+            var currentBrush = new SolidColorBrush(Color.Parse("#174A51"));
+            var desiredBrush = new SolidColorBrush(Color.Parse("#378D93"));
+            var caption = Brushes.Black;
+            DrawDesktopGaugeArc(context, cx, cy, radius, 180, 180, track, stroke);
+            if (Desired >= Current)
+            {
+                DrawDesktopGaugeArc(context, cx, cy, radius, 180, Sweep(Desired), desiredBrush, stroke);
+                DrawDesktopGaugeArc(context, cx, cy, radius, 180, Sweep(Current), currentBrush, stroke);
+            }
+            else
+            {
+                DrawDesktopGaugeArc(context, cx, cy, radius, 180, Sweep(Current), currentBrush, stroke);
+                DrawDesktopGaugeArc(context, cx, cy, radius, 180, Sweep(Desired), desiredBrush, stroke);
+            }
+            var mid = min + range / 2;
+            DrawDesktopGaugeText(context, $"{FormatDesktopGauge(min)}{Unit}", caption, fontSize, cx - radius - stroke - captionMargin, cy);
+            DrawDesktopGaugeText(context, $"{FormatDesktopGauge(mid)}{Unit}", caption, fontSize, cx, cy - radius - stroke - 2 * scale);
+            DrawDesktopGaugeText(context, $"{FormatDesktopGauge(max)}{Unit}", caption, fontSize, cx + radius + stroke + captionMargin, cy);
+            DrawDesktopGaugeText(context, $"Current: {FormatDesktopGauge(Current)}{Unit}", currentBrush, fontSize, cx, cy - radius * 1.8 / 4);
+            DrawDesktopGaugeText(context, $"Desired: {FormatDesktopGauge(Desired)}{Unit}", desiredBrush, fontSize, cx, cy - radius * 0.9 / 4);
+        }
+    }
+
+    private sealed class DesktopBarGaugeControl : Control
+    {
+        public double Minimum { get; set; }
+        public double Maximum { get; set; } = 100;
+        public double Current { get; set; } = 80;
+        public string Unit { get; set; } = "%";
+
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            var w = Bounds.Width;
+            var h = Bounds.Height;
+            if (w < 16 || h < 12) return;
+            var min = Minimum;
+            var max = Maximum <= min ? min + 1 : Maximum;
+            var pct = Math.Clamp((Current - min) / (max - min), 0, 1);
+            var scale = w / 465.0;
+            var stroke = Math.Max(4, scale * 21.0);
+            var y = h / 2.0 - stroke + 16;
+            var track = new Pen(new SolidColorBrush(Color.Parse("#D4D4D4")), stroke) { LineCap = PenLineCap.Round };
+            var fill = new Pen(new SolidColorBrush(Color.Parse("#174A51")), stroke) { LineCap = PenLineCap.Round };
+            context.DrawLine(track, new Point(0, y), new Point(w, y));
+            if (pct > 0)
+                context.DrawLine(fill, new Point(0, y), new Point(w * pct, y));
+            DrawDesktopGaugeText(context, $"{FormatDesktopGauge(Current)}{Unit}", new SolidColorBrush(Color.Parse("#283748")), Math.Max(9, 16.0 * scale), w / 2.0 + stroke - 12, h / 2.0 + 16);
+        }
+    }
+
+    private static void DrawDesktopGaugeArc(
+        DrawingContext context, double cx, double cy, double radius,
+        double startDeg, double sweepDeg, IBrush brush, double stroke)
+    {
+        if (sweepDeg <= 0.2) return;
+        var start = startDeg * Math.PI / 180.0;
+        var end = (startDeg + sweepDeg) * Math.PI / 180.0;
+        var p0 = new Point(cx + radius * Math.Cos(start), cy + radius * Math.Sin(start));
+        var p1 = new Point(cx + radius * Math.Cos(end), cy + radius * Math.Sin(end));
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+        {
+            g.BeginFigure(p0, false);
+            g.ArcTo(p1, new Size(radius, radius), 0, sweepDeg > 180, SweepDirection.Clockwise);
+        }
+        context.DrawGeometry(null, new Pen(brush, stroke) { LineCap = PenLineCap.Round }, geo);
+    }
+
+    private static void DrawDesktopGaugeText(DrawingContext context, string text, IBrush brush, double size, double x, double y)
+    {
+        var formatted = new FormattedText(
+            text,
+            System.Globalization.CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            new Typeface("Segoe UI", FontStyle.Normal, FontWeight.Bold),
+            size,
+            brush);
+        context.DrawText(formatted, new Point(x - formatted.Width / 2, y - formatted.Height / 2));
+    }
+
+    private static string FormatDesktopGauge(double value)
+        => Math.Abs(value - Math.Round(value)) < 0.05
+            ? ((int)Math.Round(value)).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>HOST_PARITY: LineShape — MAUI Shapes Line (x1/y1/x2/y2 + stroke).</summary>
     private static Control BuildDesktopLineControl(TalkDSLWidget node)

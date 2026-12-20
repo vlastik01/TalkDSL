@@ -2013,18 +2013,36 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     var lastReported by remember(animKey) { mutableIntStateOf(modelPos) }
                     var initialized by remember(animKey) { mutableStateOf(false) }
 
-                    fun targetOffsetForDot(dot: Int, maxPx: Int): Int {
-                        if (maxPx <= 0 || dots <= 1) return 0
+                    fun pageForDot(dot: Int): Int {
+                        val n = pages.size
+                        if (n <= 1) return 0
+                        if (dots <= 0 || dots >= n) return dot.coerceIn(0, n - 1)
+                        if (dots == 1) return 0
                         val clamped = dot.coerceIn(0, maxDot)
-                        return ((clamped.toDouble() / maxDot.toDouble()) * maxPx.toDouble())
+                        return (clamped.toDouble() * (n - 1).toDouble() / maxDot.toDouble())
+                            .roundToInt()
+                            .coerceIn(0, n - 1)
+                    }
+
+                    fun targetOffsetForDot(dot: Int, maxPx: Int): Int {
+                        val n = pages.size
+                        if (maxPx <= 0 || n <= 1) return 0
+                        val page = pageForDot(dot)
+                        return ((page.toDouble() / (n - 1).toDouble()) * maxPx.toDouble())
                             .roundToInt()
                             .coerceIn(0, maxPx)
                     }
 
                     fun dotForOffset(px: Int, maxPx: Int): Int {
-                        if (dots <= 1 || maxPx <= 1) return 0
-                        val progress = (px.toDouble() / maxPx.toDouble()).coerceIn(0.0, 1.0)
-                        return (progress * maxDot.toDouble()).roundToInt().coerceIn(0, maxDot)
+                        val n = pages.size
+                        if (dots <= 1 || maxPx <= 1 || n <= 1) return 0
+                        val page = ((px.toDouble() / maxPx.toDouble()) * (n - 1).toDouble())
+                            .roundToInt()
+                            .coerceIn(0, n - 1)
+                        if (dots >= n) return page.coerceIn(0, maxDot)
+                        return (page.toDouble() * maxDot.toDouble() / (n - 1).toDouble())
+                            .roundToInt()
+                            .coerceIn(0, maxDot)
                     }
 
                     fun swipeDurationMs(distancePx: Int): Int {
@@ -2102,17 +2120,46 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         }
                     }
 
-                    Row(
+                    // finger swipe snaps the page left edge to the carousel window
+                    LaunchedEffect(scrollState, dots) {
+                        snapshotFlow { scrollState.isScrollInProgress }
+                            .distinctUntilChanged()
+                            .collect { inProgress ->
+                                if (inProgress) return@collect
+                                val maxPx = scrollState.maxValue
+                                if (maxPx !in 1 until Int.MAX_VALUE) return@collect
+                                val page = dotForOffset(scrollState.value, maxPx)
+                                val targetPx = targetOffsetForDot(page, maxPx)
+                                val dist = kotlin.math.abs(targetPx - scrollState.value)
+                                if (dist > 1) {
+                                    scrollState.animateScrollTo(
+                                        targetPx,
+                                        tween(durationMillis = swipeDurationMs(dist), easing = FastOutSlowInEasing)
+                                    )
+                                }
+                            }
+                    }
+
+                    BoxWithConstraints(
                         modifier = Modifier
                             .then(node.horizontalBleedMod())
                             .fillMaxWidth()
                             .then(node.boxSize())
                             .background(bg)
-                            .horizontalScroll(scrollState)
-                            .padding(contentPad),
-                        horizontalArrangement = Arrangement.spacedBy(spacing)
                     ) {
-                        pages.forEach { page -> RenderWidget(page, onChanged) }
+                        val pageWidth = maxWidth
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(scrollState),
+                            horizontalArrangement = Arrangement.spacedBy(spacing)
+                        ) {
+                            pages.forEach { page ->
+                                Box(Modifier.width(pageWidth)) {
+                                    RenderWidget(page, onChanged)
+                                }
+                            }
+                        }
                     }
                 } else {
                     Row(
@@ -2726,6 +2773,8 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             }
         }
         ""DoughnutChart"" -> TalkDSLDoughnutChart(node)
+        ""RadialGaugeChart"" -> TalkDSLRadialGaugeChart(node)
+        ""BarGaugeChart"" -> TalkDSLBarGaugeChart(node)
         ""BugBoard"" -> TalkDSLBugBoard(node, onChanged)
         ""LifeBoard"" -> TalkDSLLifeBoard(node, onChanged)
         ""Label"" -> {
@@ -2846,9 +2895,12 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val h = node.doubleProp(""height"", 44.0).dp
             val onTap = node.prop(""onTap"")
             val isFill = node.stringProp(""aspect"").lowercase().contains(""fill"")
+            // HOST_PARITY: ImageAspectFit — unsized AspectFit fills the layout cell.
+            val aspectFit = node.prop(""aspectFit"") != null || node.stringProp(""aspect"").lowercase().contains(""fit"")
+            val fitParent = aspectFit && !hasW && !hasH
             val imageBox = Modifier
-                .then(if (hasW) Modifier.width(w) else if (isFill) Modifier.fillMaxWidth() else Modifier)
-                .then(if (hasH) Modifier.height(h) else if (!hasW) Modifier.height(h) else Modifier)
+                .then(if (hasW) Modifier.width(w) else if (isFill || fitParent) Modifier.fillMaxWidth() else Modifier)
+                .then(if (hasH) Modifier.height(h) else if (fitParent) Modifier.fillMaxHeight() else if (!hasW) Modifier.height(h) else Modifier)
                 .then(
                     if (onTap != null)
                         Modifier.clickable { ssCallBlock(onTap); onChanged() }
@@ -4308,6 +4360,70 @@ private fun doughnutSlices(raw: Any?): List<Triple<String, Float, Color>> {
         slices.add(Triple(title, value, color))
     }
     return slices
+}
+
+@Composable
+private fun TalkDSLRadialGaugeChart(node: TalkDSLWidget) {
+    // HOST_PARITY: RadialGaugeChart
+    val minV = node.doubleProp(""minimum"", 60.0)
+    val maxV = maxOf(node.doubleProp(""maximum"", 90.0), minV + 1.0)
+    val current = node.doubleProp(""current"", 71.0)
+    val desired = node.doubleProp(""desired"", 76.0)
+    val unit = node.stringProp(""unit"", ""°"")
+    Canvas(modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).fillMaxHeight().then(node.marginMod())) {
+        val range = (maxV - minV).toFloat()
+        fun sweep(value: Double) = (180.0 * ((value - minV) / (maxV - minV)).coerceIn(0.0, 1.0)).toFloat()
+        val scale = size.width / 465f
+        val stroke = maxOf(4f, scale * 28f)
+        val radius = maxOf(18f, size.width / 2f - 4f * stroke)
+        val cx = size.width / 2f
+        val cy = size.height / 2f + radius / 3.7f
+        val fontSize = maxOf(9f, 24f * scale)
+        val captionMargin = 12f
+        val topLeft = Offset(cx - radius, cy - radius)
+        val arcSize = Size(radius * 2f, radius * 2f)
+        fun arc(sweepDeg: Float, color: Color) {
+            if (sweepDeg <= 0.2f) return
+            drawArc(color = color, startAngle = 180f, sweepAngle = sweepDeg, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(width = stroke, cap = StrokeCap.Round))
+        }
+        arc(180f, Color(0xFFD4D4D4))
+        if (desired >= current) {
+            arc(sweep(desired), Color(0xFF378D93))
+            arc(sweep(current), Color(0xFF174A51))
+        } else {
+            arc(sweep(current), Color(0xFF174A51))
+            arc(sweep(desired), Color(0xFF378D93))
+        }
+        val paint = android.graphics.Paint().apply { isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER; textSize = fontSize; isFakeBoldText = true }
+        fun label(text: String, color: Int, x: Float, y: Float) {
+            paint.color = color
+            drawContext.canvas.nativeCanvas.drawText(text, x, y, paint)
+        }
+        label(""${minV.toInt()}$unit"", 0xFF000000.toInt(), cx - radius - stroke - captionMargin, cy)
+        label(""${((minV + maxV) / 2.0).toInt()}$unit"", 0xFF000000.toInt(), cx, cy - radius - stroke - 2f * scale)
+        label(""${maxV.toInt()}$unit"", 0xFF000000.toInt(), cx + radius + stroke + captionMargin, cy)
+        label(""Current: ${current.toInt()}$unit"", 0xFF174A51.toInt(), cx, cy - radius * 1.8f / 4f)
+        label(""Desired: ${desired.toInt()}$unit"", 0xFF378D93.toInt(), cx, cy - radius * 0.9f / 4f)
+    }
+}
+
+@Composable
+private fun TalkDSLBarGaugeChart(node: TalkDSLWidget) {
+    // HOST_PARITY: BarGaugeChart
+    val minV = node.doubleProp(""minimum"", 0.0)
+    val maxV = maxOf(node.doubleProp(""maximum"", 100.0), minV + 1.0)
+    val current = node.doubleProp(""current"", 80.0)
+    val unit = node.stringProp(""unit"", ""%"")
+    Canvas(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).fillMaxHeight().then(node.marginMod())) {
+        val pct = ((current - minV) / (maxV - minV)).coerceIn(0.0, 1.0).toFloat()
+        val scale = size.width / 465f
+        val stroke = maxOf(4f, scale * 21f)
+        val y = size.height / 2f - stroke + 16f
+        drawLine(Color(0xFFD4D4D4), Offset(0f, y), Offset(size.width, y), strokeWidth = stroke, cap = StrokeCap.Round)
+        if (pct > 0f) drawLine(Color(0xFF174A51), Offset(0f, y), Offset(size.width * pct, y), strokeWidth = stroke, cap = StrokeCap.Round)
+        val paint = android.graphics.Paint().apply { isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER; textSize = maxOf(9f, 16f * scale); isFakeBoldText = true; color = 0xFF283748.toInt() }
+        drawContext.canvas.nativeCanvas.drawText(""${current.toInt()}$unit"", size.width / 2f + stroke - 12f, size.height / 2f + 16f, paint)
+    }
 }
 
 private fun TalkDSLWidget.boxSize(): Modifier {
