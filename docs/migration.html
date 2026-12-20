@@ -125,7 +125,8 @@
         then build and deploy. TalkDSL and AppIr stay an optional next step.
       </p>
       <div class="ctas">
-        <a class="btn btn-primary" href="user_guide.html#xamarin-migration">Read the migration guide</a>
+        <a class="btn btn-primary" href="https://github.com/vlastik01/TalkDSL/releases/latest">Download</a>
+        <a class="btn btn-ghost" href="user_guide.html#xamarin-migration">Read the migration guide</a>
         <a class="btn btn-ghost" href="index.html">All products</a>
       </div>
     </div>
@@ -143,6 +144,11 @@
 
   <section class="section">
     <h2>Run it</h2>
+    <p>Download the macOS Apple Silicon build from the <a href="https://github.com/vlastik01/TalkDSL/releases/latest">latest release</a>. It requires .NET 11.</p>
+    <pre>tar -xzf Migration-Dashboard.tar.gz
+./Migration-Dashboard/MigrationDashboard
+./Migration-Dashboard/MigrationDashboard /path/to/XamarinApp ./out</pre>
+    <p>From a clone of the repository:</p>
     <pre>dotnet run --project src/MigrationDashboard
 
 dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./out --layout single</pre>
