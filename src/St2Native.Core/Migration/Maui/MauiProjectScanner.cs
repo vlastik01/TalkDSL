@@ -177,6 +177,8 @@ public static class MauiProjectScanner
             project.Pages.Add(parsed);
         }
 
+        AddCSharpBuiltPages(project, fullRoot, csFiles, xamlFiles);
+
         NormalizeCustomControls(project, csFiles, xamlFiles);
 
         // Pair each page with its ViewModel.
@@ -309,6 +311,7 @@ public static class MauiProjectScanner
         SeedNamedObjectCollections(project);
         foreach (var seededPage in project.Pages)
             MauiVideoHoister.ResolveSeededResources(seededPage.ViewModel, project.StyleCatalog);
+        MauiServiceLowering.Apply(project, csFiles);
 
         if (project.Pages.Count == 0)
         {
@@ -425,6 +428,34 @@ public static class MauiProjectScanner
                 "FlyoutChrome",
                 "Moved platform status-bar calls out of DependencyService / MAUI handlers into FlyoutChrome platform extensions (.ios.st, .android.st, .macos.st, .win.st) and talkdsl.interop.json static templates."));
         }
+    }
+
+    private static void AddCSharpBuiltPages(MauiProjectInfo project, string fullRoot, List<string> csFiles, List<string> xamlFiles)
+    {
+        var xamlNames = new HashSet<string>(
+            xamlFiles.Select(f => Path.GetFileNameWithoutExtension(f)), StringComparer.Ordinal);
+        var lowering = new MauiCSharpUiLowering(fullRoot, csFiles, project.Diagnostics);
+        foreach (var lowered in lowering.LowerPages(xamlNames))
+        {
+            var rel = Path.GetRelativePath(fullRoot, lowered.CsFile);
+            var parsed = MauiXamlParser.ParsePage(lowered.XamlPath, rel, project.Diagnostics);
+            if (parsed is null)
+                continue;
+            parsed.CodeBehindFilePath = lowered.CsFile;
+            InspectCodeBehind(lowered.CsFile, rel, parsed, project.Diagnostics);
+            parsed.NavBarBackground ??= lowered.NavBarBackground;
+            parsed.NavBarTextColor ??= lowered.NavBarTextColor;
+            parsed.RefreshOnAppearing = lowered.RefreshOnAppearing;
+            parsed.AppClassName = BuildAppClassName(
+                parsed.PageName,
+                project.ProjectName,
+                project.UsesInsertPageNavigation || project.UsesPushPopNavigation || project.UsesModalNavigation);
+            project.Pages.Add(parsed);
+            MauiServiceLowering.MarkPackageHandled(project, "CommunityToolkit.Maui.Markup", "C# Markup pages were lowered to TalkDSL views.");
+        }
+
+        if (string.IsNullOrEmpty(project.EntryPageName) && lowering.EntryNavigationPage is { } entry)
+            project.EntryPageName = entry.Page;
     }
 
     private static void DetectEntryPageFromAppCs(string appCsPath, MauiProjectInfo project)

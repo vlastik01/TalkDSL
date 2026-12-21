@@ -1009,6 +1009,32 @@ public func ssNowDateTimeDisplay(_ value: Any?) -> String {
     return f.string(from: Date())
 }
 
+public func ssNowUnixSeconds(_ value: Any?) -> Int {
+    Int(Date().timeIntervalSince1970)
+}
+
+public func ssParseJson(_ value: Any?) -> Any? {
+    guard let data = ssAsString(value).data(using: .utf8),
+          let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return nil }
+    return ssNormalizeJson(object)
+}
+
+func ssNormalizeJson(_ value: Any) -> Any? {
+    if value is NSNull { return nil }
+    if let dict = value as? [String: Any] {
+        var out: [String: Any?] = [:]
+        for (key, item) in dict { out[key] = .some(ssNormalizeJson(item)) }
+        return out
+    }
+    if let array = value as? [Any] { return array.map { ssNormalizeJson($0) } }
+    if let text = value as? String { return text }
+    if let number = value as? NSNumber {
+        if CFGetTypeID(number) == CFBooleanGetTypeID() { return number.boolValue }
+        return CFNumberIsFloatType(number) ? number.doubleValue : number.intValue
+    }
+    return value
+}
+
 public func ssNowDateTimeTicks(_ value: Any?) -> Int {
     Int(Date().timeIntervalSinceReferenceDate * 10_000_000) + 621_355_968_000_000_000
 }
@@ -3569,7 +3595,7 @@ private struct SsRadialGaugeChart: View {
             label("Current: \(Int(current.rounded()))\(unit)", Color(red: 23/255, green: 74/255, blue: 81/255), cx, cy - radius * 1.8 / 4)
             label("Desired: \(Int(desired.rounded()))\(unit)", Color(red: 55/255, green: 141/255, blue: 147/255), cx, cy - radius * 0.9 / 4)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 88)
+        .frame(maxWidth: .infinity, minHeight: 88, maxHeight: .infinity)
     }
 }
 
@@ -3599,7 +3625,7 @@ private struct SsBarGaugeChart: View {
             let resolved = context.resolve(Text("\(Int(current.rounded()))\(unit)").font(.system(size: max(9.0, 16.0 * scale), weight: .bold)).foregroundColor(Color(red: 40/255, green: 55/255, blue: 72/255)))
             context.draw(resolved, at: CGPoint(x: size.width / 2 + stroke - 12, y: size.height / 2 + 16), anchor: .center)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 56)
+        .frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity)
     }
 }
 
@@ -5091,6 +5117,10 @@ public struct TalkDSLMVUHostView: View {
                 return $"TalkDSLSymbol({EscapeSwiftString(symbol)})";
             }
 
+            // Quoted symbol literal `#'api-key'`
+            if (expr.Length > 3 && expr[0] == '#' && IsSingleStringLiteral(expr[1..]))
+                return $"TalkDSLSymbol({EscapeSwiftString(UnescapeSmalltalkString(expr[2..^1]))})";
+
             // Numeric literal
             if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))
                 return intVal.ToString(CultureInfo.InvariantCulture);
@@ -5282,6 +5312,12 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "currentIdiom") return $"ssCurrentIdiom({swiftReceiver})";
             if (selector == "nowDateTimeDisplay") return $"ssNowDateTimeDisplay({swiftReceiver})";
             if (selector == "nowDateTimeTicks") return $"ssNowDateTimeTicks({swiftReceiver})";
+            if (selector == "nowUnixSeconds") return $"ssNowUnixSeconds({swiftReceiver})";
+            if (selector == "parseJson") return $"ssParseJson({swiftReceiver})";
+            if (selector == "isNullOrEmpty")
+                return $"({{ (v: Any?) -> Bool in if let s = v as? String {{ return s.isEmpty }}; return v == nil }})({swiftReceiver})";
+            if (selector == "isNullOrWhiteSpace")
+                return $"({{ (v: Any?) -> Bool in if let s = v as? String {{ return s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }}; return v == nil }})({swiftReceiver})";
             if (selector == "nowMonthName") return $"ssNowMonthName({swiftReceiver})";
             if (selector == "nowLongDate") return $"ssNowLongDate({swiftReceiver})";
             if (selector == "mauiTabbedNamedColors") return "ssMauiTabbedNamedColors()";

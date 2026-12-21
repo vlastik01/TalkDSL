@@ -29,7 +29,12 @@ public abstract class TalkDSLMVUApp : TalkDSLObject
     public virtual object? Subscriptions(object? model) => TalkDSLSub.None;
 }
 
-public readonly record struct TalkDSLSymbol(string Name)
+public interface ITalkDSLSymbolName
+{
+    string Name { get; }
+}
+
+public readonly record struct TalkDSLSymbol(string Name) : ITalkDSLSymbolName
 {
     public override string ToString() => $"#{Name}";
 }
@@ -235,7 +240,7 @@ public static class TalkDSLRuntime
     {
         null => "nil",
         string s => s,
-        TalkDSLSymbol sym => sym.ToString(),
+        ITalkDSLSymbolName sym => sym.Name,
         int i => i.ToString(System.Globalization.CultureInfo.InvariantCulture),
         long l => l.ToString(System.Globalization.CultureInfo.InvariantCulture),
         double d => d.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -261,7 +266,7 @@ public static class TalkDSLRuntime
     {
         null => "nil",
         string s => $"'{s}'",
-        TalkDSLSymbol sym => sym.ToString(),
+        ITalkDSLSymbolName sym => "#" + sym.Name,
         bool b => b ? "true" : "false",
         IDictionary<string, object?> dict => "#{ " + string.Join(". ", dict.Select(kv => $"#{kv.Key} -> {FormatValue(kv.Value)}")) + " }",
         IList<object?> list => "#( " + string.Join(" ", list.Select(FormatValue)) + " )",
@@ -338,10 +343,66 @@ public static class TalkDSLRuntime
         return TimeSpan.Zero.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    public static string AsCheckInTime(object? value)
+    {
+        var raw = AsString(value);
+        if (string.IsNullOrWhiteSpace(raw))
+            return raw;
+        try
+        {
+            var date = DateTime.Parse(raw, System.Globalization.CultureInfo.CurrentCulture);
+            return date.ToString("HH:mm tt", System.Globalization.CultureInfo.CurrentCulture);
+        }
+        catch
+        {
+            return raw;
+        }
+    }
+
+    public static string AsServiceIcon(object? value)
+    {
+        var name = AsString(value).Trim();
+        var icon = name switch
+        {
+            "Airport shuttle" => "ic_airport_shutle",
+            "Bath" or "Shared bath" => "ic_bath",
+            "Breakfast" => "ic_breakfast",
+            "Elevator" => "ic_elevator",
+            "Free Wi-fi" or "Free Wi-Fi" => "ic_wifi",
+            "Green" => "ic_green",
+            "Air conditioning" => "ic_air_conditioning",
+            "Fitness centre" => "ic_fitness_centre",
+            "Dryer" => "ic_dryer",
+            "Indoor fireplace" => "ic_indoor_fireplace",
+            "Gym" => "ic_gym",
+            "Hot tub" or "Jacuzzi" => "ic_hot_tub",
+            "Laptop workspace" or "Work Table" => "ic_table",
+            "Parking" => "ic_parking",
+            "Swimming pool" or "Pool" => "ic_pool",
+            "TV" => "ic_tv",
+            "Wheelchair accessible" => "ic_wheelchair_accessible",
+            _ => "ic_green"
+        };
+        return icon + ".png";
+    }
+
     public static bool AsIntToBool(object? value) => Int(value) != 0;
 
     public static string CurrentUiCultureNativeName(object? value)
         => System.Globalization.CultureInfo.CurrentUICulture.NativeName;
+
+    public static string CurrentUiLanguage(object? value)
+        => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+
+    public static string CurrentPlatform(object? value)
+        => OperatingSystem.IsAndroid() ? "android"
+            : OperatingSystem.IsIOS() ? "ios"
+            : OperatingSystem.IsMacOS() ? "macos"
+            : OperatingSystem.IsWindows() ? "windows"
+            : "linux";
+
+    public static string CurrentIdiom(object? value)
+        => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? "phone" : "desktop";
 
     public static string NowDateTimeDisplay(object? value)
         => DateTime.Now.ToString(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
@@ -559,6 +620,51 @@ public static class TalkDSLRuntime
                 return i + 1;
         }
         return 0;
+    }
+
+    public static bool IsEmpty(object? value) => value switch
+    {
+        null => true,
+        string s => s.Length == 0,
+        System.Collections.ICollection c => c.Count == 0,
+        _ => false
+    };
+
+    public static string CopyFromTo(object? value, object? start, object? endInclusive)
+    {
+        var text = AsString(value);
+        var from = Math.Max(Int(start) - 1, 0);
+        var to = Math.Min(Int(endInclusive), text.Length);
+        return to <= from || from >= text.Length ? "" : text[from..to];
+    }
+
+    public static bool BeginsWith(object? value, object? prefix)
+        => AsString(value).StartsWith(AsString(prefix), StringComparison.Ordinal);
+
+    public static bool EndsWith(object? value, object? suffix)
+        => AsString(value).EndsWith(AsString(suffix), StringComparison.Ordinal);
+
+    public static bool IncludesSubstring(object? value, object? part)
+        => AsString(value).Contains(AsString(part), StringComparison.Ordinal);
+
+    public static bool Or(object? lhs, object? rhs) => Bool(lhs) || Bool(CallBlock(rhs));
+
+    public static bool And(object? lhs, object? rhs) => Bool(lhs) && Bool(CallBlock(rhs));
+
+    public static object? NumUnary(object? value, string selector)
+    {
+        var d = Double(value);
+        return selector switch
+        {
+            "rounded" => (long)Math.Round(d, MidpointRounding.AwayFromZero),
+            "truncated" => (long)Math.Truncate(d),
+            "floor" => (long)Math.Floor(d),
+            "ceiling" => (long)Math.Ceiling(d),
+            "abs" => value is long or int ? Math.Abs((long)d) : Math.Abs(d),
+            "negated" => value is long or int ? -(long)d : -d,
+            "sqrt" => Math.Sqrt(d),
+            _ => value
+        };
     }
 
     public static int IndexOfSubstring(object? haystack, object? needle)
@@ -969,7 +1075,7 @@ public static class TalkDSLRuntime
             return oa.IsSome == ob.IsSome && (!oa.IsSome || Eq(oa.Value, ob.Value));
         if (lhs is TalkDSLResult ra && rhs is TalkDSLResult rb)
             return ra.IsOk == rb.IsOk && (ra.IsOk ? Eq(ra.Value, rb.Value) : Eq(ra.Error, rb.Error));
-        if (lhs is TalkDSLSymbol sa && rhs is TalkDSLSymbol sb) return sa == sb;
+        if (lhs is ITalkDSLSymbolName sa && rhs is ITalkDSLSymbolName sb) return string.Equals(sa.Name, sb.Name, StringComparison.Ordinal);
         if (lhs is string a && rhs is string b) return string.Equals(a, b, StringComparison.Ordinal);
         if (lhs is int ia && rhs is int ib) return ia == ib;
         if (lhs is double da && rhs is double db) return da == db;
@@ -1359,6 +1465,26 @@ public sealed class TalkDSLTask
         TaskStatus.Canceled => "a Task(cancelled)",
         _ => "a Task(pending)"
     };
+}
+
+public static class TalkDSLLauncher
+{
+    public static TalkDSLTask OpenUrl(object? urlObj)
+    {
+        var url = TalkDSLRuntime.AsString(urlObj);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out _))
+            return TalkDSLTask.Rejected("Invalid URL: " + url);
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            return TalkDSLTask.Resolved(true);
+        }
+        catch (Exception ex)
+        {
+            return TalkDSLTask.Rejected(ex.Message);
+        }
+    }
 }
 
 public static class TalkDSLHttp
@@ -2217,6 +2343,7 @@ public static class TalkDSLPrimitives
         "io.talkdsl.http.Get",
         "io.talkdsl.http.GetBytes",
         "io.talkdsl.http.Post",
+        "io.talkdsl.os.OpenUrl",
         "io.talkdsl.os.Env",
         "io.talkdsl.io.TranscriptShow",
         "io.talkdsl.io.TranscriptShowCr",

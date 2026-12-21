@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace St2Native.Core.Migration.Xamarin;
 
 /// <summary>
@@ -36,6 +38,9 @@ public static class XamarinXamlRewriter
         updated = RenameAttribute(updated, ["Button"], "BorderRadius", "CornerRadius");
         updated = RenameSetterProperty(updated, "Button", "BorderRadius", "CornerRadius");
         updated = RenameAttribute(updated, [.. BuiltInIconElements, .. pageTypes ?? new HashSet<string>()], "Icon", "IconImageSource");
+        updated = UseNestedTypeSeparator(updated);
+        updated = OnPlatformAttributesToOnElements(updated);
+        updated = IosShadowSettersToShadow(updated);
 
         AddGapIfPresent(text, "<RelativeLayout", "`RelativeLayout` is not in MAUI Controls. Replace it with `Grid` (or `AbsoluteLayout`).", gaps);
         AddGapIfPresent(text, XamarinToolkitXmlns, "Xamarin Community Toolkit XAML namespace. Replace with `CommunityToolkit.Maui` (`http://schemas.microsoft.com/dotnet/2022/maui/toolkit`) and check each control / behavior.", gaps);
@@ -151,6 +156,98 @@ public static class XamarinXamlRewriter
             @"<Style\b[^>]*TargetType=""(?:\{x:Type\s+)?(?:\w+:)?" + targetType + @"\}?""[^>]*>.*?</Style>",
             System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         return style.Replace(text, m => m.Value.Replace($"Property=\"{from}\"", $"Property=\"{to}\"", StringComparison.Ordinal));
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex TypeArguments = new(
+        @"(?<=\bx:TypeArguments="")[^""]*(?="")", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// <c>local:Outer.Inner</c> → <c>local:Outer+Inner</c> in <c>x:TypeArguments</c>. Xamarin accepted the dot; the MAUI XAML
+    /// source generator needs the CLR nested-type separator. After an xmlns prefix a dot can only mean nesting.
+    /// </summary>
+    private static string UseNestedTypeSeparator(string text) =>
+        TypeArguments.Replace(text, m => string.Join(",", m.Value.Split(',').Select(arg =>
+        {
+            var colon = arg.IndexOf(':');
+            return colon < 0 || arg[..colon].Trim() == "x" ? arg : arg[..(colon + 1)] + arg[(colon + 1)..].Replace('.', '+');
+        })));
+
+    private static readonly System.Text.RegularExpressions.Regex OnPlatformElement = new(
+        @"<OnPlatform\b(?<attrs>[^>]*?)(?<close>/?)>", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static readonly System.Text.RegularExpressions.Regex PlatformAttribute = new(
+        @"\s+(?<platform>Android|iOS|UWP|macOS|WinPhone)=""(?<value>[^""]*)""", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// <c>&lt;OnPlatform x:TypeArguments="x:String" Android="a" iOS="b" /&gt;</c> → <c>&lt;On Platform="…" Value="…" /&gt;</c> children.
+    /// MAUI's <c>OnPlatform&lt;T&gt;</c> dropped the per-platform properties, so the attribute form resolves to null at run time
+    /// (the <c>{OnPlatform Android=…}</c> markup extension still has them and is left alone).
+    /// </summary>
+    private static string OnPlatformAttributesToOnElements(string text)
+    {
+        if (!text.Contains("<OnPlatform", StringComparison.Ordinal))
+            return text;
+        return OnPlatformElement.Replace(text, m =>
+        {
+            var attrs = m.Groups["attrs"].Value;
+            var platforms = PlatformAttribute.Matches(attrs);
+            if (platforms.Count == 0)
+                return m.Value;
+            var lineStart = text.LastIndexOf('\n', m.Index) + 1;
+            var indent = new string(text[lineStart..m.Index].TakeWhile(char.IsWhiteSpace).ToArray());
+            var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            var children = new StringBuilder();
+            foreach (System.Text.RegularExpressions.Match p in platforms)
+            {
+                var platform = p.Groups["platform"].Value switch { "UWP" => "WinUI", "macOS" => "MacCatalyst", var name => name };
+                if (platform != "WinPhone")
+                    children.Append($"{newline}{indent}  <On Platform=\"{platform}\" Value=\"{p.Groups["value"].Value}\" />");
+            }
+            var kept = PlatformAttribute.Replace(attrs, "").TrimEnd();
+            return m.Groups["close"].Value.Length > 0
+                ? $"<OnPlatform{kept}>{children}{newline}{indent}</OnPlatform>"
+                : $"<OnPlatform{kept}>{children}";
+        });
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex StyleBlock = new(
+        @"<Style\b[^>]*(?<!/)>.*?</Style>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static readonly System.Text.RegularExpressions.Regex IosShadowSetter = new(
+        @"(?<indent>[ \t]*)<Setter\s+Property=""(?:\w+:)?VisualElement\.(?<name>IsShadowEnabled|ShadowColor|ShadowOffset|ShadowOpacity|ShadowRadius)""\s*(?:Value=""(?<value>[^""]*)""\s*/>|>\s*(?<content>[^<]*?)\s*</Setter>)[ \t]*(?:\r?\n)?",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// iOS-specific shadow setters (<c>ios:VisualElement.IsShadowEnabled</c>, <c>ShadowColor</c>, …) compile in MAUI but do nothing;
+    /// a style that enables them gets one cross-platform <c>Shadow</c> setter instead (iOS defaults: opacity 0.5, radius 10).
+    /// </summary>
+    private static string IosShadowSettersToShadow(string text)
+    {
+        if (!text.Contains("VisualElement.IsShadowEnabled", StringComparison.Ordinal))
+            return text;
+        return StyleBlock.Replace(text, style =>
+        {
+            var setters = IosShadowSetter.Matches(style.Value);
+            var values = setters.ToDictionary(s => s.Groups["name"].Value,
+                s => s.Groups["value"].Success ? s.Groups["value"].Value : s.Groups["content"].Value.Trim());
+            if (!values.TryGetValue("IsShadowEnabled", out var enabled) || !enabled.Equals("true", StringComparison.OrdinalIgnoreCase))
+                return style.Value;
+            var indent = setters[0].Groups["indent"].Value;
+            var newline = style.Value.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            var shadow = $"<Shadow Brush=\"{values.GetValueOrDefault("ShadowColor", "Black")}\""
+                + (values.TryGetValue("ShadowOffset", out var offset) ? $" Offset=\"{offset}\"" : "")
+                + $" Opacity=\"{values.GetValueOrDefault("ShadowOpacity", "0.5")}\""
+                + $" Radius=\"{values.GetValueOrDefault("ShadowRadius", "10")}\" />";
+            var replacement = $"{indent}<Setter Property=\"Shadow\">{newline}{indent}  {shadow}{newline}{indent}</Setter>{newline}";
+            var first = true;
+            return IosShadowSetter.Replace(style.Value, _ =>
+            {
+                if (!first)
+                    return "";
+                first = false;
+                return replacement;
+            });
+        });
     }
 
     private static int LineAt(string text, int index) => 1 + text.AsSpan(0, index).Count('\n');

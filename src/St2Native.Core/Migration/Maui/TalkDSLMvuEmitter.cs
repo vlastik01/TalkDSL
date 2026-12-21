@@ -285,6 +285,7 @@ public static partial class TalkDSLMvuEmitter
         public bool RewritesThemeLabel { get; set; }
 
         public List<string> ExtraMethods { get; } = new();
+        public MauiViewModelInfo? ViewModel { get; init; }
 
         public int TemplatedListCount { get; set; }
 
@@ -330,7 +331,8 @@ public static partial class TalkDSLMvuEmitter
             CodeBehindText = ReadPageCodeBehind(page),
             ViewModelText = page.ViewModel is { FilePath: { Length: > 0 } vmPath } && File.Exists(vmPath)
                 ? File.ReadAllText(vmPath)
-                : ""
+                : "",
+            ViewModel = page.ViewModel
         };
 
         if (page.ViewModel is { } vm)
@@ -547,6 +549,8 @@ public static partial class TalkDSLMvuEmitter
         // 3. view:dispatch:
         EmitView(cls, page, ctx, diagnostics, sb, project);
 
+        foreach (var helper in ctx.ViewModel?.HelperMethods ?? new List<string>())
+            ctx.ExtraMethods.Add(helper.Replace("{cls}", cls, StringComparison.Ordinal));
         foreach (var method in ctx.ExtraMethods)
         {
             sb.AppendLine();
@@ -805,14 +809,15 @@ public static partial class TalkDSLMvuEmitter
         }
         else
         {
-            sb.AppendLine("    ^ #{");
+            var initCmd = ctx.ViewModel?.InitCmdExpr;
+            sb.AppendLine(initCmd is null ? "    ^ #{" : "    ^ (#{");
             for (int i = 0; i < ctx.OrderedProps.Count; i++)
             {
                 var prop = ctx.OrderedProps[i];
                 var sep = i < ctx.OrderedProps.Count - 1 ? "." : "";
                 sb.AppendLine($"        #{prop.Key} -> {prop.TalkDSLDefault}{sep}");
             }
-            sb.AppendLine("    }");
+            sb.AppendLine(initCmd is null ? "    }" : $"    }}) withCmd: {initCmd}");
         }
         sb.AppendLine("]");
     }
@@ -1960,12 +1965,16 @@ public static partial class TalkDSLMvuEmitter
     {
         if (node is null) return false;
         if (node.ElementName.Equals("RefreshView", StringComparison.OrdinalIgnoreCase))
-            return true;
+            return !IsBoundRefreshView(node);
         foreach (var child in node.Children)
             if (TreeHasRefreshViewDemo(child))
                 return true;
         return false;
     }
+
+    /// <summary>A RefreshView whose bound command was lowered from C#; stub commands keep the gallery demo.</summary>
+    private static bool IsBoundRefreshView(MauiXamlNode node) =>
+        node.Attributes.ContainsKey(MauiServiceLowering.LoweredRefreshAttribute);
 
     private static bool TreeHasSwipeViewDemo(MauiXamlNode? node)
     {
@@ -2396,6 +2405,12 @@ public static partial class TalkDSLMvuEmitter
         if (ops.Count == 0)
             return "model";
 
+        if (ops.Count == 1 && ops[0] is RawBranchOp raw)
+        {
+            asyncFollowUps.AddRange(raw.FollowUps);
+            return raw.Body;
+        }
+
         // Split leading guard (e.g., if (string.IsNullOrWhiteSpace(NewTaskText)) return;)
         if (ops[0] is GuardReturnIfEmptyOp guard)
         {
@@ -2668,6 +2683,10 @@ public static partial class TalkDSLMvuEmitter
             expr = WrapEasingGalleryWithEditor(expr);
         if (ctx.HasDemoGallery && !ctx.UsesPushPopNavigation)
             expr = WrapDemoGalleryWithDrill(expr);
+        if (!ctx.UsesPushPopNavigation && !page.HideNavigationBar &&
+            NavBarColor(page.NavBarBackground) is { } barBg && !string.IsNullOrWhiteSpace(page.Title) &&
+            !page.Title.Contains("Binding", StringComparison.OrdinalIgnoreCase))
+            expr = WrapSinglePageNavigationBar(expr, page.Title, barBg, NavBarColor(page.NavBarTextColor) ?? "'#000000'");
         if (ctx.UsesHeaderFooterChrome)
             expr = WrapHeaderFooterChrome(expr, cls, ctx);
         if (IsColorToPageAnim(ctx.BotAnimDemo))
@@ -2711,6 +2730,9 @@ public static partial class TalkDSLMvuEmitter
         else if (ctx.CodeBehindText.Contains("DisplayAlertAsync", StringComparison.Ordinal) ||
             ctx.CodeBehindText.Contains("DisplayAlert(", StringComparison.Ordinal))
         {
+            var alertButton = ctx.ViewModel?.Properties.Any(p => p.Key == "popupButton") == true
+                ? "(model at: #popupButton) asString"
+                : "'Cool'";
             expr =
                 "Overlay new\n" +
                 "        fillHeight: true;\n" +
@@ -2726,7 +2748,7 @@ public static partial class TalkDSLMvuEmitter
                 "                        spacing: 12;\n" +
                 "                        add: (Label new text: (model at: #popupTitle) asString; fontSize: 17; fontFamily: 'InterBold'; alignment: #center; yourself);\n" +
                 "                        add: (Label new text: (model at: #popupMessage) asString; fontSize: 13; fontFamily: 'InterRegular'; alignment: #center; yourself);\n" +
-                "                        add: (Button new text: 'Cool'; padding: '14,12'; cornerRadius: 14; backgroundColor: '#E5E5EA'; foregroundColor: '#007AFF'; alignment: #stretch; onTap: [ dispatch value: #popupCancel ]; yourself);\n" +
+                $"                        add: (Button new text: {alertButton}; padding: '14,12'; cornerRadius: 14; backgroundColor: '#E5E5EA'; foregroundColor: '#007AFF'; alignment: #stretch; onTap: [ dispatch value: #popupCancel ]; yourself);\n" +
                 "                        yourself);\n" +
                 "                    yourself);\n" +
                 "                yourself ]);\n" +
@@ -4047,6 +4069,33 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "            yourself";
     }
 
+    /// <summary>A single page inside a colored <c>NavigationPage</c>: title bar on top, page content filling the rest.</summary>
+    private static string WrapSinglePageNavigationBar(string body, string title, string background, string foreground) =>
+        "VerticalStack new\n" +
+        "        equalChildren: true;\n" +
+        "        spacing: 0;\n" +
+        "        fillHeight: true;\n" +
+        "        add: (Card new\n" +
+        "            padding: '16,14';\n" +
+        "            cornerRadius: 0;\n" +
+        "            borderThickness: 0;\n" +
+        "            rowWeight: 0;\n" +
+        $"            backgroundColor: {background};\n" +
+        $"            add: (Label new text: {MauiNaming.EscapeSmalltalkString(title)}; fontSize: 20; bold; color: {foreground}; yourself);\n" +
+        "            yourself);\n" +
+        $"        add: (({body}) rowWeight: 1; yourself);\n" +
+        "        yourself";
+
+    private static string? NavBarColor(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var value = raw.Trim();
+        if (value.StartsWith('#')) return MauiNaming.EscapeSmalltalkString(value);
+        return value.All(char.IsLetter) && !value.Equals("Transparent", StringComparison.OrdinalIgnoreCase)
+            ? "#" + value.ToLowerInvariant()
+            : null;
+    }
+
     private static bool DetailAlreadyHasNavigationChrome(string detailBody, string title)
     {
         var escapedTitle = MauiNaming.EscapeSmalltalkString(title);
@@ -4393,6 +4442,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             double.TryParse(heightReq, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var h) && h > 0)
             sb.AppendLine($"{pad}height: {h.ToString(System.Globalization.CultureInfo.InvariantCulture)};");
+        if (node.Attributes.TryGetValue("BackgroundColor", out var listBg) && listBg.Trim().StartsWith('#'))
+            sb.AppendLine($"{pad}backgroundColor: {MauiNaming.EscapeSmalltalkString(listBg.Trim())};");
         sb.AppendLine($"{pad}add: ({stackClass} new");
         sb.AppendLine($"{pad}    spacing: {stackSpacing};");
         if (isCarousel)
@@ -4629,6 +4680,36 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         }
 
         // MAUI RefreshView → RefreshView isRefreshing:/onRefresh: around ScrollView content.
+        if (el.Equals("RefreshView", StringComparison.OrdinalIgnoreCase) && IsBoundRefreshView(node))
+        {
+            ctx.WidgetsMapped++;
+            var child = node.Children.FirstOrDefault();
+            var childExpr = child is null
+                ? "ScrollView new yourself"
+                : EmitWidgetExpression(child, ctx, diagnostics, indentLevel + 1).Trim();
+            var refreshingKey = node.Bindings.TryGetValue("IsRefreshing", out var refreshingBinding)
+                ? MauiNaming.ToCamelCase(refreshingBinding.Path)
+                : "isRefreshing";
+            ctx.EnsureProperty(refreshingBinding?.Path ?? "IsRefreshing", isBoolean: true);
+            var refreshMsg = node.Bindings.TryGetValue("Command", out var refreshCmd)
+                ? ResolveCommandSymbol(refreshCmd.Path, ctx)
+                : "refresh";
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                node.SourceFile,
+                node.Line,
+                "BoundRefreshView",
+                $"MAUI <RefreshView> → RefreshView isRefreshing: #{refreshingKey} / onRefresh: #{refreshMsg}."));
+            if (child is not null && child.ElementName is not ("ScrollView" or "CollectionView" or "ListView"))
+                childExpr = $"ScrollView new add: ({childExpr}); yourself";
+            return
+                "RefreshView new\n" +
+                $"{pad}    isRefreshing: ((model at: #{refreshingKey}) == true);\n" +
+                $"{pad}    onRefresh: [ dispatch value: #{{ #type -> #{refreshMsg} }} ];\n" +
+                $"{pad}    add: ({childExpr});\n" +
+                $"{pad}    yourself";
+        }
+
         if (el.Equals("RefreshView", StringComparison.OrdinalIgnoreCase))
         {
             ctx.WidgetsMapped++;

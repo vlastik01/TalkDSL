@@ -304,6 +304,25 @@ class TalkDSLTask(val future: CompletableFuture<Any?>) {
     }
 }
 
+object TalkDSLLauncher {
+    fun openUrl(urlObj: Any?): TalkDSLTask {
+        val url = ssAsString(urlObj)
+        if (!Regex("^[A-Za-z][A-Za-z0-9+.-]*:.+").matches(url)) return TalkDSLTask.rejected("Invalid URL: $url")
+        return try {
+            val os = System.getProperty("os.name").orEmpty().lowercase()
+            val cmd = when {
+                os.contains("mac") -> listOf("open", url)
+                os.contains("win") -> listOf("rundll32", "url.dll,FileProtocolHandler", url)
+                else -> listOf("xdg-open", url)
+            }
+            ProcessBuilder(cmd).start()
+            TalkDSLTask.resolved(true)
+        } catch (ex: Throwable) {
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
+        }
+    }
+}
+
 object TalkDSLHttp {
     fun get(urlObj: Any?): TalkDSLTask {
         val url = ssAsString(urlObj)
@@ -918,6 +937,45 @@ fun ssAsScientific7(value: Any?): String =
 fun ssAsGrouped0(value: Any?): String =
     String.format(java.util.Locale.US, "%,.0f", ssDouble(value))
 
+fun ssAsCheckInTime(value: Any?): String {
+    val raw = ssAsString(value).trim()
+    if (raw.isEmpty()) return raw
+    val patterns = listOf("HH:mm:ss", "HH:mm", "H:mm:ss", "h:mm:ss a", "h:mm a")
+    for (pattern in patterns) {
+        val parsed = runCatching {
+            java.time.LocalTime.parse(raw, java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.US))
+        }.getOrNull()
+        if (parsed != null) {
+            val hour = parsed.hour
+            val minute = parsed.minute
+            val ampm = if (hour < 12) "AM" else "PM"
+            return String.format(java.util.Locale.US, "%02d:%02d %s", hour, minute, ampm)
+        }
+    }
+    return raw
+}
+
+fun ssAsServiceIcon(value: Any?): String = when (ssAsString(value).trim()) {
+    "Airport shuttle" -> "ic_airport_shutle.png"
+    "Bath", "Shared bath" -> "ic_bath.png"
+    "Breakfast" -> "ic_breakfast.png"
+    "Elevator" -> "ic_elevator.png"
+    "Free Wi-fi", "Free Wi-Fi" -> "ic_wifi.png"
+    "Green" -> "ic_green.png"
+    "Air conditioning" -> "ic_air_conditioning.png"
+    "Fitness centre" -> "ic_fitness_centre.png"
+    "Dryer" -> "ic_dryer.png"
+    "Indoor fireplace" -> "ic_indoor_fireplace.png"
+    "Gym" -> "ic_gym.png"
+    "Hot tub", "Jacuzzi" -> "ic_hot_tub.png"
+    "Laptop workspace", "Work Table" -> "ic_table.png"
+    "Parking" -> "ic_parking.png"
+    "Swimming pool", "Pool" -> "ic_pool.png"
+    "TV" -> "ic_tv.png"
+    "Wheelchair accessible" -> "ic_wheelchair_accessible.png"
+    else -> "ic_green.png"
+}
+
 fun ssAsTimeSpanC(value: Any?): String {
     val raw = ssAsString(value).trim()
     val clock = runCatching {
@@ -933,6 +991,20 @@ fun ssAsIntToBool(value: Any?): Boolean = ssInt(value) != 0
 
 fun ssCurrentUiCultureNativeName(value: Any?): String =
     java.util.Locale.getDefault().getDisplayName(java.util.Locale.getDefault())
+
+fun ssCurrentUiLanguage(value: Any?): String = java.util.Locale.getDefault().language
+
+fun ssCurrentPlatform(value: Any?): String {
+    if (System.getProperty("java.vm.name").orEmpty().contains("Dalvik")) return "android"
+    val os = System.getProperty("os.name").orEmpty().lowercase()
+    return when {
+        os.contains("mac") -> "macos"
+        os.contains("win") -> "windows"
+        else -> "linux"
+    }
+}
+
+fun ssCurrentIdiom(value: Any?): String = if (TalkDSLIdiom.isPhone) "phone" else "desktop"
 
 fun ssNowDateTimeDisplay(value: Any?): String =
     java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M/d/yyyy h:mm:ss a", java.util.Locale.US))
@@ -1352,6 +1424,10 @@ private fun ssHslToRgb(hIn: Double, s: Double, l: Double): Triple<Double, Double
 
 fun ssIncludesSubstring(haystack: Any?, needle: Any?): Boolean =
     ssAsString(haystack).contains(ssAsString(needle))
+
+fun ssBeginsWith(value: Any?, prefix: Any?): Boolean = ssAsString(value).startsWith(ssAsString(prefix))
+
+fun ssEndsWith(value: Any?, suffix: Any?): Boolean = ssAsString(value).endsWith(ssAsString(suffix))
 
 /** 1-based collection index, or 0 when missing (Live `indexOf:`). Not Java List.indexOf (-1). */
 fun ssIndexOf(collection: Any?, needle: Any?): Int {
@@ -1932,6 +2008,7 @@ object TalkDSLPrimitives {
         "io.talkdsl.http.Get",
         "io.talkdsl.http.GetBytes",
         "io.talkdsl.http.Post",
+        "io.talkdsl.os.OpenUrl",
         "io.talkdsl.os.Env",
         "io.talkdsl.io.TranscriptShow",
         "io.talkdsl.io.TranscriptShowCr",

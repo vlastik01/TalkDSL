@@ -361,6 +361,15 @@ public static partial class TalkDSLMvuEmitter
             return;
         }
 
+        if (ctx.ViewModel?.SelectionBranchBody is { } selectionBody)
+        {
+            sb.AppendLine($"        #{ctx.CollectionSelectMessage} -> [");
+            foreach (var line in selectionBody.Split('\n'))
+                sb.AppendLine($"            {line}");
+            sb.AppendLine("        ].");
+            return;
+        }
+
         sb.AppendLine($"        #{ctx.CollectionSelectMessage} -> [");
         sb.AppendLine("            | next item |");
         sb.AppendLine("            item := msg at: #value.");

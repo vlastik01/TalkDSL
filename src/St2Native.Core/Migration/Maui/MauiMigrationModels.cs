@@ -267,6 +267,12 @@ public sealed record PushPageOp(string TargetType, string RawCSharp, int Line) :
 /// <summary>MVVM <c>NavigationService.NavigateBackAsync()</c> / <c>Navigation.PopAsync()</c> inside a command.</summary>
 public sealed record PopPageOp(string RawCSharp, int Line) : MauiActionOp;
 
+/// <summary>
+/// A complete, already-translated <c>update:model:</c> branch body plus follow-up branches
+/// (async completions) for logic lowered from C# by <see cref="MauiServiceLowering"/>.
+/// </summary>
+public sealed record RawBranchOp(string Body, IReadOnlyList<(string Symbol, string Body)> FollowUps) : MauiActionOp;
+
 /// <summary>Host plays the widget registered under <see cref="AnimationKey"/> via <c>Cmd animate:</c>.</summary>
 public sealed record AnimateCmdOp(string AnimationKey) : MauiActionOp;
 
@@ -291,6 +297,12 @@ public sealed class MauiViewModelInfo
     public List<MauiStateProperty> Properties { get; } = new();
     public List<MauiCommandInfo> Commands { get; } = new();
     public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
+    /// <summary>Extra methods for the emitted app class; <c>{cls}</c> is replaced by its name.</summary>
+    public List<string> HelperMethods { get; } = new();
+    /// <summary>Command started by <c>init</c> (e.g. a refresh on first appearance).</summary>
+    public string? InitCmdExpr { get; set; }
+    /// <summary>Translated body for the page's CollectionView selection message (<c>item</c> is the row).</summary>
+    public string? SelectionBranchBody { get; set; }
 }
 
 public sealed record MauiEnumDataTrigger(string ModelKey, string Member, Dictionary<string, string> Setters);
@@ -323,6 +335,8 @@ public sealed class MauiPageInfo
     public string? DetailTitle { get; set; }
     /// <summary>ContentPage.Title from the page XAML. Drives NavigationPage chrome.</summary>
     public string? Title { get; set; }
+    /// <summary><c>OnAppearing</c> starts a refresh (<c>refreshView.IsRefreshing = true</c>) when the list is empty.</summary>
+    public bool RefreshOnAppearing { get; set; }
     /// <summary>False when <c>NavigationPage.HasNavigationBar</c> is False.</summary>
     public bool HideNavigationBar { get; set; }
     /// <summary>XAML root local name, e.g. HeaderFooterPage.</summary>

@@ -643,6 +643,291 @@ namespace Contoso.Notes.iOS
     }
 
     [Fact]
+    public void Xaml_rewrite_fixes_nested_type_arguments_onplatform_elements_and_ios_shadows()
+    {
+        var (text, _) = XamarinXamlRewriter.Rewrite("""
+<ResourceDictionary xmlns="http://xamarin.com/schemas/2014/forms" xmlns:ios="clr-namespace:Xamarin.Forms.PlatformConfiguration.iOSSpecific;assembly=Xamarin.Forms.Core">
+  <OnPlatform x:Key="Brand"
+    x:TypeArguments="x:String"
+    Android="Brand.otf#Brand"
+    iOS="Brand" />
+  <OnPlatform x:Key="Gap" x:TypeArguments="x:Double" iOS="44"><On Platform="Android" Value="8" /></OnPlatform>
+  <Thickness x:Key="Top" Top="{OnPlatform Android=8, iOS=44}" />
+  <Style x:Key="Raised" TargetType="Button">
+    <Setter Property="BackgroundColor" Value="White" />
+    <Setter Property="ios:VisualElement.IsShadowEnabled">true</Setter>
+    <Setter Property="ios:VisualElement.ShadowColor">Black</Setter>
+    <Setter Property="ios:VisualElement.ShadowOffset" Value="10,10" />
+    <Setter Property="ios:VisualElement.ShadowOpacity">0.2</Setter>
+  </Style>
+  <Style x:Key="Flat" TargetType="Button">
+    <Setter Property="ios:VisualElement.ShadowColor">Black</Setter>
+  </Style>
+</ResourceDictionary>
+""" + "\n<views:StatePage x:TypeArguments=\"local:HomeViewModel, local:HomeViewModel.State, x:String\" />\n");
+
+        Assert.NotNull(text);
+        Assert.Contains("""
+  <OnPlatform x:Key="Brand"
+    x:TypeArguments="x:String">
+    <On Platform="Android" Value="Brand.otf#Brand" />
+    <On Platform="iOS" Value="Brand" />
+  </OnPlatform>
+""", text);
+        Assert.Contains("<OnPlatform x:Key=\"Gap\" x:TypeArguments=\"x:Double\">\n    <On Platform=\"iOS\" Value=\"44\" /><On Platform=\"Android\" Value=\"8\" /></OnPlatform>", text);
+        Assert.Contains("Top=\"{OnPlatform Android=8, iOS=44}\"", text);
+        Assert.Contains("""
+    <Setter Property="BackgroundColor" Value="White" />
+    <Setter Property="Shadow">
+      <Shadow Brush="Black" Offset="10,10" Opacity="0.2" Radius="10" />
+    </Setter>
+  </Style>
+""", text);
+        Assert.Contains("<Setter Property=\"ios:VisualElement.ShadowColor\">Black</Setter>\n  </Style>\n</ResourceDictionary>", text);
+        Assert.Contains("x:TypeArguments=\"local:HomeViewModel, local:HomeViewModel+State, x:String\"", text);
+    }
+
+    [Theory]
+    [InlineData(XamarinProjectLayout.SingleProject)]
+    [InlineData(XamarinProjectLayout.MultiProject)]
+    public void Linked_files_native_libraries_and_file_references_are_carried_over(XamarinProjectLayout layout)
+    {
+        WriteSource("Resources/Fonts/Brand.otf", [1, 2, 3]);
+        WriteSource("Resources/Images/header.jpg", [4, 5]);
+        WriteSource("Resources/AR/model.tflite", [6]);
+        WriteSource("Contoso.Notes.Android/Libs/arm64-v8a/libnative.so", [7]);
+        WriteSource("Contoso.Notes.iOS/Libs/libnative.a", [8]);
+        WriteSource("Contoso.Notes.iOS/Entitlements.plist", "<plist><dict /></plist>\n");
+        InsertIntoProject("Contoso.Notes.Android/Contoso.Notes.Android.csproj", """
+  <ItemGroup>
+    <Reference Include="Sharpnado.Presentation.Forms, Version=1.0.0.0">
+      <HintPath>..\ThirdParties\Sharpnado\Sharpnado.Presentation.Forms.dll</HintPath>
+    </Reference>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>..\packages\Newtonsoft.Json.12.0.2\lib\netstandard2.0\Newtonsoft.Json.dll</HintPath>
+    </Reference>
+    <AndroidNativeLibrary Include="Libs\arm64-v8a\libnative.so" />
+    <AndroidAsset Include="..\Resources\Fonts\Brand.otf">
+      <Link>Assets\Brand.otf</Link>
+    </AndroidAsset>
+    <AndroidResource Include="..\Resources\Images\header.jpg">
+      <Link>Resources\drawable\header.jpg</Link>
+    </AndroidResource>
+  </ItemGroup>
+""");
+        InsertIntoProject("Contoso.Notes.iOS/Contoso.Notes.iOS.csproj", """
+  <PropertyGroup>
+    <MtouchExtraArgs>$(MtouchExtraArgs) -cxx -gcc_flags "-L${ProjectDir}/Libs/ -lnative -framework Foundation -framework Accelerate -force_load ${ProjectDir}/Libs/libnative.a"</MtouchExtraArgs>
+  </PropertyGroup>
+  <ItemGroup>
+    <BundleResource Include="..\Resources\Fonts\Brand.otf">
+      <Link>Resources\Fonts\Brand.otf</Link>
+    </BundleResource>
+    <BundleResource Include="..\Resources\AR\model.tflite">
+      <Link>model.tflite</Link>
+    </BundleResource>
+  </ItemGroup>
+""");
+
+        var r = Migrate(layout);
+        var single = layout == XamarinProjectLayout.SingleProject;
+        var androidDir = single ? Path.Combine(SharedOut(r), "Platforms/Android") : Path.Combine(r.OutputDirectory, "Contoso.Notes.Android");
+        var iosDir = single ? Path.Combine(SharedOut(r), "Platforms/iOS") : Path.Combine(r.OutputDirectory, "Contoso.Notes.iOS");
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(androidDir, "Assets/Brand.otf")));
+        Assert.Equal([4, 5], File.ReadAllBytes(Path.Combine(androidDir, "Resources/drawable/header.jpg")));
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(iosDir, "Resources/Fonts/Brand.otf")));
+        Assert.Equal([6], File.ReadAllBytes(Path.Combine(iosDir, "model.tflite")));
+        Assert.False(File.Exists(Path.Combine(iosDir, "Entitlements.plist")));
+
+        var androidProject = File.ReadAllText(single
+            ? Path.Combine(SharedOut(r), "Contoso.Notes.csproj")
+            : Path.Combine(androidDir, "Contoso.Notes.Android.csproj"));
+        var iosProject = File.ReadAllText(single
+            ? Path.Combine(SharedOut(r), "Contoso.Notes.csproj")
+            : Path.Combine(iosDir, "Contoso.Notes.iOS.csproj"));
+        var prefix = single ? "Platforms\\Android\\" : "";
+        var iosPrefix = single ? "Platforms\\iOS\\" : "";
+        Assert.Contains($"<AndroidNativeLibrary Include=\"{prefix}Libs\\arm64-v8a\\libnative.so\" />", androidProject);
+        Assert.Contains($"""
+    <NativeReference Include="{iosPrefix}Libs\libnative.a">
+      <Kind>Static</Kind>
+      <IsCxx>True</IsCxx>
+      <ForceLoad>True</ForceLoad>
+      <Frameworks>Foundation Accelerate</Frameworks>
+    </NativeReference>
+""", iosProject);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(iosProject, "<NativeReference "));
+        Assert.Contains($"<BundleResource Include=\"{iosPrefix}model.tflite\" LogicalName=\"model.tflite\" />", iosProject);
+        Assert.DoesNotContain("Brand.otf", androidProject + iosProject);
+
+        var gap = Assert.Single(r.Gaps, g => g.Category == "Reference");
+        Assert.Contains("`Sharpnado.Presentation.Forms` (`../ThirdParties/Sharpnado/Sharpnado.Presentation.Forms.dll`)", gap.WhatToDo);
+        Assert.DoesNotContain("Newtonsoft", gap.WhatToDo);
+    }
+
+    [Fact]
+    public void Android_application_class_themes_and_manifest_are_made_maui_ready()
+    {
+        File.WriteAllText(Src("Contoso.Notes.Android/MainApplication.cs"), """
+using System;
+using Android.App;
+using Android.Runtime;
+
+namespace Contoso.Notes.Droid
+{
+    [Application(Debuggable = true)]
+    public class MainApplication : Application
+    {
+        public MainApplication(IntPtr handle, JniHandleOwnership transfer)
+            : base(handle, transfer)
+        {
+        }
+    }
+}
+""");
+        var manifestPath = Src("Contoso.Notes.Android/Properties/AndroidManifest.xml");
+        File.WriteAllText(manifestPath, File.ReadAllText(manifestPath).Replace("</application>",
+            "<provider android:name=\"android.support.v4.content.FileProvider\" android:authorities=\"${applicationId}.fileprovider\" /></application>"));
+        File.WriteAllText(Src("Contoso.Notes.Android/Resources/values/dialogs.xml"),
+            "<resources>\n    <style name=\"Dialog\" parent=\"Theme.AppCompat.Light.Dialog\" />\n    <style name=\"Bare\" parent=\"@style/Theme.AppCompat.NoActionBar\" />\n</resources>\n");
+
+        var r = Migrate();
+        var android = Path.Combine(SharedOut(r), "Platforms/Android");
+        var app = File.ReadAllText(Path.Combine(android, "MainApplication.cs"));
+        Assert.Contains("public class MainApplication : MauiApplication", app);
+        Assert.Contains("protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();", app);
+        Assert.Contains("using Microsoft.Maui.Hosting;", app);
+        Assert.DoesNotContain(r.Files, f => f.Action == MigrationFileAction.Added && f.OutputPath.EndsWith("MainApplication.cs", StringComparison.Ordinal));
+
+        Assert.Contains("android:name=\"androidx.core.content.FileProvider\"", File.ReadAllText(Path.Combine(android, "AndroidManifest.xml")));
+        Assert.Contains("parent=\"Theme.MaterialComponents.Light.DarkActionBar\"", File.ReadAllText(Path.Combine(android, "Resources/values/styles.xml")));
+        var dialogs = File.ReadAllText(Path.Combine(android, "Resources/values/dialogs.xml"));
+        Assert.Contains("parent=\"Theme.AppCompat.Light.Dialog\"", dialogs);
+        Assert.Contains("parent=\"@style/Theme.MaterialComponents.NoActionBar\"", dialogs);
+    }
+
+    [Fact]
+    public void Dependency_registered_by_simple_name_uses_the_class_in_the_same_file()
+    {
+        File.WriteAllText(Src("Contoso.Notes/Services/IPhotoStore.cs"), "namespace Contoso.Notes.Services\n{\n    public interface IPhotoStore { }\n}\n");
+        foreach (var (head, ns) in new[] { ("Contoso.Notes.Android", "Contoso.Notes.Droid.Photos"), ("Contoso.Notes.iOS", "Contoso.Notes.iOS.Photos") })
+        {
+            WriteSource($"{head}/Photos/PhotoStore.cs", $$"""
+using Contoso.Notes.Services;
+using Xamarin.Forms;
+
+[assembly: Dependency(typeof(PhotoStore))]
+
+namespace {{ns}}
+{
+    public class PhotoStore : IPhotoStore { }
+}
+""");
+        }
+
+        var program = File.ReadAllText(Path.Combine(SharedOut(Migrate()), "MauiProgram.cs"));
+        Assert.Contains("AddSingleton<global::Contoso.Notes.Services.IPhotoStore, global::Contoso.Notes.Droid.Photos.PhotoStore>()", program);
+        Assert.Contains("AddSingleton<global::Contoso.Notes.Services.IPhotoStore, global::Contoso.Notes.iOS.Photos.PhotoStore>()", program);
+        Assert.DoesNotContain("global::PhotoStore", program);
+    }
+
+    [Theory]
+    [InlineData(XamarinProjectLayout.SingleProject)]
+    [InlineData(XamarinProjectLayout.MultiProject)]
+    public void Shared_projects_markup_toolkit_and_test_cloud_agent_are_migrated(XamarinProjectLayout layout)
+    {
+        WriteSource("Contoso.Notes.Common/Contoso.Notes.Common.shproj", "<Project />\n");
+        WriteSource("Contoso.Notes.Common/Contoso.Notes.Common.projitems", """
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Folder Include="$(MSBuildThisFileDirectory)Models\" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Models\Tag.cs" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Data\seed.json" />
+  </ItemGroup>
+</Project>
+""");
+        WriteSource("Contoso.Notes.Common/Models/Tag.cs",
+            "using Xamarin.Forms;\n\nnamespace Contoso.Notes.Common\n{\n    public class Tag { public Color Tint { get; set; } }\n}\n");
+        WriteSource("Contoso.Notes.Common/Data/seed.json", "[]\n");
+        WriteSource("Contoso.Notes/Views/MarkupPage.cs",
+            "using Xamarin.CommunityToolkit.Markup;\nusing static Xamarin.CommunityToolkit.Markup.GridRowsColumns;\n\nnamespace Contoso.Notes.Views\n{\n    class MarkupPage { }\n}\n");
+        const string import = "  <Import Project=\"..\\Contoso.Notes.Common\\Contoso.Notes.Common.projitems\" Label=\"Shared\" />\n";
+        var sharedProject = Src("Contoso.Notes/Contoso.Notes.csproj");
+        File.WriteAllText(sharedProject, File.ReadAllText(sharedProject)
+            .Replace("</Project>", import + "</Project>")
+            .Replace("<PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.3\" />",
+                "<PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.3\" />\n    <PackageReference Include=\"Xamarin.CommunityToolkit.Markup\" Version=\"1.3.1\" />"));
+        InsertIntoProject("Contoso.Notes.iOS/Contoso.Notes.iOS.csproj",
+            "  <ItemGroup>\n    <PackageReference Include=\"Xamarin.TestCloud.Agent\" Version=\"0.22.1\" />\n  </ItemGroup>\n" + import);
+        var appDelegatePath = Src("Contoso.Notes.iOS/AppDelegate.cs");
+        File.WriteAllText(appDelegatePath, File.ReadAllText(appDelegatePath)
+            .Replace("global::Xamarin.Forms.Forms.Init();", "Xamarin.Calabash.Start();\n            global::Xamarin.Forms.Forms.Init();"));
+
+        var r = Migrate(layout, "shproj-" + layout);
+        var sharedOut = SharedOut(r);
+
+        var tag = File.ReadAllText(Path.Combine(sharedOut, "Contoso.Notes.Common/Models/Tag.cs"));
+        Assert.Contains("using Microsoft.Maui.Controls;", tag);
+        Assert.Single(Directory.GetFiles(r.OutputDirectory, "Tag.cs", SearchOption.AllDirectories));
+        Assert.False(File.Exists(Path.Combine(sharedOut, "Contoso.Notes.Common/Contoso.Notes.Common.projitems")));
+
+        var projects = string.Join("\n", Directory.GetFiles(r.OutputDirectory, "*.csproj", SearchOption.AllDirectories).Select(File.ReadAllText));
+        Assert.Matches(@"<EmbeddedResource Include=""[^""]*Contoso\.Notes\.Common[\\/]Data[\\/]seed\.json""", projects);
+        Assert.Contains("<PackageReference Include=\"CommunityToolkit.Maui.Markup\" Version=\"9.0.0\" />", projects);
+        Assert.DoesNotContain("Xamarin.CommunityToolkit.Markup", projects);
+        Assert.DoesNotContain("TestCloud", projects);
+
+        var program = File.ReadAllText(Path.Combine(sharedOut, "MauiProgram.cs"));
+        Assert.Contains("using CommunityToolkit.Maui.Markup;", program);
+        Assert.Contains(".UseMauiCommunityToolkitMarkup();", program);
+        Assert.Equal(
+            "using CommunityToolkit.Maui.Markup;\nusing static CommunityToolkit.Maui.Markup.GridRowsColumns;\n\nnamespace Contoso.Notes.Views\n{\n    class MarkupPage { }\n}\n",
+            File.ReadAllText(Path.Combine(sharedOut, "Views/MarkupPage.cs")));
+        Assert.DoesNotContain(r.Gaps, g => g.Subject == "Xamarin.CommunityToolkit.Markup");
+
+        var appDelegate = Directory.GetFiles(r.OutputDirectory, "AppDelegate.cs", SearchOption.AllDirectories).Single();
+        Assert.DoesNotContain("Calabash", File.ReadAllText(appDelegate));
+    }
+
+    private void WriteSource(string relative, byte[] bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Src(relative))!);
+        File.WriteAllBytes(Src(relative), bytes);
+    }
+
+    private void WriteSource(string relative, string text) => WriteSource(relative, System.Text.Encoding.UTF8.GetBytes(text));
+
+    private void InsertIntoProject(string relative, string items)
+    {
+        var path = Src(relative);
+        var text = File.ReadAllText(path);
+        File.WriteAllText(path, text.Replace("  <Import Project=", items + "  <Import Project=", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CSharp_rewriter_qualifies_platform_configuration_markers()
+    {
+        const string source = "using Xamarin.Forms.PlatformConfiguration;\n\nnamespace Demo\n{\n    class A { void Go(Xamarin.Forms.NavigationPage p) { p.On<iOS>(); p.On<Android>(); p.On<Demo.Other>(); } }\n}\n";
+        var report = XamarinCSharpRewriter.Rewrite(source, new XamarinCSharpContext(XamarinProjectKind.Shared, "Demo", new Dictionary<string, string>()));
+        Assert.Contains("p.On<global::Microsoft.Maui.Controls.PlatformConfiguration.iOS>();", report.NewText);
+        Assert.Contains("p.On<global::Microsoft.Maui.Controls.PlatformConfiguration.Android>();", report.NewText);
+        Assert.Contains("p.On<Demo.Other>();", report.NewText);
+    }
+
+    [Fact]
+    public void CSharp_rewriter_reports_collection_synchronization_as_a_gap()
+    {
+        const string source = "using Xamarin.Forms;\n\nclass Vm\n{\n    Vm() { BindingBase.EnableCollectionSynchronization(Items, null, null); }\n}\n";
+        var report = XamarinCSharpRewriter.Rewrite(source, new XamarinCSharpContext(XamarinProjectKind.Shared, "Demo", new Dictionary<string, string>()));
+        var (message, line) = Assert.Single(report.Gaps);
+        Assert.Contains("EnableCollectionSynchronization", message);
+        Assert.Equal(5, line);
+    }
+
+    [Fact]
     public void CSharp_rewriter_maps_android_support_usings_to_androidx()
     {
         const string source = "using Android.Support.V7.App;\nusing Android.Support.V4.Content;\nusing Android.Support.Design.Widget;\n\nclass A { }\n";

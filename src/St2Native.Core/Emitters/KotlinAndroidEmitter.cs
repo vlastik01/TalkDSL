@@ -2493,12 +2493,14 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             // weight() cannot do that: a horizontally scrolling row has unbounded width.
             val gridBg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
             val fixedHeight = node.prop(""height"") != null
+            val gridTap = node.prop(""onTap"")
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(node.boxSize())
                     .then(node.marginMod())
                     .background(gridBg)
+                    .then(if (gridTap != null) Modifier.clickable { ssCallBlock(gridTap); onChanged() } else Modifier)
                     .then(node.paddingMod())
             ) {
                 val ordered = node.children.filter { child ->
@@ -5278,6 +5280,7 @@ private fun TalkDSLGrid(node: TalkDSLWidget, onChanged: () -> Unit) {
     } else {
         Modifier.background(gridBg)
     }
+    val onTap = node.prop(""onTap"")
     SubcomposeLayout(
         modifier = Modifier
             .then(node.marginMod())
@@ -5285,6 +5288,7 @@ private fun TalkDSLGrid(node: TalkDSLWidget, onChanged: () -> Unit) {
             .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
             .then(node.boxSize())
             .then(bgMod)
+            .then(if (onTap != null) Modifier.clickable { ssCallBlock(onTap); onChanged() } else Modifier)
             .then(node.paddingMod())
     ) { constraints ->
         val spacingPx = spacing.roundToPx().coerceAtLeast(0)

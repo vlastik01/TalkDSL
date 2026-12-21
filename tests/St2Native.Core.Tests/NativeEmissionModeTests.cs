@@ -67,6 +67,25 @@ public class NativeEmissionModeTests
     }
 
     [Fact]
+    public void Quoted_symbol_literals_become_symbols_on_every_target()
+    {
+        using var dir = TempProject.Create();
+        File.AppendAllText(System.IO.Path.Combine(dir.Path, "Shared", "App.st"), """
+
+CounterApp >> apiHeaders [
+    <protocol: 'helpers'>
+    ^ #{ #'Ocp-Apim-Subscription-Key' -> 'k' }
+]
+""");
+        var ws = new SmalltalkWorkspace(dir.Path) { EmissionMode = NativeEmissionMode.PureNative };
+        ws.ActiveProject = ws.DiscoveredProjects.FirstOrDefault();
+
+        Assert.Contains("TalkDSLSymbol(\"Ocp-Apim-Subscription-Key\")", ws.EmitKotlin(), StringComparison.Ordinal);
+        Assert.Contains("TalkDSLSymbol(\"Ocp-Apim-Subscription-Key\")", ws.EmitSwift(), StringComparison.Ordinal);
+        Assert.Contains("new TalkDSLSymbol(\"Ocp-Apim-Subscription-Key\")", ws.EmitCSharp(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Release_mode_emits_msg_objects_without_source_maps()
     {
         using var dir = TempProject.Create();
