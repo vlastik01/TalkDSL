@@ -17,13 +17,13 @@ public partial class PrimitiveImplementationWindow : Window
         InitializeComponent();
     }
 
-    public PrimitiveImplementationWindow(PrimitiveImplementationReport report) : this()
+    public PrimitiveImplementationWindow(PrimitiveImplementationReport report, string? title = null, string? subtitle = null) : this()
     {
         _report = report;
-        Title = $"implementation of #{report.PrimitiveName}";
-        SubtitleText.Text = report.CatalogMethods.Count == 0
+        Title = title ?? $"implementation of #{report.PrimitiveName}";
+        SubtitleText.Text = subtitle ?? (report.CatalogMethods.Count == 0
             ? $"#{report.PrimitiveName} — no catalog methods"
-            : $"#{report.PrimitiveName} is declared by {report.CatalogMethods.Count} catalog method{(report.CatalogMethods.Count == 1 ? "" : "s")}";
+            : $"#{report.PrimitiveName} is declared by {report.CatalogMethods.Count} catalog method{(report.CatalogMethods.Count == 1 ? "" : "s")}");
 
         var items = report.Sites
             .Select(s => new SiteItem(s, $"{s.Host}  {s.RelativePath}:{s.Line}"))

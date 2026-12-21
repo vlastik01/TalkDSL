@@ -1123,6 +1123,46 @@ public partial class SystemBrowserViewModel : ObservableObject
         StatusMessage = $"Browsing {method.ClassName}{(method.IsClassSide ? " class" : "")}>>{method.Selector}";
     }
 
+    /// <summary>
+    /// Select a workspace or built-in class in the browser and show its class definition.
+    /// </summary>
+    public bool NavigateToClass(string className)
+    {
+        var workspaceClass = Workspace.Classes.FirstOrDefault(c => c.Name == className);
+        string? package;
+        if (workspaceClass is not null)
+        {
+            package = workspaceClass.PackageName;
+        }
+        else if (BuiltInClassCatalog.TryGet(className, out var spec))
+        {
+            ShowBuiltInClasses = true;
+            package = spec.PackageName;
+        }
+        else
+        {
+            return false;
+        }
+
+        SelectedTabIndex = 0;
+        if (!string.IsNullOrEmpty(package) && Packages.Contains(package))
+            SelectedPackage = package;
+        else if (Packages.Contains(AllPackagesLabel))
+            SelectedPackage = AllPackagesLabel;
+
+        var item = ClassHierarchy.FirstOrDefault(c => c.Name == className);
+        if (item is null)
+            return false;
+
+        IsClassSide = false;
+        SelectedClassItem = item;
+        ShowClassDefinition();
+        StatusMessage = workspaceClass is not null
+            ? $"{className} is declared in {Path.GetFileName(workspaceClass.FilePath)}:{workspaceClass.StartLine}"
+            : $"{className} is a built-in class (package {package}), declared in BuiltInClassCatalog.cs";
+        return true;
+    }
+
     partial void OnSelectedMethodChanged(MethodNode? value)
     {
         if (_suppressEditorRefresh) return;

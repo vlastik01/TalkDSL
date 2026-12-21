@@ -1320,6 +1320,40 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "RaisedButton",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "text onTap depth shadowEdges borderColor fontSize",
+            Comment: "3D push button: a gradient face lifted on a drop shadow (shadowEdges:, default bottom + right). Held, the face sinks toward the shadow by most of depth: and the shadow nearly disappears; release springs it back, then onTap: runs (HOST_PARITY: RaisedButtonPress).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("RaisedButton", "text:", "content", false,
+                    "\"Set the button caption text.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aString"),
+                M("RaisedButton", "onTap:", "events", false,
+                    "\"Zero-argument block run after the face springs back up (e.g. [ dispatch value: #increment ]).\"\n    <primitive: #widgetOnTap>\n    ^ self",
+                    "actionBlock"),
+                M("RaisedButton", "depth:", "styling", false,
+                    "\"Lift above the page in points (default 4). The shadow offset is depth; a press sinks the face by 0.75 * depth.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("RaisedButton", "shadowEdges:", "styling", false,
+                    "\"Edges that cast the shadow (default bottom + right): any of #top #bottom #left #right, or #all / #none. Accepts a symbol, string ('top left') or array (#(#top #left)). The face sinks toward the shadow when pressed.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "edges"),
+                M("RaisedButton", "nativePress:", "styling", false,
+                    "\"true: drive the press with the platform's own button (Avalonia Button :pressed styles + transitions, Compose Material Button pressed elevation + interactionSource, SwiftUI ButtonStyle isPressed). A quick tap may show only part of the press. false (default): hand-tracked press that always plays fully.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("RaisedButton", "borderColor:", "styling", false,
+                    "\"Face edge color. Defaults to backgroundColor: darkened.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("RaisedButton", "fontSize:", "typography", false,
+                    "\"Caption size in points (default 16).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("RaisedButton", "bold", "typography", false,
+                    "\"Render the caption in bold.\"\n    <primitive: #widgetFlag>\n    ^ self")
+            }),
+
+        new(
             Name: "TextField",
             SuperclassName: "View",
             PackageName: UiPackage,

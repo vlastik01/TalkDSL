@@ -684,7 +684,7 @@ fun TalkDSLLiveNode(node: org.json.JSONObject) {{
                 for (i in 0 until children.length()) TalkDSLLiveNode(children.getJSONObject(i))
             }}
         }}
-        ""Button"" -> Button(onClick = {{
+        ""Button"", ""RaisedButton"" -> Button(onClick = {{
             val msg = node.optString(""onTap"")
             if (msg.isNotEmpty()) {{
                 val payload = org.json.JSONObject()
@@ -989,6 +989,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -2396,7 +2400,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 fun intrinsicWidth(child: TalkDSLWidget): Boolean {
                     if (child.prop(""width"") != null) return true
                     val k = child.kind
-                    return k == ""Image"" || k == ""Button"" || k == ""Switch"" || k == ""CheckBox""
+                    return k == ""Image"" || k == ""Button"" || k == ""RaisedButton"" || k == ""Switch"" || k == ""CheckBox""
                 }
                 // Measure natural width of Labels too so short tokens (Red/Green/Blue,
                 // 'Stacking can also be horizontal.') never wrap mid-word when they fit.
@@ -2856,9 +2860,11 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     )
                 }
             } else {
+            // HOST_PARITY: LabelFixedSize — width:/height: size the label box like Live.
             val labelMod = Modifier
                 .then(node.marginMod())
-                .then(if (stretchLabel) Modifier.fillMaxWidth() else Modifier)
+                .then(if (stretchLabel && node.prop(""width"") == null) Modifier.fillMaxWidth() else Modifier)
+                .then(node.boxSize())
                 .then(if (node.prop(""maxWidth"") != null) Modifier.widthIn(max = node.doubleProp(""maxWidth"").dp) else Modifier) // HOST_PARITY: LabelMaxWidth
                 .then(if (labelBg != null) Modifier.background(labelBg, RoundedCornerShape(labelRadius)) else Modifier)
                 .then(if (node.prop(""padding"") != null) node.paddingMod() else Modifier)
@@ -2975,6 +2981,180 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 ) {
                     Text(""IMG"", color = Color(0xFF5B5670), fontSize = 10.sp)
                 }
+            }
+        }
+        ""RaisedButton"" -> {
+            // HOST_PARITY: RaisedButtonPress — gradient face lifted on a drop shadow. Held, the face
+            // sinks by 0.75 * depth and the shadow fades almost away; a quick tap still plays the
+            // whole press. onTap runs after the spring-back so the rebuild cannot cut it short.
+            fun shade(c: Color, amount: Float): Color = if (amount >= 0f)
+                Color(c.red + (1f - c.red) * amount, c.green + (1f - c.green) * amount, c.blue + (1f - c.blue) * amount, c.alpha)
+            else
+                Color(c.red * (1f + amount), c.green * (1f + amount), c.blue * (1f + amount), c.alpha)
+            val face = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color(0xFFE0E0E0)
+            val ink = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+                ?: Color(0xFF1C1C1E)
+            val edgeColor = parseComposeColor(node.colorProp(""borderColor"")) ?: shade(face, -0.35f)
+            val depth = node.doubleProp(""depth"", 4.0).coerceAtLeast(0.0).toFloat()
+            val pressMs = node.doubleProp(""pressAnimationMs"", 80.0).coerceAtLeast(0.0).toInt()
+            val cornerDp = node.doubleProp(""cornerRadius"", 12.0).toFloat()
+            val shape = RoundedCornerShape(cornerDp.dp)
+            val fontSize = node.doubleProp(""fontSize"", 16.0).let { if (it > 0.0) it else 16.0 }
+            val stretch = node.stringProp(""alignment"").contains(""stretch"")
+            val enabled = node.prop(""enabled"")?.let { ssBool(it) } ?: true
+            val onTap = node.prop(""onTap"")
+            // shadowEdges: top/bottom/left/right, all, or none (default bottom + right).
+            // Elevation shadows always fall downward, so the shadow is a drawn shadow layer.
+            val edgesRaw = node.prop(""shadowEdges"")
+            val edgesText = ((edgesRaw as? List<*>)?.joinToString("" "") { ssAsString(it) }
+                ?: (if (edgesRaw == null) """" else ssAsString(edgesRaw))).lowercase()
+            val shadowOn = !edgesText.contains(""none"")
+            val allEdges = edgesText.contains(""all"")
+            var edgeL = allEdges || edgesText.contains(""left"")
+            var edgeR = allEdges || edgesText.contains(""right"")
+            val edgeT = allEdges || edgesText.contains(""top"")
+            var edgeB = allEdges || edgesText.contains(""bottom"")
+            if (!edgeL && !edgeR && !edgeT && !edgeB) { edgeR = true; edgeB = true }
+            val dirX = if (shadowOn) (if (edgeR) 1f else 0f) - (if (edgeL) 1f else 0f) else 0f
+            val dirY = if (shadowOn) (if (edgeB) 1f else 0f) - (if (edgeT) 1f else 0f) else 0f
+            val faceArgb = android.graphics.Color.argb(
+                (face.alpha * 255f).toInt(), (face.red * 255f).toInt(), (face.green * 255f).toInt(), (face.blue * 255f).toInt())
+            val press = remember { Animatable(0f) }
+            val tapAnim = node.prop(""animateOnTap"")
+            val tapScale = remember { Animatable(1f) }
+            val tapRotation = remember { Animatable(0f) }
+            val tapAlpha = remember { Animatable(1f) }
+            val tapOffsetX = remember { Animatable(0f) }
+            val scope = rememberCoroutineScope()
+            // animateOnTap: plays after the spring-back, then onTap runs.
+            suspend fun runTap() {
+                if (tapAnim != null) {
+                    tapRotation.snapTo(0f)
+                    talkdslPlayAnim(tapAnim, tapScale, tapRotation, tapAlpha, tapOffsetX, pageWidthPx = 0f)
+                    tapRotation.snapTo(0f)
+                    tapScale.snapTo(1f)
+                    tapAlpha.snapTo(1f)
+                    tapOffsetX.snapTo(0f)
+                }
+                if (onTap != null) {
+                    ssCallBlock(onTap)
+                    onChanged()
+                }
+            }
+            if (node.boolProp(""nativePress"")) {
+                // HOST_PARITY: RaisedButtonNativePress — Material Button owns the press: its
+                // interactionSource reports isPressed and buttonElevation animates the shadow
+                // (always downward). onClick fires on release, so the tap waits for the settle.
+                val source = remember { MutableInteractionSource() }
+                val isPressed by source.collectIsPressedAsState()
+                val sink by animateDpAsState(
+                    targetValue = if (isPressed) (depth * 0.75f).dp else 0.dp,
+                    animationSpec = tween(pressMs),
+                    label = ""raisedNativeSink""
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            delay(pressMs.toLong())
+                            runTap()
+                        }
+                    },
+                    enabled = enabled,
+                    interactionSource = source,
+                    shape = shape,
+                    colors = ButtonDefaults.buttonColors(containerColor = face, contentColor = ink),
+                    elevation = ButtonDefaults.buttonElevation(
+                        defaultElevation = if (shadowOn) depth.dp else 0.dp,
+                        pressedElevation = if (shadowOn) (depth * 0.15f).dp else 0.dp
+                    ),
+                    border = BorderStroke(1.dp, edgeColor),
+                    contentPadding = node.paddingValues(default = 10f),
+                    modifier = Modifier
+                        .then(node.marginMod())
+                        .then(if (stretch && node.prop(""width"") == null) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
+                        .then(node.boxSize())
+                        .offset(x = sink * dirX, y = sink * dirY)
+                        .graphicsLayer {
+                            rotationZ = tapRotation.value
+                            scaleX = tapScale.value
+                            scaleY = tapScale.value
+                            alpha = tapAlpha.value
+                        }
+                ) {
+                    Text(
+                        text = node.stringProp(""text"", """"),
+                        color = ink,
+                        fontSize = fontSize.sp,
+                        fontWeight = if (node.boolProp(""bold"")) FontWeight.Bold else FontWeight.Normal,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .then(node.marginMod())
+                    .then(if (stretch && node.prop(""width"") == null) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
+                    .then(node.boxSize())
+                    .graphicsLayer {
+                        val p = press.value
+                        translationX = (dirX * depth * 0.75f * p).dp.toPx() + tapOffsetX.value
+                        translationY = (dirY * depth * 0.75f * p).dp.toPx()
+                        rotationZ = tapRotation.value
+                        scaleX = tapScale.value
+                        scaleY = tapScale.value
+                        alpha = tapAlpha.value
+                        clip = false
+                    }
+                    .drawBehind {
+                        if (!shadowOn) return@drawBehind
+                        val p = press.value
+                        val lift = (depth * (1f - 0.85f * p)).dp.toPx()
+                        val blur = ((depth * (1.5f - 1.25f * p)).dp.toPx() / 2f).coerceAtLeast(0.5f)
+                        val alpha = ((0.35f - 0.27f * p) * 255f).toInt().coerceIn(0, 255)
+                        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                        paint.color = faceArgb
+                        paint.setShadowLayer(blur, dirX * lift, dirY * lift, android.graphics.Color.argb(alpha, 0, 0, 0))
+                        val r = cornerDp.dp.toPx()
+                        drawContext.canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint)
+                    }
+                    .background(Brush.verticalGradient(listOf(shade(face, 0.25f), face, shade(face, -0.15f))), shape)
+                    .border(1.dp, edgeColor, shape)
+                    .pointerInput(onTap, enabled) {
+                        if (!enabled) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            val pressJob = scope.launch { press.animateTo(1f, tween(pressMs)) }
+                            var released = false
+                            var inside = true
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                val pos = change.position
+                                inside = pos.x >= 0f && pos.y >= 0f && pos.x <= size.width && pos.y <= size.height
+                                if (!change.pressed) {
+                                    released = true
+                                    change.consume()
+                                    break
+                                }
+                            }
+                            val tap = released && inside
+                            scope.launch {
+                                pressJob.join()
+                                press.animateTo(0f, tween(pressMs))
+                                if (tap) runTap()
+                            }
+                        }
+                    }
+                    .padding(node.paddingValues(default = 10f))
+            ) {
+                Text(
+                    text = node.stringProp(""text"", """"),
+                    color = ink,
+                    fontSize = fontSize.sp,
+                    fontWeight = if (node.boolProp(""bold"")) FontWeight.Bold else FontWeight.Normal,
+                    textAlign = TextAlign.Center
+                )
             }
         }
         ""Button"" -> {

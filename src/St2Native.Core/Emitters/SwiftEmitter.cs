@@ -2912,6 +2912,127 @@ private struct SsAnalogClock: View {
     }
 }
 
+/// HOST_PARITY: RaisedButtonPress — a gradient face lifted on a drop shadow. While held the
+/// face sinks by 0.75 * depth and the shadow fades almost away; release springs it back.
+/// The style owns padding, size, fill and clip so the shadow is not clipped by renderNode.
+/// shadowEdges: top/bottom/left/right, all, or none (default bottom + right).
+/// Opposite edges cancel, so all is an even halo with no press travel.
+private func ssRaisedShadowDirection(_ raw: Any?) -> (x: CGFloat, y: CGFloat, visible: Bool) {
+    let text: String
+    if let items = raw as? [Any?] {
+        text = items.map { ssAsString($0) }.joined(separator: " ").lowercased()
+    } else if let raw = raw {
+        text = ssAsString(raw).lowercased()
+    } else {
+        text = ""
+    }
+    if text.contains("none") { return (0, 0, false) }
+    let all = text.contains("all")
+    let left = all || text.contains("left")
+    let right = all || text.contains("right")
+    let top = all || text.contains("top")
+    let bottom = all || text.contains("bottom")
+    if !left && !right && !top && !bottom { return (1, 1, true) }
+    let dx: CGFloat = (right ? 1 : 0) - (left ? 1 : 0)
+    let dy: CGFloat = (bottom ? 1 : 0) - (top ? 1 : 0)
+    return (dx, dy, true)
+}
+
+private struct SsRaisedButtonStyle: ButtonStyle {
+    let face: Color
+    let edge: Color?
+    let depth: CGFloat
+    let dirX: CGFloat
+    let dirY: CGFloat
+    let shadowOn: Bool
+    let corner: CGFloat
+    let padding: EdgeInsets
+    let width: CGFloat?
+    let height: CGFloat?
+    let stretch: Bool
+    let pressMs: Double
+
+    func makeBody(configuration: Configuration) -> some View {
+        let p: CGFloat = configuration.isPressed ? 1 : 0
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        let maxW: CGFloat? = stretch && width == nil ? CGFloat.infinity : nil
+        let sheen = LinearGradient(
+            colors: [Color.white.opacity(0.25), Color.clear, Color.black.opacity(0.15)],
+            startPoint: .top, endPoint: .bottom)
+        let rim: Color = edge ?? Color.black.opacity(0.35)
+        let shadowTint: Color = Color.black.opacity(shadowOn ? Double(0.35 - 0.27 * p) : 0)
+        let shadowRadius: CGFloat = max(0, depth * (1.5 - 1.25 * p)) / 2
+        let lift: CGFloat = depth * (1 - 0.85 * p)
+        let sink: CGFloat = depth * 0.75 * p
+        let plate = configuration.label
+            .padding(padding)
+            .frame(width: width, height: height)
+            .frame(maxWidth: maxW)
+            .background(face)
+            .overlay(sheen)
+            .clipShape(shape)
+            .overlay(shape.stroke(rim, lineWidth: 1))
+        return plate
+            .shadow(color: shadowTint, radius: shadowRadius, x: dirX * lift, y: dirY * lift)
+            .offset(x: dirX * sink, y: dirY * sink)
+            .animation(.easeOut(duration: pressMs / 1000), value: configuration.isPressed)
+    }
+}
+
+/// HOST_PARITY: RaisedButtonPress — animateOnTap: (rotateTo / scalePulse) plays after the
+/// spring-back, then onTap runs, matching Live and Android.
+private struct SsRaisedButton<Content: View>: View {
+    let style: SsRaisedButtonStyle
+    let enabled: Bool
+    let tapAnim: Any?
+    let onTap: Any?
+    let content: Content
+    @State private var spin: Double = 0
+    @State private var pulse: CGFloat = 1
+
+    var body: some View {
+        SwiftUI.Button(action: fire) { content }
+            .buttonStyle(style)
+            .disabled(!enabled)
+            .rotationEffect(.degrees(spin))
+            .scaleEffect(pulse)
+    }
+
+    private func fire() {
+        guard enabled else { return }
+        guard let spec = tapAnim else {
+            _ = ssCallBlock(onTap)
+            return
+        }
+        let kind = ssKeyString(ssAt(spec, "kind")).trimmingCharacters(in: CharacterSet(charactersIn: "#")).lowercased()
+        let seconds = max(0, ssDouble(ssAt(spec, "ms") ?? 250)) / 1000
+        DispatchQueue.main.asyncAfter(deadline: .now() + style.pressMs / 1000) {
+            switch kind {
+            case "rotateto":
+                let from = ssDouble(ssAt(spec, "from") ?? 0)
+                let to = ssDouble(ssAt(spec, "to") ?? 360)
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) { spin = from }
+                withAnimation(.easeInOut(duration: seconds)) { spin = to }
+                DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                    withTransaction(instant) { spin = 0 }
+                    _ = ssCallBlock(onTap)
+                }
+            case "scalepulse":
+                let to = CGFloat(ssDouble(ssAt(spec, "to") ?? 1.2))
+                withAnimation(.easeOut(duration: seconds)) { pulse = to }
+                DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                    withAnimation(.easeIn(duration: seconds)) { pulse = 1 }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { _ = ssCallBlock(onTap) }
+                }
+            default:
+                _ = ssCallBlock(onTap)
+            }
+        }
+    }
+}
+
 /// HOST_PARITY: SwipeViewReveal — swipe left to reveal rightItems:.
 private struct SsSwipeView: View {
     let node: TalkDSLWidget
@@ -3818,7 +3939,7 @@ public struct TalkDSLWidgetView: View {
             if TalkDSLScreen.width >= Int(bp) {
                 base = AnyView(HStack(alignment: .center, spacing: spacing) {
                     ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                        let fixedW = child.props["width"] != nil || child.kind == "Image" || child.kind == "ImageButton" || child.kind == "Button"
+                        let fixedW = child.props["width"] != nil || child.kind == "Image" || child.kind == "ImageButton" || child.kind == "Button" || child.kind == "RaisedButton"
                         if fixedW {
                             renderNode(child)
                         } else {
@@ -3838,7 +3959,7 @@ public struct TalkDSLWidgetView: View {
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
             base = AnyView(HStack(alignment: .center, spacing: spacing) {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                    let fixedW = child.props["width"] != nil || child.kind == "Image" || child.kind == "ImageButton" || child.kind == "Button"
+                    let fixedW = child.props["width"] != nil || child.kind == "Image" || child.kind == "ImageButton" || child.kind == "Button" || child.kind == "RaisedButton"
                     if fixedW {
                         renderNode(child)
                     } else {
@@ -4372,6 +4493,39 @@ public struct TalkDSLWidgetView: View {
         case "BarGaugeChart":
             // HOST_PARITY: BarGaugeChart
             base = AnyView(SsBarGaugeChart(node: node))
+        case "RaisedButton":
+            // HOST_PARITY: RaisedButtonPress
+            // HOST_PARITY: RaisedButtonNativePress — SsRaisedButtonStyle is a SwiftUI ButtonStyle driven by
+            // configuration.isPressed, already the platform press, so nativePress: renders the same.
+            let raisedEnabled = node.props["enabled"] == nil || ssBool(node.props["enabled"] ?? nil)
+            let raisedTap = node.props["onTap"] ?? nil
+            let raisedSize = ssDouble(node.props["fontSize"] ?? 16)
+            let raisedLabel = Text(ssAsString(node.props["text"] ?? ""))
+                .font(.system(size: CGFloat(raisedSize > 0 ? raisedSize : 16),
+                              weight: ssBool(node.props["bold"] ?? nil) ? .bold : .regular))
+                .foregroundColor(ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
+                    ?? Color(red: 28.0/255.0, green: 28.0/255.0, blue: 30.0/255.0))
+                .multilineTextAlignment(.center)
+            let raisedDir = ssRaisedShadowDirection(node.props["shadowEdges"] ?? nil)
+            let raisedStyle = SsRaisedButtonStyle(
+                face: ssColor(node.props["backgroundColor"] ?? nil) ?? Color(red: 224.0/255.0, green: 224.0/255.0, blue: 224.0/255.0),
+                edge: ssColor(node.props["borderColor"] ?? nil),
+                depth: CGFloat(max(0, ssDouble(node.props["depth"] ?? 4))),
+                dirX: raisedDir.x,
+                dirY: raisedDir.y,
+                shadowOn: raisedDir.visible,
+                corner: CGFloat(ssDouble(node.props["cornerRadius"] ?? 12)),
+                padding: ssEdgeInsets(node.props["padding"] ?? nil) ?? EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10),
+                width: (node.props["width"] ?? nil).map { CGFloat(ssDouble($0)) },
+                height: (node.props["height"] ?? nil).map { CGFloat(ssDouble($0)) },
+                stretch: stretch || ssAsString(node.props["alignment"] ?? "").lowercased().contains("stretch"),
+                pressMs: max(0, ssDouble(node.props["pressAnimationMs"] ?? 80)))
+            base = AnyView(SsRaisedButton(
+                style: raisedStyle,
+                enabled: raisedEnabled,
+                tapAnim: node.props["animateOnTap"] ?? nil,
+                onTap: raisedTap,
+                content: raisedLabel))
         case "Button":
             // HOST_PARITY: WidgetEnabled
             let buttonEnabled = node.props["enabled"] == nil || ssBool(node.props["enabled"] ?? nil)
@@ -4565,14 +4719,15 @@ public struct TalkDSLWidgetView: View {
         var styled = base
         // Mac Catalyst MAUI Button: transparent fill by default; white fill gets a hairline border.
         let isButton = node.kind == "Button"
-        if let pad = ssEdgeInsets(node.props["padding"] ?? nil) {
+        let ownsBox = node.kind == "RaisedButton"
+        if !ownsBox, let pad = ssEdgeInsets(node.props["padding"] ?? nil) {
             styled = AnyView(styled.padding(pad))
         } else if isButton {
             styled = AnyView(styled.padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)))
         }
         let boxW: CGFloat? = (node.props["width"] ?? nil).map { CGFloat(ssDouble($0)) }
         let boxH: CGFloat? = (node.props["height"] ?? nil).map { CGFloat(ssDouble($0)) }
-        if boxW != nil || boxH != nil {
+        if !ownsBox && (boxW != nil || boxH != nil) {
             styled = AnyView(styled.frame(width: boxW, height: boxH, alignment: .leading))
         }
         // Cards and columns fill the page width. An explicit width (project card 200)
@@ -4581,12 +4736,13 @@ public struct TalkDSLWidgetView: View {
         let alignRaw = ssAsString(node.props["alignment"] ?? "").lowercased()
         let packHoriz = alignRaw.contains("start") || alignRaw.contains("end") || alignRaw.contains("center")
             || alignRaw.contains("left") || alignRaw.contains("right") || alignRaw.contains("lead") || alignRaw.contains("trail")
-        let fillWidth = boxW == nil && !packHoriz && (node.kind == "VerticalStack" || node.kind == "Card"
+        let fillWidth = boxW == nil && !packHoriz && !ownsBox && (node.kind == "VerticalStack" || node.kind == "Card"
             || (isButton && alignRaw.contains("stretch")) || stretch)
         if fillWidth {
             styled = AnyView(styled.frame(maxWidth: .infinity, alignment: .leading))
         }
-        if let start = ssColor(node.props["backgroundBrushStart"] ?? node.props["fillStart"] ?? nil),
+        if ownsBox {
+        } else if let start = ssColor(node.props["backgroundBrushStart"] ?? node.props["fillStart"] ?? nil),
            let end = ssColor(node.props["backgroundBrushEnd"] ?? node.props["fillEnd"] ?? nil) {
             let mid = ssColor(node.props["backgroundBrushMid"] ?? node.props["fillMid"] ?? nil)
             let stops: [Color] = mid != nil ? [start, mid!, end] : [start, end]
@@ -4605,7 +4761,7 @@ public struct TalkDSLWidgetView: View {
         } else if isButton {
             styled = AnyView(styled.background(Color.clear))
         }
-        if let radius = node.props["cornerRadius"] ?? nil {
+        if !ownsBox, let radius = node.props["cornerRadius"] ?? nil {
             // HOST_PARITY: BorderAsymmetricCornerRadius
             // MAUI CornerRadius string TL,TR,BL,BR → UnevenRoundedRectangle.
             styled = AnyView(styled.clipShape(ssCornerShape(radius)))
@@ -4627,7 +4783,7 @@ public struct TalkDSLWidgetView: View {
             }
         }
         if let tap = node.props["onTap"] ?? nil,
-           node.kind != "Button", node.kind != "Hamburger", node.kind != "CheckBox", node.kind != "RadioButton" {
+           node.kind != "Button", node.kind != "RaisedButton", node.kind != "Hamburger", node.kind != "CheckBox", node.kind != "RadioButton" {
             styled = AnyView(styled.contentShape(Rectangle()).onTapGesture { _ = ssCallBlock(tap) })
         }
         // HOST_PARITY: PageFlowDirection — MAUI FlowDirection RightToLeft mirrors the page.

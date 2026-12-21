@@ -58,6 +58,31 @@ public static class SelectorBrowser
         return NormalizeSelector(ExtractTokenAt(text, caretOffset));
     }
 
+    /// <summary>
+    /// Resolve a workspace or built-in class name from an explicit selection, or from the
+    /// identifier under <paramref name="caretOffset"/>. Returns null for non-class tokens.
+    /// </summary>
+    public static string? ResolveClassName(SmalltalkWorkspace? workspace, string text, string? selectedText, int caretOffset)
+    {
+        var raw = string.IsNullOrWhiteSpace(selectedText)
+            ? ExtractTokenAt(text, caretOffset)
+            : selectedText.Trim();
+        if (string.IsNullOrEmpty(raw))
+            return null;
+
+        var name = raw.TrimStart('#').TrimEnd(':');
+        if (name.EndsWith(" class", StringComparison.Ordinal))
+            name = name[..^" class".Length].TrimEnd();
+        if (name.Length == 0 || !char.IsUpper(name[0]) || !name.All(IsIdentifierChar))
+            return null;
+
+        if (BuiltInClassCatalog.TryGet(name, out _))
+            return name;
+        return workspace?.Classes.Any(c => string.Equals(c.Name, name, StringComparison.Ordinal)) == true
+            ? name
+            : null;
+    }
+
     public static IReadOnlyList<MethodNode> FindImplementors(SmalltalkWorkspace workspace, string selector)
     {
         var key = NormalizeSelector(selector);

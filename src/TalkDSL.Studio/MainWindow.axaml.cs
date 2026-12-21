@@ -164,19 +164,53 @@ public partial class MainWindow : Window
         var implementorsItem = new MenuItem { Header = "implementors" };
         var sendersItem = new MenuItem { Header = "senders" };
         var implementationItem = new MenuItem { Header = "implementation" };
+        var propertyUsesItem = new MenuItem { Header = "property uses in hosts" };
+        var browseClassItem = new MenuItem { Header = "browse class" };
         string? pendingSelector = null;
         string? pendingPrimitive = null;
+        string? pendingProperty = null;
+        string? pendingClass = null;
+
+        // AvaloniaEdit keeps the caret on right-click; move it to the clicked word
+        // (unless the click lands inside the current selection) so the menu acts on it.
+        SmalltalkEditor.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(SmalltalkEditor).Properties.IsRightButtonPressed)
+                return;
+            var pos = SmalltalkEditor.GetPositionFromPoint(e.GetPosition(SmalltalkEditor));
+            if (pos is null)
+                return;
+            var offset = SmalltalkEditor.Document.GetOffset(pos.Value.Location);
+            var selStart = SmalltalkEditor.SelectionStart;
+            var selEnd = selStart + SmalltalkEditor.SelectionLength;
+            if (SmalltalkEditor.SelectionLength > 0 && offset >= selStart && offset <= selEnd)
+                return;
+            SmalltalkEditor.SelectionLength = 0;
+            SmalltalkEditor.CaretOffset = offset;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         var menu = new ContextMenu();
+        menu.Items.Add(browseClassItem);
+        menu.Items.Add(new Separator());
         menu.Items.Add(implementorsItem);
         menu.Items.Add(sendersItem);
         menu.Items.Add(new Separator());
         menu.Items.Add(implementationItem);
+        menu.Items.Add(propertyUsesItem);
 
         menu.Opening += (_, _) =>
         {
             pendingSelector = ResolveSelectorFromSmalltalkEditor();
             pendingPrimitive = ResolvePrimitiveFromSmalltalkEditor();
+            pendingProperty = PrimitiveImplementationBrowser.ResolveWidgetPropertyName(
+                SmalltalkEditor.Text ?? string.Empty, SmalltalkEditor.SelectedText, SmalltalkEditor.CaretOffset);
+            propertyUsesItem.IsVisible = pendingProperty is not null;
+            propertyUsesItem.Header = $"uses of property '{pendingProperty}' in hosts";
+            pendingClass = ResolveClassFromSmalltalkEditor();
+            browseClassItem.IsEnabled = pendingClass is not null;
+            browseClassItem.Header = pendingClass is not null
+                ? $"browse class {pendingClass}"
+                : "browse class";
             var enabled = !string.IsNullOrEmpty(pendingSelector);
             implementorsItem.IsEnabled = enabled;
             sendersItem.IsEnabled = enabled;
@@ -212,8 +246,29 @@ public partial class MainWindow : Window
             if (!string.IsNullOrEmpty(primitive))
                 ShowPrimitiveImplementation(primitive);
         };
+        propertyUsesItem.Click += (_, _) =>
+        {
+            if (pendingProperty is not null)
+                ShowWidgetPropertyUsages(pendingProperty);
+        };
+        browseClassItem.Click += (_, _) =>
+        {
+            var className = pendingClass ?? ResolveClassFromSmalltalkEditor();
+            if (className is not null && DataContext is SystemBrowserViewModel vm && !vm.NavigateToClass(className))
+                vm.StatusMessage = $"browse class {className}: not found in the class list";
+        };
 
         SmalltalkEditor.ContextMenu = menu;
+    }
+
+    private string? ResolveClassFromSmalltalkEditor()
+    {
+        var text = SmalltalkEditor.Text ?? string.Empty;
+        return SelectorBrowser.ResolveClassName(
+            (DataContext as SystemBrowserViewModel)?.Workspace,
+            text,
+            SmalltalkEditor.SelectedText,
+            SmalltalkEditor.CaretOffset);
     }
 
     private string? ResolveSelectorFromSmalltalkEditor()
@@ -247,6 +302,27 @@ public partial class MainWindow : Window
             : $"implementation of #{report.PrimitiveName}: {report.Sites.Count} site{(report.Sites.Count == 1 ? "" : "s")}";
 
         var win = new PrimitiveImplementationWindow(report);
+        win.Show(this);
+    }
+
+    private void ShowWidgetPropertyUsages(string propertyName)
+    {
+        if (DataContext is not SystemBrowserViewModel vm)
+            return;
+
+        var repo = PrimitiveImplementationBrowser.TryFindRepoRoot(
+            AppContext.BaseDirectory,
+            vm.Workspace.ProjectRoot,
+            Environment.CurrentDirectory);
+        var report = PrimitiveImplementationBrowser.FindWidgetPropertyUsages(repo, propertyName);
+        var count = $"{report.Sites.Count} site{(report.Sites.Count == 1 ? "" : "s")}";
+        vm.StatusMessage = $"uses of property '{report.PrimitiveName}': {count}";
+
+        var declaredBy = report.CatalogMethods.Count == 0 ? "" : $" — declared by {string.Join(", ", report.CatalogMethods)}";
+        var win = new PrimitiveImplementationWindow(
+            report,
+            title: $"uses of property '{report.PrimitiveName}' in hosts",
+            subtitle: $"{count} reading \"{report.PrimitiveName}\"{declaredBy}");
         win.Show(this);
     }
 
@@ -3687,6 +3763,13 @@ public class LiveDesktopAppWindow : Window
                     }
                 }
                 control = btn;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "RaisedButton":
+            {
+                // HOST_PARITY: RaisedButtonPress — face sinks and the shadow fades while held.
+                control = BuildRaisedButton(node);
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -10876,6 +10959,281 @@ public class LiveDesktopAppWindow : Window
         public Avalonia.Point? Origin { get; set; }
         public double StartX { get; set; }
         public Action? SyncChrome { get; set; }
+    }
+
+    /// <summary>
+    /// HOST_PARITY: RaisedButtonPress — a gradient face lifted on a drop shadow.
+    /// While held, the face sinks by 0.75 * depth: and the shadow fades almost away.
+    /// A quick click still plays the whole press; release springs the face back, then
+    /// onTap: dispatches (dispatching first would rebuild the tree mid-spring).
+    /// </summary>
+    private Control BuildRaisedButton(StWidgetNode node)
+    {
+        var faceColor = ParseBrush(GetProp(node, "backgroundColor")) is SolidColorBrush solid
+            ? solid.Color
+            : Color.Parse("#E0E0E0");
+        var ink = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
+            ?? new SolidColorBrush(Color.Parse("#1C1C1E"));
+        var edge = ParseBrush(GetProp(node, "borderColor"))
+            ?? new SolidColorBrush(ShadeRaisedColor(faceColor, -0.35));
+        var depth = Math.Max(0, GetDoubleProp(node, "depth", 4));
+        var pressMs = Math.Max(0, (int)GetDoubleProp(node, "pressAnimationMs", 80));
+        var padding = TryParseThickness(GetProp(node, "padding"), out var padTh)
+            ? padTh
+            : new Avalonia.Thickness(GetDoubleProp(node, "padding", 10));
+        var (dirX, dirY, shadowOn) = RaisedShadowDirection(GetProp(node, "shadowEdges"));
+
+        var face = new Border
+        {
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new Avalonia.RelativePoint(0.5, 0, Avalonia.RelativeUnit.Relative),
+                EndPoint = new Avalonia.RelativePoint(0.5, 1, Avalonia.RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(ShadeRaisedColor(faceColor, 0.25), 0),
+                    new GradientStop(faceColor, 0.5),
+                    new GradientStop(ShadeRaisedColor(faceColor, -0.15), 1)
+                }
+            },
+            BorderBrush = edge,
+            BorderThickness = new Avalonia.Thickness(1),
+            CornerRadius = ParseCornerRadiusProp(GetProp(node, "cornerRadius"), 12),
+            Padding = padding,
+            // Swift (VStack .leading) and Compose (wrapContentWidth) start-align; Stretch would centre a sized face.
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Left),
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            Child = new TextBlock
+            {
+                Text = PropAsString(GetProp(node, "text")) ?? "",
+                Foreground = ink,
+                FontSize = GetDoubleProp(node, "fontSize", 16),
+                FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
+                TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+
+        if (HasFlag(node, "nativePress"))
+            return BuildNativeRaisedButton(node, face, depth, pressMs, dirX, dirY, shadowOn);
+
+        var translate = EnsureTranslateTransform(face);
+        var pressed = 0.0;
+        var generation = 0;
+        void Apply(double p)
+        {
+            pressed = p;
+            translate.X = dirX * depth * 0.75 * p;
+            translate.Y = dirY * depth * 0.75 * p;
+            face.BoxShadow = new BoxShadows(new BoxShadow
+            {
+                OffsetX = dirX * depth * (1 - 0.85 * p),
+                OffsetY = dirY * depth * (1 - 0.85 * p),
+                Blur = Math.Max(0, depth * (1.5 - 1.25 * p)),
+                Spread = 0,
+                Color = Color.FromArgb(shadowOn ? (byte)Math.Round(255 * (0.35 - 0.27 * p)) : (byte)0, 0, 0, 0)
+            });
+        }
+        Task AnimateTo(double target)
+        {
+            var gen = ++generation;
+            var from = pressed;
+            return AnimateDoubleAsync(pressMs, t =>
+            {
+                if (gen != generation || _isClosed) return;
+                var eased = 1 - (1 - t) * (1 - t);
+                Apply(from + (target - from) * eased);
+            });
+        }
+        Apply(0);
+
+        var onTap = GetProp(node, "onTap") ?? node.OnTap;
+        var held = false;
+        var pressTask = Task.CompletedTask;
+        face.PointerPressed += (_, e) =>
+        {
+            if (!face.IsEnabled || IsWidgetDisabled(node))
+                return;
+            if (e.Pointer.Type == PointerType.Mouse && !e.GetCurrentPoint(face).Properties.IsLeftButtonPressed)
+                return;
+            e.Handled = true;
+            e.Pointer.Capture(face);
+            held = true;
+            pressTask = AnimateTo(1);
+        };
+        face.PointerReleased += async (_, e) =>
+        {
+            if (!held)
+                return;
+            held = false;
+            e.Handled = true;
+            var p = e.GetPosition(face);
+            var inside = p.X >= 0 && p.Y >= 0 && p.X <= face.Bounds.Width && p.Y <= face.Bounds.Height;
+            e.Pointer.Capture(null);
+            await pressTask;
+            await AnimateTo(0);
+            if (!inside || _isClosed)
+                return;
+            void DispatchTap()
+            {
+                if (onTap is StBlock tapBlock)
+                    EnqueueMvuWork(() => tapBlock.Value());
+                else if (onTap is Action action)
+                    EnqueueMvuWork(action);
+            }
+            // animateOnTap: plays after the spring-back, then dispatches (the rebuild would cut it short).
+            var tapAnim = GetProp(node, "animateOnTap");
+            if (tapAnim is not null)
+                await PlayWidgetAnimationThen(face, tapAnim, DispatchTap);
+            else
+                DispatchTap();
+        };
+        face.PointerCaptureLost += (_, _) =>
+        {
+            if (!held)
+                return;
+            held = false;
+            _ = AnimateTo(0);
+        };
+        return face;
+    }
+
+    /// <summary>
+    /// HOST_PARITY: RaisedButtonNativePress — nativePress: true wraps the same face in a real
+    /// Avalonia Button: its :pressed pseudo-class drives the sink and shadow through style setters,
+    /// and BoxShadowsTransition / TransformOperationsTransition animate them. Click fires on
+    /// release, so dispatch waits for the spring-back (the MVU rebuild would cut it short).
+    /// </summary>
+    private Control BuildNativeRaisedButton(
+        StWidgetNode node, Border face, double depth, int pressMs, double dirX, double dirY, bool shadowOn)
+    {
+        BoxShadows ShadowAt(double p) => new(new BoxShadow
+        {
+            OffsetX = dirX * depth * (1 - 0.85 * p),
+            OffsetY = dirY * depth * (1 - 0.85 * p),
+            Blur = Math.Max(0, depth * (1.5 - 1.25 * p)),
+            Spread = 0,
+            Color = Color.FromArgb(shadowOn ? (byte)Math.Round(255 * (0.35 - 0.27 * p)) : (byte)0, 0, 0, 0)
+        });
+
+        var duration = TimeSpan.FromMilliseconds(pressMs);
+        face.Classes.Add("raisedFace");
+        face.HorizontalAlignment = HorizontalAlignment.Stretch;
+        face.ClearValue(Border.BoxShadowProperty);
+        face.ClearValue(Visual.RenderTransformProperty);
+        face.Transitions = new Transitions
+        {
+            new BoxShadowsTransition { Property = Border.BoxShadowProperty, Duration = duration, Easing = new CubicEaseOut() },
+            new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = duration, Easing = new CubicEaseOut() }
+        };
+
+        var btn = new Button
+        {
+            Content = face,
+            Padding = new Avalonia.Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Avalonia.Thickness(0),
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Left),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch,
+            IsEnabled = !IsWidgetDisabled(node),
+            ClipToBounds = false
+        };
+        // Local value outranks Fluent's Button:pressed scale(0.98); animateOnTap: spins this group.
+        EnsureTransformGroup(btn);
+        // The template presenter clips to the face bounds and would cut off the drop shadow.
+        btn.Styles.Add(new Style(x => x.OfType<Button>().Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>().Name("PART_ContentPresenter"))
+        {
+            Setters = { new Setter(Visual.ClipToBoundsProperty, false) }
+        });
+
+        var sink = FormattableString.Invariant($"translate({dirX * depth * 0.75:0.##}px,{dirY * depth * 0.75:0.##}px)");
+        // Resting values must come from a style too: a local value would outrank the :pressed setters.
+        btn.Styles.Add(new Style(x => x.OfType<Button>().Descendant().OfType<Border>().Class("raisedFace"))
+        {
+            Setters =
+            {
+                new Setter(Border.BoxShadowProperty, ShadowAt(0)),
+                new Setter(Visual.RenderTransformProperty, Avalonia.Media.Transformation.TransformOperations.Parse("translate(0px,0px)"))
+            }
+        });
+        btn.Styles.Add(new Style(x => x.OfType<Button>().Class(":pressed").Descendant().OfType<Border>().Class("raisedFace"))
+        {
+            Setters =
+            {
+                new Setter(Border.BoxShadowProperty, ShadowAt(1)),
+                new Setter(Visual.RenderTransformProperty, Avalonia.Media.Transformation.TransformOperations.Parse(sink))
+            }
+        });
+        // Fluent repaints its template presenter on hover/press; the face is the only chrome.
+        foreach (var state in new[] { ":pointerover", ":pressed" })
+        {
+            btn.Styles.Add(new Style(x => x.OfType<Button>().Class(state).Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>().Name("PART_ContentPresenter"))
+            {
+                Setters =
+                {
+                    new Setter(Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty, Brushes.Transparent),
+                    new Setter(Avalonia.Controls.Presenters.ContentPresenter.BorderBrushProperty, Brushes.Transparent)
+                }
+            });
+        }
+
+        var onTap = GetProp(node, "onTap") ?? node.OnTap;
+        btn.Click += async (_, _) =>
+        {
+            await Task.Delay(pressMs);
+            if (_isClosed)
+                return;
+            void DispatchTap()
+            {
+                if (onTap is StBlock tapBlock)
+                    EnqueueMvuWork(() => tapBlock.Value());
+                else if (onTap is Action action)
+                    EnqueueMvuWork(action);
+            }
+            var tapAnim = GetProp(node, "animateOnTap");
+            if (tapAnim is not null)
+                await PlayWidgetAnimationThen(btn, tapAnim, DispatchTap);
+            else
+                DispatchTap();
+        };
+        return btn;
+    }
+
+    /// <summary>
+    /// shadowEdges: names the edges that cast shadow (default bottom + right): any of
+    /// top/bottom/left/right, all, or none, as a string, symbol, or #( ) array.
+    /// Opposite edges cancel, so #all is an even halo with no press travel.
+    /// </summary>
+    private static (double X, double Y, bool Visible) RaisedShadowDirection(object? raw)
+    {
+        var text = raw switch
+        {
+            null => "",
+            string s => s,
+            System.Collections.IEnumerable items => string.Join(" ", items.Cast<object?>().Select(i => PropAsString(i) ?? i?.ToString())),
+            _ => PropAsString(raw) ?? raw.ToString() ?? ""
+        };
+        text = text.ToLowerInvariant();
+        if (text.Contains("none"))
+            return (0, 0, false);
+        var all = text.Contains("all");
+        var left = all || text.Contains("left");
+        var right = all || text.Contains("right");
+        var top = all || text.Contains("top");
+        var bottom = all || text.Contains("bottom");
+        if (!left && !right && !top && !bottom)
+            return (1, 1, true);
+        return ((right ? 1 : 0) - (left ? 1 : 0), (bottom ? 1 : 0) - (top ? 1 : 0), true);
+    }
+
+    private static Color ShadeRaisedColor(Color c, double amount)
+    {
+        byte Mix(byte channel) => amount >= 0
+            ? (byte)Math.Clamp((int)Math.Round(channel + (255 - channel) * amount), 0, 255)
+            : (byte)Math.Clamp((int)Math.Round(channel * (1 + amount)), 0, 255);
+        return Color.FromArgb(c.A, Mix(c.R), Mix(c.G), Mix(c.B));
     }
 
     // Only one SwipeView open at a time (MAUI closes siblings).

@@ -21,6 +21,8 @@ public class AndroidDeployEmissionTests
         Assert.True(BuiltInClassCatalog.IsWidgetProp("rotateEvery:"));
         Assert.True(BuiltInClassCatalog.IsWidgetProp("fill:"));
         Assert.True(BuiltInClassCatalog.IsWidgetClass("Hamburger"));
+        Assert.True(BuiltInClassCatalog.IsWidgetClass("RaisedButton"));
+        Assert.True(BuiltInClassCatalog.IsWidgetProp("depth:"));
         Assert.True(BuiltInClassCatalog.IsWidgetFlag("aspectFit"));
         Assert.False(BuiltInClassCatalog.IsWidgetProp("pageFor:"));
         Assert.False(BuiltInClassCatalog.IsWidgetProp("at:put:"));
@@ -195,6 +197,12 @@ public class AndroidDeployEmissionTests
         Assert.Contains("android.app.DatePickerDialog", compose, StringComparison.Ordinal);
         Assert.Contains("EEEE, MMMM d, yyyy", compose, StringComparison.Ordinal);
         Assert.Contains("\"Hamburger\" ->", compose, StringComparison.Ordinal);
+        // RaisedButton: face sinks + shadow fades while held; tap after the spring-back.
+        Assert.Contains("\"RaisedButton\" ->", compose, StringComparison.Ordinal);
+        Assert.Contains("import androidx.compose.runtime.rememberCoroutineScope", compose, StringComparison.Ordinal);
+        Assert.Contains("press.animateTo(0f, tween(pressMs))", compose, StringComparison.Ordinal);
+        Assert.Contains("case \"RaisedButton\":", swift, StringComparison.Ordinal);
+        Assert.Contains("struct SsRaisedButtonStyle: ButtonStyle", swift, StringComparison.Ordinal);
         // NavigationPage back chevron is a Label onTap: — must dispatch #pop on Android.
         Assert.Contains("val onTap = node.prop(\"onTap\")", compose, StringComparison.Ordinal);
         Assert.Contains("if (onTap != null) Modifier", compose, StringComparison.Ordinal);

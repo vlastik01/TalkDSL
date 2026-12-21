@@ -29,6 +29,19 @@ public class SelectorBrowserTests
     }
 
     [Fact]
+    public void ResolveClassName_finds_built_in_class_under_caret_or_selection()
+    {
+        const string text = "        add: (RaisedButton new text: '+'; yourself);";
+        var caret = text.IndexOf("RaisedButton", StringComparison.Ordinal) + 4;
+        Assert.Equal("RaisedButton", SelectorBrowser.ResolveClassName(null, text, null, caret));
+        Assert.Equal("RaisedButton", SelectorBrowser.ResolveClassName(null, text, "RaisedButton", 0));
+
+        var onSelector = text.IndexOf("text:", StringComparison.Ordinal) + 1;
+        Assert.Null(SelectorBrowser.ResolveClassName(null, text, null, onSelector));
+        Assert.Null(SelectorBrowser.ResolveClassName(null, "NoSuchWidget new", null, 2));
+    }
+
+    [Fact]
     public void FindImplementors_and_Senders_scan_workspace_methods()
     {
         var dir = Path.Combine(Path.GetTempPath(), "sel-browse-" + Guid.NewGuid().ToString("N"));

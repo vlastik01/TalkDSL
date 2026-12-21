@@ -96,11 +96,96 @@ public static class PrimitiveImplementationBrowser
                 SourceRootFound: false);
         }
 
-        var needles = BuildNeedles(name);
+        return new PrimitiveImplementationReport(
+            name,
+            catalogMethods,
+            SearchSites(repoRoot, ImplementationRelativePaths, BuildNeedles(name)),
+            repoRoot,
+            SourceRootFound: true);
+    }
+
+    /// <summary>
+    /// Property name of a <c>#widgetProp</c> / <c>#widgetFlag</c> / <c>#widgetOnTap</c> method:
+    /// the selector under the caret when it is such a catalog method (<c>nativePress:</c> in app code),
+    /// otherwise the header selector of a method whose body carries one of those tags.
+    /// </summary>
+    public static string? ResolveWidgetPropertyName(string text, string? selectedText, int caretOffset)
+    {
+        var selector = SelectorBrowser.ResolveSelector(text, selectedText, caretOffset);
+        if (selector is not null && IsWidgetPropertySelector(selector))
+            return PropertyNameOf(selector);
+
+        if (!WidgetPropertyPrimitives.Any(p => TagContains(text, p)))
+            return null;
+        var header = MethodHeaderRegex.Match(text);
+        return header.Success ? PropertyNameOf(HeaderSelector(header.Groups["sig"].Value)) : null;
+    }
+
+    /// <summary>
+    /// Host lines that read a widget property by name (<c>"nativePress"</c>): the Live window and
+    /// every emitter's widget renderer. The catalog declaration itself is excluded.
+    /// </summary>
+    public static PrimitiveImplementationReport FindWidgetPropertyUsages(string? repoRoot, string propertyName)
+    {
+        var name = propertyName.Trim().TrimEnd(':');
+        var catalogMethods = BuiltInClassCatalog.All
+            .SelectMany(spec => spec.Methods)
+            .Where(m => PropertyNameOf(m.Selector) == name && IsWidgetPropertyMethod(m))
+            .Select(m => $"{m.ClassName}>>{m.Selector}")
+            .ToList();
+        if (string.IsNullOrWhiteSpace(repoRoot) || !Directory.Exists(repoRoot))
+            return new PrimitiveImplementationReport(name, catalogMethods, Array.Empty<PrimitiveImplementationSite>(), repoRoot, SourceRootFound: false);
+
+        return new PrimitiveImplementationReport(
+            name,
+            catalogMethods,
+            SearchSites(repoRoot, WidgetPropertyHostPaths, [$"\"{name}\""]),
+            repoRoot,
+            SourceRootFound: true);
+    }
+
+    private static readonly string[] WidgetPropertyPrimitives = ["widgetProp", "widgetFlag", "widgetOnTap"];
+
+    private static readonly Regex MethodHeaderRegex = new(
+        @"^\s*[A-Za-z_][A-Za-z0-9_]*(\s+class)?\s*>>\s*(?<sig>[^\[\r\n]+)\[",
+        RegexOptions.CultureInvariant | RegexOptions.Multiline | RegexOptions.Compiled);
+
+    private static readonly string[] WidgetPropertyHostPaths =
+    [
+        Path.Combine("src", "TalkDSL.Studio", "MainWindow.axaml.cs"),
+        Path.Combine("src", "St2Native.Core", "Interpreter", "SmalltalkInterpreter.cs"),
+        Path.Combine("src", "St2Native.Core", "Emitters", "CSharpDesktopEmitter.cs"),
+        Path.Combine("src", "St2Native.Core", "Emitters", "CSharpEmitter.cs"),
+        Path.Combine("src", "St2Native.Core", "Emitters", "KotlinAndroidEmitter.cs"),
+        Path.Combine("src", "St2Native.Core", "Emitters", "KotlinEmitter.cs"),
+        Path.Combine("src", "St2Native.Core", "Emitters", "SwiftEmitter.cs"),
+        Path.Combine("src", "St2Native.Core", "Emitters", "SwiftIosEmitter.cs"),
+    ];
+
+    private static bool IsWidgetPropertyMethod(MethodNode method)
+        => WidgetPropertyPrimitives.Any(p =>
+            (method.BodySource ?? string.Empty).Contains($"<primitive: #{p}>", StringComparison.Ordinal));
+
+    private static bool IsWidgetPropertySelector(string selector)
+        => BuiltInClassCatalog.All.SelectMany(spec => spec.Methods)
+            .Any(m => m.Selector == selector && IsWidgetPropertyMethod(m));
+
+    private static string PropertyNameOf(string selector) => selector.TrimEnd(':');
+
+    private static string HeaderSelector(string signature)
+    {
+        var keywords = Regex.Matches(signature, @"[A-Za-z_][A-Za-z0-9_]*:");
+        if (keywords.Count > 0)
+            return string.Concat(keywords.Select(k => k.Value));
+        return signature.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
+    }
+
+    private static List<PrimitiveImplementationSite> SearchSites(string repoRoot, IEnumerable<string> relativePaths, IReadOnlyList<string> needles)
+    {
         var sites = new List<PrimitiveImplementationSite>();
         var seen = new HashSet<(string Path, int Line)>();
 
-        foreach (var relative in ImplementationRelativePaths)
+        foreach (var relative in relativePaths)
         {
             var full = Path.Combine(repoRoot, relative);
             if (!File.Exists(full))
@@ -129,16 +214,11 @@ public static class PrimitiveImplementationBrowser
             }
         }
 
-        return new PrimitiveImplementationReport(
-            name,
-            catalogMethods,
-            sites
-                .OrderBy(s => HostOrder(s.Host))
-                .ThenBy(s => s.RelativePath, StringComparer.Ordinal)
-                .ThenBy(s => s.Line)
-                .ToList(),
-            repoRoot,
-            SourceRootFound: true);
+        return sites
+            .OrderBy(s => HostOrder(s.Host))
+            .ThenBy(s => s.RelativePath, StringComparer.Ordinal)
+            .ThenBy(s => s.Line)
+            .ToList();
     }
 
     public static string? TryFindRepoRoot(params string?[] starts)
@@ -326,7 +406,7 @@ public static class PrimitiveImplementationBrowser
     private static string HostLabel(string relativePath)
     {
         var file = Path.GetFileName(relativePath);
-        if (file is "SmalltalkInterpreter.cs" or "SmalltalkAsync.cs")
+        if (file is "SmalltalkInterpreter.cs" or "SmalltalkAsync.cs" or "MainWindow.axaml.cs")
             return "Live";
         if (file.StartsWith("CSharp", StringComparison.Ordinal))
             return "C#";

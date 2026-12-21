@@ -141,6 +141,7 @@ public static class DesignerWidgetCatalog
         new DesignerPaletteItem("Flyout", "Layouts", "Navigation drawer with detail content", true),
         new DesignerPaletteItem("Label", "Controls", "Static or model-bound text", false),
         new DesignerPaletteItem("Button", "Controls", "Interactive MVU dispatch button", false),
+        new DesignerPaletteItem("RaisedButton", "Controls", "3D push button that sinks while held", false),
         new DesignerPaletteItem("TextField", "Controls", "Editable single-line text input", false),
         new DesignerPaletteItem("Switch", "Controls", "Interactive boolean toggle switch", false),
         new DesignerPaletteItem("ListView", "Controls", "Collection-bound vertical list", false),
@@ -196,6 +197,11 @@ public static class DesignerWidgetCatalog
                 break;
             case "Button":
                 node.Properties["text"] = "'Button'";
+                node.Properties["onTap"] = "[ dispatch value: #action ]";
+                break;
+            case "RaisedButton":
+                node.Properties["text"] = "'Press'";
+                node.Properties["backgroundColor"] = "'#FFF59D'";
                 node.Properties["onTap"] = "[ dispatch value: #action ]";
                 break;
             case "TextField":
