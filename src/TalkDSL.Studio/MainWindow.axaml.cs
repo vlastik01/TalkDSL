@@ -163,15 +163,20 @@ public partial class MainWindow : Window
     {
         var implementorsItem = new MenuItem { Header = "implementors" };
         var sendersItem = new MenuItem { Header = "senders" };
+        var implementationItem = new MenuItem { Header = "implementation" };
         string? pendingSelector = null;
+        string? pendingPrimitive = null;
 
         var menu = new ContextMenu();
         menu.Items.Add(implementorsItem);
         menu.Items.Add(sendersItem);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(implementationItem);
 
         menu.Opening += (_, _) =>
         {
             pendingSelector = ResolveSelectorFromSmalltalkEditor();
+            pendingPrimitive = ResolvePrimitiveFromSmalltalkEditor();
             var enabled = !string.IsNullOrEmpty(pendingSelector);
             implementorsItem.IsEnabled = enabled;
             sendersItem.IsEnabled = enabled;
@@ -181,6 +186,12 @@ public partial class MainWindow : Window
             sendersItem.Header = enabled
                 ? $"senders of #{pendingSelector}"
                 : "senders";
+
+            var primitiveEnabled = !string.IsNullOrEmpty(pendingPrimitive);
+            implementationItem.IsEnabled = primitiveEnabled;
+            implementationItem.Header = primitiveEnabled
+                ? $"implementation of #{pendingPrimitive}"
+                : "implementation";
         };
 
         implementorsItem.Click += (_, _) =>
@@ -195,6 +206,12 @@ public partial class MainWindow : Window
             if (!string.IsNullOrEmpty(selector))
                 ShowSelectorBrowseResults(selector, senders: true);
         };
+        implementationItem.Click += (_, _) =>
+        {
+            var primitive = pendingPrimitive ?? ResolvePrimitiveFromSmalltalkEditor();
+            if (!string.IsNullOrEmpty(primitive))
+                ShowPrimitiveImplementation(primitive);
+        };
 
         SmalltalkEditor.ContextMenu = menu;
     }
@@ -205,6 +222,32 @@ public partial class MainWindow : Window
         var selected = SmalltalkEditor.SelectedText;
         var caret = SmalltalkEditor.CaretOffset;
         return SelectorBrowser.ResolveSelector(text, selected, caret);
+    }
+
+    private string? ResolvePrimitiveFromSmalltalkEditor()
+    {
+        var text = SmalltalkEditor.Text ?? string.Empty;
+        var selected = SmalltalkEditor.SelectedText;
+        var caret = SmalltalkEditor.CaretOffset;
+        return PrimitiveImplementationBrowser.ResolvePrimitiveName(text, selected, caret);
+    }
+
+    private void ShowPrimitiveImplementation(string primitiveName)
+    {
+        if (DataContext is not SystemBrowserViewModel vm)
+            return;
+
+        var repo = PrimitiveImplementationBrowser.TryFindRepoRoot(
+            AppContext.BaseDirectory,
+            vm.Workspace.ProjectRoot,
+            Environment.CurrentDirectory);
+        var report = PrimitiveImplementationBrowser.Find(repo, primitiveName);
+        vm.StatusMessage = report.Sites.Count == 0
+            ? $"implementation of #{report.PrimitiveName}: no host source matched"
+            : $"implementation of #{report.PrimitiveName}: {report.Sites.Count} site{(report.Sites.Count == 1 ? "" : "s")}";
+
+        var win = new PrimitiveImplementationWindow(report);
+        win.Show(this);
     }
 
     private void ShowSelectorBrowseResults(string selector, bool senders)

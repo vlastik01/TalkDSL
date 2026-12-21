@@ -177,8 +177,9 @@
     ^ self
 ]</pre>
       <div class="tip">
-        The Smalltalk browser cannot jump from that method to the host. Search the TalkDSL repo for the helper
-        in the table below (<code>ssWidgetProp</code>, <code>ssWidgetAdd</code>, <code>selector == "add:"</code>).
+        In TalkDSL Studio, right-click the primitive symbol (for example <code>#widgetAddChild</code>) and choose
+        <strong>implementation of #widgetAddChild</strong>. The browser opens the Live, C#, Kotlin, and Swift
+        source that actually runs the send. Hosts match the selector (<code>add:</code>), not the primitive name.
         A debug source map covers the Smalltalk line that <em>sends</em> the message. It does not enter the primitive.
       </div>
     </section>
