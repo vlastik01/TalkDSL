@@ -96,6 +96,13 @@ public partial class MainWindow : Window
 
         SmalltalkEditor.TextArea.TextView.BackgroundRenderers.Add(_breakpointRenderer);
         TalkDslIntelliSense.Attach(SmalltalkEditor, () => DataContext as SystemBrowserViewModel);
+        if (DataContext is SystemBrowserViewModel initialVm)
+            initialVm.AskToDefineProperties = AskToDefinePropertiesAsync;
+        DataContextChanged += (_, _) =>
+        {
+            if (DataContext is SystemBrowserViewModel boundVm)
+                boundVm.AskToDefineProperties = AskToDefinePropertiesAsync;
+        };
         TalkDslIntelliSense.Attach(WorkspaceEditor, () => DataContext as SystemBrowserViewModel);
         SmalltalkEditor.TextArea.AddHandler(
             PointerPressedEvent,
@@ -157,6 +164,14 @@ public partial class MainWindow : Window
         InstallSelectorBrowseContextMenu();
 
         DataContextChanged += (_, _) => BindViewModel(DataContext as SystemBrowserViewModel);
+    }
+
+    private async Task<IReadOnlyList<(MissingWidgetProperty Missing, string? DefineOnClass)>?> AskToDefinePropertiesAsync(
+        IReadOnlyList<MissingWidgetProperty> missing)
+    {
+        var dialog = new DefinePropertyWindow(missing);
+        var choices = await dialog.ShowDialog<List<DefinePropertyChoice>?>(this);
+        return choices?.Select(c => (c.Missing, c.DefineOnClass)).ToList();
     }
 
     private void InstallSelectorBrowseContextMenu()
@@ -852,7 +867,7 @@ public partial class MainWindow : Window
         bool mod = ke.KeyModifiers.HasFlag(KeyModifiers.Control) || ke.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (mod && ke.Key == Key.S)
         {
-            vm.SaveMethod();
+            _ = vm.SaveMethod();
             ke.Handled = true;
         }
         else if (mod && ke.Key == Key.P)

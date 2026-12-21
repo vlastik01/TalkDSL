@@ -65,6 +65,7 @@ public class SwiftEmitter
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
     {
+        WidgetPropertyMethods.Register(methods);
         if (EmissionModeHelpers.IsStandalone(_mode))
             return StandaloneSwiftFileBundle.JoinForPreview(EmitFiles(classes, methods, spec));
         return EmitMonolith(classes, methods, spec);
@@ -81,6 +82,7 @@ public class SwiftEmitter
         if (!EmissionModeHelpers.IsStandalone(_mode))
             return Array.Empty<SwiftEmitFile>();
 
+        WidgetPropertyMethods.Register(methods);
         var primitiveCatalog = CanonicalPrimitiveCatalog.FromInteropConfig(_mapper.Config);
         PrimitiveContractValidator.ValidateOrThrow(methods, primitiveCatalog);
         _standaloneShapes = StandaloneMvuAnalyzer.AnalyzeAll(classes, methods);
@@ -5504,7 +5506,7 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "isError") return $"ssIsError({swiftReceiver})";
             if (selector == "error") return $"ssErrorValue({swiftReceiver})";
             if (selector == "zero" && rawReceiver != "super") return $"ssMonadZero({swiftReceiver})";
-            if (WidgetFlagSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetFlag(selector))
+            if (WidgetFlagSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetFlag(selector) || WidgetPropertyMethods.IsFlag(selector))
                 return $"ssWidgetFlag({swiftReceiver}, {EscapeSwiftString(selector)})";
 
             if (rawReceiver == "Screen")
@@ -5601,7 +5603,7 @@ public struct TalkDSLMVUHostView: View {
 
             if (forceWidgetProps
                 && swiftArgs.Count == 1
-                && (WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+                && (WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector) || WidgetPropertyMethods.IsProp(selector))
                 && recvTrim is not "self" and not "super")
                 return $"ssWidgetProp({recvSwift}, {EscapeSwiftString(selector.TrimEnd(':'))}, {swiftArgs[0]})";
 
@@ -5769,7 +5771,7 @@ public struct TalkDSLMVUHostView: View {
                 return $"ssWidgetSetChild({recvSwift}, 0, {swiftArgs[0]})";
             if (selector == "detail:" && swiftArgs.Count == 1)
                 return $"ssWidgetSetChild({recvSwift}, 1, {swiftArgs[0]})";
-            if ((WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+            if ((WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector) || WidgetPropertyMethods.IsProp(selector))
                 && swiftArgs.Count == 1
                 && recvTrim is not "self" and not "super")
                 return $"ssWidgetProp({recvSwift}, {EscapeSwiftString(selector.TrimEnd(':'))}, {swiftArgs[0]})";

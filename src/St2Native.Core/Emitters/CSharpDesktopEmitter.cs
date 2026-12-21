@@ -18,6 +18,7 @@ public class CSharpDesktopEmitter
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
     {
+        St2Native.Core.Workspace.WidgetPropertyMethods.Register(methods);
         var sb = new StringBuilder();
         if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
         {

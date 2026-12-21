@@ -2824,7 +2824,7 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "isError") return $"TalkDSLRuntime.IsError({csReceiver})";
         if (selector == "error") return $"TalkDSLRuntime.ErrorValue({csReceiver})";
         if (selector == "zero" && rawReceiver != "super") return $"TalkDSLRuntime.MonadZero({csReceiver})";
-        if (CSharpCodegenHelpers.WidgetFlagSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetFlag(selector))
+        if (CSharpCodegenHelpers.WidgetFlagSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetFlag(selector) || WidgetPropertyMethods.IsFlag(selector))
             return $"TalkDSLRuntime.WidgetFlag({csReceiver}, {CSharpCodegenHelpers.EscapeString(selector)})";
 
         if (rawReceiver == "Screen")
@@ -2888,7 +2888,7 @@ internal sealed class CSharpMethodBodyTranspiler
 
         if (forceWidgetProps
             && csArgs.Count == 1
-            && (CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+            && (CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector) || WidgetPropertyMethods.IsProp(selector))
             && recvTrim is not "self" and not "super")
             return $"TalkDSLRuntime.WidgetProp({recvCs}, {CSharpCodegenHelpers.EscapeString(selector.TrimEnd(':'))}, {csArgs[0]})";
 
@@ -3055,7 +3055,7 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"TalkDSLRuntime.WidgetSetChild({recvCs}, 0, {csArgs[0]})";
         if (selector == "detail:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.WidgetSetChild({recvCs}, 1, {csArgs[0]})";
-        if ((CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+        if ((CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector) || WidgetPropertyMethods.IsProp(selector))
             && csArgs.Count == 1
             && recvTrim is not "self" and not "super")
             return $"TalkDSLRuntime.WidgetProp({recvCs}, {CSharpCodegenHelpers.EscapeString(selector.TrimEnd(':'))}, {csArgs[0]})";

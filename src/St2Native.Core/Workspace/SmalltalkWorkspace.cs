@@ -65,6 +65,7 @@ public class SmalltalkWorkspace
         }
 
         Interpreter.ReloadDefinitions(Classes, AllMethods);
+        WidgetPropertyMethods.Register(AllMethods);
 
         var prevActiveName = ActiveProject?.ProjectClassName;
         DiscoveredProjects.Clear();
@@ -338,6 +339,35 @@ public class SmalltalkWorkspace
             m.IsClassSide == parsed.IsClassSide &&
             string.Equals(m.Selector, parsed.Selector, StringComparison.Ordinal));
         return (true, created, null);
+    }
+
+    /// <summary>
+    /// Define <c>selector</c> as a widget property on <paramref name="className"/>. A class of this
+    /// project receives the method in its own file; a built-in class gets an extension method appended
+    /// to <paramref name="fallbackFile"/> (the file of the method that sends it).
+    /// </summary>
+    public (bool Success, string? Error) DefineWidgetProperty(string className, string selector, string fallbackFile)
+    {
+        var source = WidgetPropertyMethods.PropMethodSource(className, selector);
+        var own = Classes.FirstOrDefault(c => string.Equals(c.Name, className, StringComparison.Ordinal));
+        if (own is not null && !string.IsNullOrEmpty(own.FilePath) && File.Exists(own.FilePath))
+        {
+            var (ok, _, error) = CreateMethod(own, source);
+            return (ok, error);
+        }
+
+        if (!BuiltInClassCatalog.All.Any(c => c.Name == className))
+            return (false, $"Class '{className}' is not part of this project.");
+        if (AllMethods.Any(m => m.ClassName == className && !m.IsClassSide && m.Selector == selector))
+            return (false, $"{className}>>{selector} already exists.");
+        if (string.IsNullOrEmpty(fallbackFile) || !File.Exists(fallbackFile))
+            return (false, "No source file to hold the new method.");
+
+        var text = File.ReadAllText(fallbackFile);
+        File.WriteAllText(fallbackFile, text.TrimEnd() + "\n\n" + source + "\n");
+        Reload();
+        RebuildAllTargets();
+        return (true, null);
     }
 
     public void RebuildAllTargets()

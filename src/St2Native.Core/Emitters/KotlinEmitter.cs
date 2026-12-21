@@ -64,6 +64,7 @@ public class KotlinEmitter
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
     {
+        WidgetPropertyMethods.Register(methods);
         if (EmissionModeHelpers.IsStandalone(_mode))
             return StandaloneKotlinFileBundle.JoinForPreview(EmitFiles(classes, methods, spec));
         return EmitMonolith(classes, methods, spec);
@@ -80,6 +81,7 @@ public class KotlinEmitter
         if (!EmissionModeHelpers.IsStandalone(_mode))
             return Array.Empty<KotlinEmitFile>();
 
+        WidgetPropertyMethods.Register(methods);
         var primitiveCatalog = CanonicalPrimitiveCatalog.FromInteropConfig(_mapper.Config);
         PrimitiveContractValidator.ValidateOrThrow(methods, primitiveCatalog);
         _standaloneShapes = StandaloneMvuAnalyzer.AnalyzeAll(classes, methods);
@@ -3834,7 +3836,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "isError") return $"ssIsError({kotlinReceiver})";
             if (selector == "error") return $"ssErrorValue({kotlinReceiver})";
             if (selector == "zero" && rawReceiver != "super") return $"ssMonadZero({kotlinReceiver})";
-            if (WidgetFlagSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetFlag(selector))
+            if (WidgetFlagSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetFlag(selector) || St2Native.Core.Workspace.WidgetPropertyMethods.IsFlag(selector))
                 return $"ssWidgetFlag({kotlinReceiver}, {EscapeKotlinString(selector)})";
 
             if (rawReceiver == "Screen")
@@ -3894,7 +3896,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             // unless this cascade is `Widget new`.
             if (forceWidgetProps
                 && kotlinArgs.Count == 1
-                && (WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+                && (WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector) || St2Native.Core.Workspace.WidgetPropertyMethods.IsProp(selector))
                 && recvTrim is not "self" and not "super")
                 return $"ssWidgetProp({recvKotlin}, {EscapeKotlinString(selector.TrimEnd(':'))}, {kotlinArgs[0]})";
 
@@ -4095,7 +4097,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssWidgetSetChild({recvKotlin}, 1, {kotlinArgs[0]})";
             // visible: on a widget is a prop. visible: on self is an app method
             // (FavoritesPageApp >> visible:). A self/super send must stay a method call.
-            if ((WidgetPropSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetProp(selector))
+            if ((WidgetPropSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetProp(selector) || St2Native.Core.Workspace.WidgetPropertyMethods.IsProp(selector))
                 && kotlinArgs.Count == 1
                 && recvTrim is not "self" and not "super")
                 return $"ssWidgetProp({recvKotlin}, {EscapeKotlinString(selector.TrimEnd(':'))}, {kotlinArgs[0]})";

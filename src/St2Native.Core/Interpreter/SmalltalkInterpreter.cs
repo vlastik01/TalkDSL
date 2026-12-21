@@ -522,7 +522,8 @@ public class SmalltalkInterpreter
                 return widget;
             }
             if (selector is "bold" or "italic" or "aspectFit" or "searchBar" ||
-                BuiltInClassCatalog.IsWidgetFlag(selector))
+                BuiltInClassCatalog.IsWidgetFlag(selector) ||
+                WidgetPropertyMethods.IsFlag(selector))
             {
                 widget.Props[selector] = true;
                 return widget;

@@ -1541,9 +1541,62 @@ public partial class SystemBrowserViewModel : ObservableObject
         StatusMessage = "Cancelled creation.";
     }
 
-    [RelayCommand]
-    public void SaveMethod()
+    /// <summary>
+    /// Set by the window: shows the "define property" dialog and returns the choices,
+    /// or null when the user cancels the save.
+    /// </summary>
+    public Func<IReadOnlyList<MissingWidgetProperty>, Task<IReadOnlyList<(MissingWidgetProperty Missing, string? DefineOnClass)>?>>? AskToDefineProperties { get; set; }
+
+    /// <summary>
+    /// Before saving, find <c>name:</c> messages the receiving widget class does not understand and
+    /// let the user define them as properties. Returns false when the save should stop.
+    /// </summary>
+    private async Task<bool> ResolveMissingPropertiesAsync()
     {
+        if (AskToDefineProperties is null)
+            return true;
+        if (_editorMode != SourceEditorMode.NewMethod && SelectedMethod is null)
+            return true;
+
+        var repo = PrimitiveImplementationBrowser.TryFindRepoRoot(
+            AppContext.BaseDirectory, Workspace.ProjectRoot, Environment.CurrentDirectory);
+        var missing = MissingWidgetProperties.Find(EditorText, Workspace.Classes, Workspace.AllMethods, repo);
+        if (missing.Count == 0)
+            return true;
+
+        var choices = await AskToDefineProperties(missing);
+        if (choices is null)
+        {
+            StatusMessage = "Save cancelled.";
+            return false;
+        }
+
+        var fallbackFile = SelectedMethod?.FilePath is { } path && path != "<built-in>"
+            ? path
+            : SelectedClass?.FilePath ?? string.Empty;
+        var pending = EditorText;
+        foreach (var (item, className) in choices)
+        {
+            if (className is null)
+                continue;
+            var (ok, error) = Workspace.DefineWidgetProperty(className, item.Selector, fallbackFile);
+            if (!ok)
+            {
+                StatusMessage = error ?? $"Could not define {className}>>{item.Selector}.";
+                return false;
+            }
+        }
+        if (EditorText != pending)
+            EditorText = pending;
+        return true;
+    }
+
+    [RelayCommand]
+    public async Task SaveMethod()
+    {
+        if (!await ResolveMissingPropertiesAsync())
+            return;
+
         if (SelectedTabIndex == VisualDesignerTabIndex && Designer.CanEditTree && Designer.IsDirty)
         {
             Designer.ApplyToSource();
