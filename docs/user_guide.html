@@ -135,7 +135,7 @@
       <p class="subtitle">
         Get started with the Smalltalk System Browser, interactive step debugger, Transcript &amp; execution trace,
         async MVU multitasking (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>), SplitView-backed
-        <code>Flyout</code>, F#-style computation expressions, .NET MAUI (XAML + MVVM / <code>FlyoutPage</code>)
+        <code>Flyout</code>, F#-style computation expressions, .NET MAUI (XAML or C# views + MVVM / <code>FlyoutPage</code>)
         migration with deterministic vs. agent routing, declarative project extraction, NuGet desktop interop,
         and runnable native targets.
       </p>
@@ -200,7 +200,7 @@ dotnet run --project src/St2Native.Cli -- SampleApp AsyncTimerApp
 dotnet run --project src/St2Native.Cli -- eval SampleApp "PricingEngine calculateTotalFor: 100 taxRate: 0.08"
 dotnet run --project src/St2Native.Cli -- eval --trace SampleApp "(CounterApp new) update: #increment model: (CounterApp new init)"
 
-# Migrate a .NET MAUI (XAML + MVVM) app into TalkDSL MVU DSL and build native targets
+# Migrate a .NET MAUI (XAML or C# views + MVVM) app into TalkDSL MVU DSL and build native targets
 dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMaui ./TaskCounterMaui-TalkDSL --build
 
 # Deterministic FlyoutPage sample (promoted when verification gate passes)
@@ -217,7 +217,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
         <li><strong>Create &amp; Edit Code In-Place:</strong> Use <strong>+ Class</strong>, <strong>+ Protocol</strong> (confirm with <code>Enter</code>, cancel with <code>Esc</code>), and <strong>+ Method</strong> to scaffold new items directly in the <strong>Smalltalk Source (.st)</strong> editor. Press <code>Ctrl+S</code> (or <code>Cmd+S</code>) to save surgically back to disk and automatically rebuild generated targets.</li>
         <li><strong>Evaluate &amp; Step in Workspace:</strong> Open the <strong>Workspace (Print It: Ctrl+P)</strong> tab, highlight any expression (or leave unselected to run the full buffer), and press <code>Ctrl+P</code> / <code>Cmd+P</code> to evaluate and insert <code>"=&gt; result"</code> inline, or click <strong>Debug It (Ctrl+D)</strong> / press <code>Ctrl+D</code> / <code>Cmd+D</code> to step through it line by line.</li>
         <li><strong>Run an MVU App Live:</strong> Click <strong>&#9654; Run Desktop App</strong> in the top toolbar to launch the currently selected <code>SmalltalkMVUApp</code> subclass (or the active project's <code>#entryClass</code> such as <code>CounterApp</code>, <code>TodoApp</code>, <code>AsyncDemoApp</code>, or <code>AsyncTimerApp</code>) in a live interactive window with a real-time model state, queued action, and active <code>Tasks</code> / <code>Subs</code> status bar. This window is the interpreter. A phone or emulator runs an emitted native build instead — see <a href="#live-and-hosts">Live, widgets &amp; hosts</a>.</li>
-        <li><strong>Import a .NET MAUI App:</strong> Click <strong>Import MAUI...</strong> in the top toolbar to pick a MAUI project folder. TalkDSL converts its XAML pages and MVVM ViewModels into a new TalkDSL workspace, loads it directly into the browser, and displays <code>MIGRATION_REPORT.md</code> (and <code>FLYOUT_ROUTE.md</code> when a <code>FlyoutPage</code> is present) in the <strong>Transcript &amp; Trace</strong> tab.</li>
+        <li><strong>Import a .NET MAUI App:</strong> Click <strong>Import MAUI...</strong> in the top toolbar to pick a MAUI project folder. TalkDSL converts its XAML pages, C#-built pages, and MVVM ViewModels into a new TalkDSL workspace, loads it directly into the browser, and displays <code>MIGRATION_REPORT.md</code> (and <code>FLYOUT_ROUTE.md</code> when a <code>FlyoutPage</code> is present) in the <strong>Transcript &amp; Trace</strong> tab.</li>
         <li><strong>Resume a Halted Android Device:</strong> Emulator builds call <code>TalkDSLDevInspector.connect()</code> at startup (default host <code>10.0.2.2:5199</code> — the emulator’s loopback to the host; override with <code>--inspector-host=&lt;ip&gt;</code> on JVM / pass the LAN IP from Android). When halted, click <strong>&#9654; Resume Device</strong> in <code>TalkDSL.Studio</code>. If the browser is offline, <code>halt</code> logs and returns instead of hanging. <code>KotlinEmitter</code> turns <code>self halt</code> into <code>TalkDSLDevInspector.halt(...)</code> with source file/line comments.</li>
         <li><strong>Inspect Extraction &amp; Native Code:</strong> Open <strong>Project Extraction Manifest</strong> to see included vs. pruned classes/methods, required libraries, and async runtime detection, or inspect <strong>Extracted Swift</strong>, <strong>Extracted Kotlin</strong>, <strong>Extracted C# Desktop (JIT)</strong>, and <strong>Extracted C# NativeAOT</strong>.</li>
       </ol>
@@ -619,13 +619,21 @@ MyDesktopProject class &gt;&gt; spec [
     </section>
 
     <section id="maui-migration">
-      <h2>9. Migrating .NET MAUI Apps (XAML + MVVM / <code>FlyoutPage</code>)</h2>
+      <h2>9. Migrating .NET MAUI Apps (XAML or C# views + MVVM / <code>FlyoutPage</code>)</h2>
       <p>
-        TalkDSL includes an automated migrator for .NET MAUI apps built with XAML and MVVM
+        TalkDSL includes an automated migrator for .NET MAUI apps built with XAML or C# views and MVVM
         (<code>CommunityToolkit.Mvvm</code> or classic <code>INotifyPropertyChanged</code>), including
         <code>FlyoutPage</code>. You can run it from the CLI or inside <code>TalkDSL.Studio</code> via
         <strong>Import MAUI...</strong>. <code>FlyoutMigrationRouter</code> classifies each Flyout page as
         <code>Deterministic</code> or <code>FlyoutAgent</code> and writes the reasons into <code>FLYOUT_ROUTE.md</code>.
+      </p>
+      <p>
+        A <code>ContentPage</code> that builds its UI in the constructor is migrated too.
+        <code>MauiCSharpUiLowering</code> reads object initializers and
+        <code>CommunityToolkit.Maui.Markup</code> chains (<code>Bind</code>, property setters, and similar),
+        writes equivalent XAML under <code>obj/talkdsl-csharp-ui/</code>, and then runs the same XAML parser
+        used for markup pages. A page that already has a <code>.xaml</code> file keeps that XAML.
+        A Markup call the lowerer does not know is recorded as a gap.
       </p>
       <pre># ContentPage MVVM sample
 dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMaui ./TaskCounterMaui-TalkDSL --build
@@ -652,6 +660,11 @@ dotnet run --project src/TalkDSL.Studio -- MauiSamples/SimpleFlyoutMaui/SimpleFl
             <td><code>ContentPage</code> / <code>FlyoutPage</code> + paired <code>ViewModel</code></td>
             <td><code>SmalltalkMVUApp</code> subclass; Flyout pages become <code>MigratedFlyoutApp</code> with a declarative <code>Flyout</code> view</td>
             <td>Paired via <code>x:DataType</code>, binding context, code-behind assignment/DI, or naming convention. <code>IsPresented</code> bound to <code>IsFlyoutOpen</code> becomes <code>#isFlyoutOpen</code>.</td>
+          </tr>
+          <tr>
+            <td>C# <code>ContentPage</code> (object initializers or <code>CommunityToolkit.Maui.Markup</code>)</td>
+            <td>Same <code>view:dispatch:</code> widget tree as the equivalent XAML page</td>
+            <td><code>MauiCSharpUiLowering</code> synthesizes XAML from the constructor <code>Content</code> assignment. Unknown Markup calls become gaps.</td>
           </tr>
           <tr>
             <td><code>[ObservableProperty]</code> / <code>INotifyPropertyChanged</code> / <code>ObservableCollection&lt;T&gt;</code></td>
@@ -1012,7 +1025,7 @@ dotnet run --project src/MigrationDashboard [-- &lt;xamarinDir&gt; &lt;outputDir
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- migrate-maui &lt;mauiDir&gt; [outDir] [--build]</code></td>
-            <td>Migrates a .NET MAUI (XAML + MVVM / <code>FlyoutPage</code> / <code>BlazorWebView</code>) project into TalkDSL MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>Assets/blazor/</code> (when Razor/<code>BlazorWebView</code> is present), <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
+            <td>Migrates a .NET MAUI (XAML or C# views + MVVM / <code>FlyoutPage</code> / <code>BlazorWebView</code>) project into TalkDSL MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>Assets/blazor/</code> (when Razor/<code>BlazorWebView</code> is present), <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- migrate-xamarin &lt;xamarinDir&gt; &lt;outDir&gt; [--layout single|multi]</code></td>

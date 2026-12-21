@@ -19,7 +19,7 @@ Write declarative UI and deterministic `update:model:` logic in `.st` sources. T
 - **Native emitters** — Swift (iOS), Kotlin (Android), C# desktop
 - **AppIr app model** — one architecture-neutral source of truth (`*.appir.json`) for state, actions, views and MVVM view models; lifted losslessly from TalkDSL or MAUI, edited as JSON (with a JSON Schema) or as TalkDSL, and emitted through the native emitters
 - **Xamarin.Forms → MAUI migration** — `migrate-xamarin` plus a Migration Dashboard (manifest, diffs, gaps, build & deploy, AppIr)
-- **MAUI migration** — import CommunityToolkit / MAUI samples into TalkDSL MVU apps, including **Blazor / `BlazorWebView`** Razor components compiled to offline WebAssembly (`Assets/blazor/`) and hosted natively inside `WebView` on Android, iOS, and Live desktop
+- **MAUI migration** — import CommunityToolkit / MAUI samples into TalkDSL MVU apps, including pages whose views are written in **XAML or C#** (object initializers and `CommunityToolkit.Maui.Markup` chains) and **Blazor / `BlazorWebView`** Razor components compiled to offline WebAssembly (`Assets/blazor/`) and hosted natively inside `WebView` on Android, iOS, and Live desktop
 
 ```smalltalk
 CounterApp >> update: msg model: model [
