@@ -50,11 +50,34 @@ public sealed class MauiStyleCatalog
         }
 
         // Also harvest Styles/Colors at project root (common MAUI templates).
-        foreach (var name in new[] { "Styles.xaml", "Colors.xaml", "Styles/Styles.xaml", "Styles/Colors.xaml" })
+        foreach (var name in new[]
+                 {
+                     "Styles.xaml", "Colors.xaml", "Styles/Styles.xaml", "Styles/Colors.xaml",
+                     "FontStyles.xaml", "GlobalStyles.xaml", "Sizes.xaml"
+                 })
         {
             var path = Path.Combine(root, name);
             if (File.Exists(path))
                 catalog.LoadXamlResources(path, name, project.Diagnostics);
+        }
+
+        // Xamarin apps keep ResourceDictionary types next to App.xaml (Colors.xaml, FontStyles.xaml).
+        foreach (var xaml in Directory.GetFiles(root, "*.xaml", SearchOption.TopDirectoryOnly)
+                     .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+        {
+            if (IsIgnoredPath(root, xaml)) continue;
+            try
+            {
+                var doc = System.Xml.Linq.XDocument.Load(xaml);
+                if (doc.Root?.Name.LocalName.Equals("ResourceDictionary", StringComparison.Ordinal) != true)
+                    continue;
+            }
+            catch
+            {
+                continue;
+            }
+
+            catalog.LoadXamlResources(xaml, Path.GetRelativePath(root, xaml), project.Diagnostics);
         }
 
         // Page XAML loaded after this point keeps implicit styles on that page only.
@@ -462,7 +485,20 @@ public sealed class MauiStyleCatalog
                 local.EndsWith(".MergedDictionaries", StringComparison.Ordinal))
             {
                 foreach (var nested in child.Elements())
+                {
+                    // Xamarin: <local:Colors /> names a ResourceDictionary type, not Source=.
+                    var typePath = ResolveTypeNamedDictionary(xamlPath, nested.Name.LocalName);
+                    if (typePath is not null)
+                    {
+                        LoadXamlResources(
+                            typePath,
+                            Path.GetRelativePath(Path.GetDirectoryName(xamlPath) ?? ".", typePath),
+                            diagnostics);
+                        continue;
+                    }
+
                     IngestDictionary(nested, xamlPath, relativePath, diagnostics);
+                }
                 continue;
             }
 
@@ -765,6 +801,31 @@ public sealed class MauiStyleCatalog
         if (cleaned.StartsWith("ms-appx:///", StringComparison.OrdinalIgnoreCase))
             cleaned = cleaned["ms-appx:///".Length..];
         return Path.GetFullPath(Path.Combine(dir, cleaned.Replace('/', Path.DirectorySeparatorChar)));
+    }
+
+    /// <summary>
+    /// Xamarin merged dictionaries are type names (<c>&lt;local:Colors /&gt;</c>) that live in
+    /// <c>Colors.xaml</c> beside App.xaml or one folder up.
+    /// </summary>
+    private static string? ResolveTypeNamedDictionary(string fromXaml, string typeName)
+    {
+        if (string.IsNullOrWhiteSpace(typeName) ||
+            typeName.Equals("ResourceDictionary", StringComparison.OrdinalIgnoreCase) ||
+            typeName.Contains('.', StringComparison.Ordinal))
+            return null;
+
+        var dir = Path.GetDirectoryName(fromXaml);
+        for (var i = 0; i < 4 && dir is not null; i++)
+        {
+            var candidate = Path.Combine(dir, typeName + ".xaml");
+            if (File.Exists(candidate))
+                return Path.GetFullPath(candidate);
+            var parent = Path.GetDirectoryName(dir);
+            if (parent == dir) break;
+            dir = parent;
+        }
+
+        return null;
     }
 
     private static string StripTypeName(string targetType)

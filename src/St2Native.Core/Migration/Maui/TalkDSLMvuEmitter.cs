@@ -4791,6 +4791,11 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (el.Equals("CameraView", StringComparison.OrdinalIgnoreCase))
             return EmitCameraView(node, ctx, diagnostics);
 
+        // Xamarin camera pages host a custom preview in <ContentPresenter x:Name="cameraControl">.
+        if (el.Equals("ContentPresenter", StringComparison.OrdinalIgnoreCase) &&
+            IsCameraPreviewPresenter(node))
+            return EmitCameraView(node, ctx, diagnostics);
+
         // DrawingView / CanvasView → first-class ink canvas widget.
         if (el.Equals("DrawingView", StringComparison.OrdinalIgnoreCase) ||
             el.Equals("CanvasView", StringComparison.OrdinalIgnoreCase))
@@ -5427,6 +5432,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 }
                 if (TryExtractColor(node, "FocusBorderColor", out var focusBorder))
                     cascades.Add($"focusBorderColor: {focusBorder}");
+                if (node.Attributes.TryGetValue("BorderThickness", out var entryBorderTh) &&
+                    entryBorderTh.Equals("0", StringComparison.Ordinal))
+                    cascades.Add("borderThickness: 0");
                 if (node.Attributes.TryGetValue("selectAllOnFocus", out var saof) &&
                     saof.Equals("true", StringComparison.OrdinalIgnoreCase))
                     cascades.Add("selectAllOnFocus: true");
@@ -7200,6 +7208,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "GraphicsView" => EmitGraphicsViewClock(node),
             "MyView" or "MyViewLazyView" or "CustomLazyView" =>
                 "Card new padding: 8; add: (Label new text: 'View'; yourself); yourself",
+            // SkiaSharp SKCanvasView paints detection boxes over the camera; keep a clear overlay.
+            "SKCanvasView" =>
+                "Card new padding: 0; borderThickness: 0; backgroundColor: #transparent; yourself",
             _ => null
         };
 
@@ -8122,6 +8133,15 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "Bump clearEpoch:/seedNonce: from Clear / Add-line commands; wire onLine* / onPoint: in Shared when needed."));
 
         return "DrawingView new " + string.Join("; ", cascades) + "; yourself";
+    }
+
+    private static bool IsCameraPreviewPresenter(MauiXamlNode node)
+    {
+        if (node.Attributes.TryGetValue("Name", out var name) &&
+            name.Contains("camera", StringComparison.OrdinalIgnoreCase))
+            return true;
+        var file = node.SourceFile ?? "";
+        return file.Contains("Camera", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

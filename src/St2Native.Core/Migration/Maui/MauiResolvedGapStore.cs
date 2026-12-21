@@ -297,7 +297,7 @@ public static class MauiResolvedGapStore
                 if (IsHollowTodoBranch(catalogBranch))
                     continue;
                 // Replace every hollow occurrence. Shared pages reuse the same stub symbol.
-                result = ReplaceHollowMatchBranches(result, symbol, catalogBranch);
+                result = ReplaceHollowMatchBranches(result, symbol, catalogBranch, r);
             }
         }
 
@@ -406,6 +406,13 @@ public static class MauiResolvedGapStore
 
     /// <summary>Replace every hollow <c>#symbol -&gt; [ … ]</c> with the catalog branch.</summary>
     public static string ReplaceHollowMatchBranches(string source, string symbol, string catalogBranch)
+        => ReplaceHollowMatchBranches(source, symbol, catalogBranch, catalogGap: null);
+
+    public static string ReplaceHollowMatchBranches(
+        string source,
+        string symbol,
+        string catalogBranch,
+        ResolvedGap? catalogGap)
     {
         var result = source;
         var searchFrom = 0;
@@ -414,6 +421,12 @@ public static class MauiResolvedGapStore
                TryExtractMatchBranchFrom(result, symbol, searchFrom, out var existing, out var at))
         {
             if (!IsHollowTodoBranch(existing))
+            {
+                searchFrom = at + existing.Length;
+                continue;
+            }
+
+            if (catalogGap is not null && !CatalogFillMatchesHollow(existing, catalogGap, symbol))
             {
                 searchFrom = at + existing.Length;
                 continue;
@@ -506,6 +519,55 @@ public static class MauiResolvedGapStore
             }
         }
         return symbols;
+    }
+
+    /// <summary>
+    /// Catalog <c>#save</c> / <c>#refresh</c> must not fill an unrelated page command
+    /// that happens to share the same message name.
+    /// </summary>
+    internal static bool CatalogFillMatchesHollow(string hollow, ResolvedGap gap, string symbol)
+    {
+        if (symbol.StartsWith("behavior_", StringComparison.Ordinal) ||
+            symbol.StartsWith("effect_", StringComparison.Ordinal) ||
+            symbol.Equals("todoGap", StringComparison.Ordinal))
+            return true;
+
+        var subject = gap.Subject ?? "";
+        if (subject.StartsWith("NuGet:", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (subject.Contains("Behavior", StringComparison.OrdinalIgnoreCase) ||
+            subject.Contains("Effect", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (!hollow.Contains("TODO (MAUI", StringComparison.Ordinal))
+            return true;
+
+        foreach (var token in CatalogFillTokens(gap))
+        {
+            if (hollow.Contains(token, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<string> CatalogFillTokens(ResolvedGap gap)
+    {
+        var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void AddFrom(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            foreach (Match m in Regex.Matches(text, @"[A-Za-z][A-Za-z0-9_]{5,}"))
+                tokens.Add(m.Value);
+        }
+
+        AddFrom(gap.Subject);
+        var md = gap.Markdown ?? "";
+        var source = Regex.Match(md, @"\*\*Source:\*\*\s*(.+)");
+        if (source.Success) AddFrom(source.Groups[1].Value);
+        var message = Regex.Match(md, @"\*\*Message:\*\*\s*(.+)");
+        if (message.Success) AddFrom(message.Groups[1].Value);
+        return tokens;
     }
 
     /// <summary>

@@ -143,7 +143,8 @@ public static class MauiProjectScanner
             if (fileName.Equals("App.xaml", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            if (fileName.Equals("AppShell.xaml", StringComparison.OrdinalIgnoreCase))
+            if (fileName.Equals("AppShell.xaml", StringComparison.OrdinalIgnoreCase) ||
+                IsShellRootXaml(xamlFile))
             {
                 DetectEntryPageFromAppShell(xamlFile, rel, project);
                 continue;
@@ -1647,7 +1648,11 @@ public static class MauiProjectScanner
     {
         ["CachedImage"] = "Image",                // Xamarin.FFImageLoading.Forms
         ["CarouselViewControl"] = "CarouselView", // CarouselView.FormsPlugin
+        ["FixedRatioCarouselViewControl"] = "CarouselView",
         ["ViewCell"] = "ContentView",             // Xamarin.Forms ListView cell wrapper
+        ["HorizontalListView"] = "CollectionView", // Sharpnado horizontal gallery strip
+        ["BindableStackLayout"] = "CollectionView",
+        ["MaterialFrame"] = "Frame",
     };
 
     /// <summary>
@@ -1986,6 +1991,8 @@ public static class MauiProjectScanner
             {
                 renamed.TryAdd(node.ElementName, (target, node.SourceFile));
                 node.Attributes.TryAdd(MauiStyleCatalog.CustomTypeAttribute, node.ElementName);
+                if (node.ElementName.Equals("HorizontalListView", StringComparison.OrdinalIgnoreCase))
+                    node.Attributes["ItemsLayoutOrientation"] = "Horizontal";
                 node.ElementName = target;
             }
             else if (!xamlControls.ContainsKey(node.ElementName) &&
@@ -2211,7 +2218,10 @@ public static class MauiProjectScanner
     /// </summary>
     internal static string? ResolveSharedPagesProject(string root)
     {
-        if (CountPageXaml(root) > 0) return null;
+        var topLevelPages = CountTopLevelPageXaml(root);
+        // A solution folder's AllDirectories scan finds nested pages; migrate the shared project
+        // so Xamarin platform-head images (*.Android/Resources/drawable-*) sit beside RootDirectory.
+        if (CountPageXaml(root) > 0 && topLevelPages > 0) return null;
 
         var best = (Dir: (string?)null, Count: 0);
         foreach (var csproj in Directory.GetFiles(root, "*.csproj", SearchOption.TopDirectoryOnly))
@@ -2232,7 +2242,39 @@ public static class MauiProjectScanner
                     best = (refDir, count);
             }
         }
+
+        if (best.Dir is null && topLevelPages == 0)
+        {
+            var nested = PickNestedCsproj(root);
+            var nestedDir = nested is null ? null : Path.GetDirectoryName(nested);
+            if (nestedDir is not null &&
+                !nestedDir.Equals(Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase) &&
+                CountPageXaml(nestedDir) > 0)
+                best = (nestedDir, CountPageXaml(nestedDir));
+        }
+
         return best.Dir;
+    }
+
+    private static int CountTopLevelPageXaml(string dir)
+    {
+        if (!Directory.Exists(dir)) return 0;
+        return Directory.GetFiles(dir, "*.xaml", SearchOption.TopDirectoryOnly)
+            .Count(f => !Path.GetFileName(f).Equals("App.xaml", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsShellRootXaml(string path)
+    {
+        try
+        {
+            var doc = XDocument.Load(path);
+            return doc.Root is not null &&
+                   doc.Root.Name.LocalName.Equals("Shell", StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>Among nested projects, prefer the one holding the XAML pages (the shared Forms project).</summary>

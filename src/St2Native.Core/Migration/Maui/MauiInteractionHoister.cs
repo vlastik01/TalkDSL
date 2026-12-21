@@ -144,6 +144,69 @@ public static class MauiInteractionHoister
                 if (TryHoistAnimationBehavior(node, attachment, vm, project, page))
                     continue;
 
+                // BorderlessEntryEffect → idle TextField with no stroke (TalkDSL Entry default is already light).
+                if (isEffect &&
+                    typeName.Contains("BorderlessEntry", StringComparison.OrdinalIgnoreCase) &&
+                    node.ElementName is "Entry" or "Editor")
+                {
+                    node.Attributes["BorderThickness"] = "0";
+                    node.Attributes["BorderColor"] = "Transparent";
+                    Record(project, vm, new MauiHoistedInteraction
+                    {
+                        Kind = "Effect",
+                        SourceType = typeName,
+                        SourceFile = page.XamlFilePath,
+                        Line = attachment.Line,
+                        ControlElement = node.ElementName,
+                        Summary = $"{typeName} → TextField borderThickness: 0."
+                    });
+                    continue;
+                }
+
+                // MultilineButtonEffect only wraps the caption; Button text already keeps newlines.
+                if (isEffect &&
+                    typeName.Contains("MultilineButton", StringComparison.OrdinalIgnoreCase) &&
+                    node.ElementName is "Button")
+                {
+                    Record(project, vm, new MauiHoistedInteraction
+                    {
+                        Kind = "Effect",
+                        SourceType = typeName,
+                        SourceFile = page.XamlFilePath,
+                        Line = attachment.Line,
+                        ControlElement = node.ElementName,
+                        Summary = $"{typeName} → Button caption wrap (newline Text)."
+                    });
+                    continue;
+                }
+
+                // TouchEffect tap → host onTap; capture / gallery stay MVU commands.
+                if (isEffect &&
+                    typeName.Equals("TouchEffect", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (attachment.Attributes.TryGetValue("TapAction", out var tapAction) &&
+                        !string.IsNullOrWhiteSpace(tapAction))
+                    {
+                        var tapMsg = MauiNaming.ToCamelCase(
+                            tapAction.Replace("Async", "", StringComparison.Ordinal)
+                                .Replace("On", "", StringComparison.Ordinal));
+                        if (string.IsNullOrWhiteSpace(tapMsg))
+                            tapMsg = "tapEffect";
+                        node.HoistedEventCommands["onTap"] = tapMsg;
+                    }
+
+                    Record(project, vm, new MauiHoistedInteraction
+                    {
+                        Kind = "Effect",
+                        SourceType = typeName,
+                        SourceFile = page.XamlFilePath,
+                        Line = attachment.Line,
+                        ControlElement = node.ElementName,
+                        Summary = $"{typeName} tap → onTap: (platform touch tracking stays on the host)."
+                    });
+                    continue;
+                }
+
                 // UnderlineTextEffect / UnderlineEffect on a Label → built-in Label underline.
                 if (isEffect &&
                     typeName.Contains("Underline", StringComparison.OrdinalIgnoreCase) &&

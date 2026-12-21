@@ -297,6 +297,13 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("VideoTransport", subjects);
         Assert.Contains("MediaPickVideo", subjects);
         Assert.Contains("VideoSourceSelection", subjects);
+        Assert.Contains("SKCanvasView", subjects);
+        Assert.Contains("HorizontalListView", subjects);
+        Assert.Contains("BorderlessEntryEffect", subjects);
+        Assert.Contains("MultilineButtonEffect", subjects);
+        Assert.Contains("TouchEffect", subjects);
+        Assert.Contains("XamarinMergedDictionaries", subjects);
+        Assert.Contains("MaterialFrame", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -6306,10 +6313,172 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic class ImageAspectFitPageViewModel { }\n"),
 
+            "SKCanvasView" => (
+                "SKCanvasViewPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://xamarin.com/schemas/2014/forms"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:skia="clr-namespace:SkiaSharp.Views.Forms;assembly=SkiaSharp.Views.Forms"
+                             x:Class="Test.SKCanvasViewPage">
+                    <AbsoluteLayout>
+                        <skia:SKCanvasView AbsoluteLayout.LayoutFlags="All" AbsoluteLayout.LayoutBounds="0,0,1,1" />
+                    </AbsoluteLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class SKCanvasViewPageViewModel { }\n"),
+
+            "HorizontalListView" => (
+                "HorizontalListViewPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://xamarin.com/schemas/2014/forms"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:sharpnado="clr-namespace:Sharpnado.Presentation.Forms.RenderedViews;assembly=Sharpnado.Presentation.Forms"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.HorizontalListViewPage"
+                             x:DataType="local:HorizontalListViewPageViewModel">
+                    <sharpnado:HorizontalListView HeightRequest="96" ItemsSource="{Binding GalleryPhotos}">
+                        <sharpnado:HorizontalListView.ItemTemplate>
+                            <DataTemplate>
+                                <Image Source="{Binding ImageUrl}" WidthRequest="80" HeightRequest="80" />
+                            </DataTemplate>
+                        </sharpnado:HorizontalListView.ItemTemplate>
+                    </sharpnado:HorizontalListView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.Generic;
+                public class HorizontalListViewPageViewModel {
+                    public List<GalleryPhoto> GalleryPhotos { get; set; } = new();
+                }
+                public class GalleryPhoto { public string ImageUrl { get; set; } = "capture.png"; }
+                """),
+
+            "BorderlessEntryEffect" => (
+                "BorderlessEntryEffectPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://xamarin.com/schemas/2014/forms"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:effects="clr-namespace:Test"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.BorderlessEntryEffectPage"
+                             x:DataType="local:BorderlessEntryEffectPageViewModel">
+                    <Entry Text="{Binding Email}">
+                        <Entry.Effects>
+                            <effects:BorderlessEntryEffect />
+                        </Entry.Effects>
+                    </Entry>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class BorderlessEntryEffectPageViewModel { public string Email { get; set; } = \"\"; }\npublic class BorderlessEntryEffect : Xamarin.Forms.RoutingEffect { public BorderlessEntryEffect() : base(\"Test.BorderlessEntryEffect\") { } }\n"),
+
+            "MultilineButtonEffect" => (
+                "MultilineButtonEffectPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://xamarin.com/schemas/2014/forms"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:effects="clr-namespace:Test"
+                             x:Class="Test.MultilineButtonEffectPage">
+                    <Button Text="Start Smart Shopping&#x0a;by taking a photo">
+                        <Button.Effects>
+                            <effects:MultilineButtonEffect />
+                        </Button.Effects>
+                    </Button>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class MultilineButtonEffectPageViewModel { }\npublic class MultilineButtonEffect : Xamarin.Forms.RoutingEffect { public MultilineButtonEffect() : base(\"Test.MultilineButtonEffect\") { } }\n"),
+
+            "TouchEffect" => (
+                "TouchEffectPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://xamarin.com/schemas/2014/forms"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:touchtracking="clr-namespace:TouchTracking"
+                             x:Class="Test.TouchEffectPage">
+                    <Grid>
+                        <Grid.Effects>
+                            <touchtracking:TouchEffect TapAction="OnTapEffectActionAsync" />
+                        </Grid.Effects>
+                        <Image Source="capture.png" />
+                    </Grid>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class TouchEffectPageViewModel { }\n"),
+
+            "MaterialFrame" => (
+                "MaterialFramePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://xamarin.com/schemas/2014/forms"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:sharpnado-views="clr-namespace:Sharpnado.Presentation.Forms.RenderedViews;assembly=Sharpnado.Presentation.Forms"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.MaterialFramePage"
+                             x:DataType="local:MaterialFramePageViewModel">
+                    <sharpnado-views:MaterialFrame Padding="0">
+                        <Image Source="{Binding ImageUrl}" Aspect="AspectFill" />
+                    </sharpnado-views:MaterialFrame>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class MaterialFramePageViewModel { public string ImageUrl { get; set; } = \"capture.png\"; }\n"),
+
+            "XamarinMergedDictionaries" => (
+                "XamarinMergedDictionariesPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://xamarin.com/schemas/2014/forms"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.XamarinMergedDictionariesPage">
+                    <Label Text="Accent" TextColor="{StaticResource AccentColor}" FontFamily="{StaticResource BrandonGrotesqueLight}" />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class XamarinMergedDictionariesPageViewModel { }\n"),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 
             File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml"), xaml);
+            if (subject.Equals("XamarinMergedDictionaries", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "App.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <Application xmlns="http://xamarin.com/schemas/2014/forms"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:local="clr-namespace:Test"
+                                 x:Class="Test.App">
+                        <Application.Resources>
+                            <ResourceDictionary>
+                                <ResourceDictionary.MergedDictionaries>
+                                    <local:Colors />
+                                    <local:FontStyles />
+                                </ResourceDictionary.MergedDictionaries>
+                            </ResourceDictionary>
+                        </Application.Resources>
+                    </Application>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "Colors.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ResourceDictionary xmlns="http://xamarin.com/schemas/2014/forms"
+                                        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                        <Color x:Key="AccentColor">#2F4B66</Color>
+                    </ResourceDictionary>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "FontStyles.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ResourceDictionary xmlns="http://xamarin.com/schemas/2014/forms"
+                                        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                        <OnPlatform x:Key="BrandonGrotesqueLight" x:TypeArguments="x:String" iOS="BrandonGrotesque-Light" Android="BrandonGrotesque-Light.otf#BrandonGrotesque-Light" />
+                    </ResourceDictionary>
+                    """);
+            }
             if (subject.Equals("StaticCollectionXStatic", StringComparison.Ordinal) ||
                 subject.Equals("ApplicationItemTemplate", StringComparison.Ordinal) ||
                 subject.Equals("ShellChromeHub", StringComparison.Ordinal))
