@@ -1,4 +1,4 @@
-# TalkDSL                   [![Sponsor TalkDSL](https://img.shields.io/badge/Sponsor-FFDD00?style=for-the-badge&logo=heart&logoColor=red)](https://github.com/sponsors/vlastik01)                
+# TalkDSL                             
 
 https://vlastik01.github.io/TalkDSL/
 
@@ -177,7 +177,7 @@ Thank you to everyone supporting TalkDSL Studio and the Migration Dashboard.
 
 Monthly sponsors at $25 and above are listed here. Sponsors at $100 and above are also listed on the [project site](https://vlastik01.github.io/TalkDSL/).
 
-- [![Sponsor TalkDSL](https://img.shields.io/badge/Sponsor-%E2%9D%A4%EF%B8%8F-yellow?style=for-the-badge)](https://github.com/sponsors/vlastik01)
+- [![Sponsor TalkDSL](https://img.shields.io/badge/Sponsor-FFDD00?style=for-the-badge&logo=heart&logoColor=red)](https://github.com/sponsors/vlastik01)     
 
 
 No monthly sponsors yet.
