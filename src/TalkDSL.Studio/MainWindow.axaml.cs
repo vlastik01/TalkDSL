@@ -96,6 +96,13 @@ public partial class MainWindow : Window
 
         SmalltalkEditor.TextArea.TextView.BackgroundRenderers.Add(_breakpointRenderer);
         TalkDslIntelliSense.Attach(SmalltalkEditor, () => DataContext as SystemBrowserViewModel);
+        if (DataContext is SystemBrowserViewModel initialVm)
+            initialVm.AskToDefineProperties = AskToDefinePropertiesAsync;
+        DataContextChanged += (_, _) =>
+        {
+            if (DataContext is SystemBrowserViewModel boundVm)
+                boundVm.AskToDefineProperties = AskToDefinePropertiesAsync;
+        };
         TalkDslIntelliSense.Attach(WorkspaceEditor, () => DataContext as SystemBrowserViewModel);
         SmalltalkEditor.TextArea.AddHandler(
             PointerPressedEvent,
@@ -159,19 +166,66 @@ public partial class MainWindow : Window
         DataContextChanged += (_, _) => BindViewModel(DataContext as SystemBrowserViewModel);
     }
 
+    private async Task<IReadOnlyList<(MissingWidgetProperty Missing, string? DefineOnClass)>?> AskToDefinePropertiesAsync(
+        IReadOnlyList<MissingWidgetProperty> missing)
+    {
+        var dialog = new DefinePropertyWindow(missing);
+        var choices = await dialog.ShowDialog<List<DefinePropertyChoice>?>(this);
+        return choices?.Select(c => (c.Missing, c.DefineOnClass)).ToList();
+    }
+
     private void InstallSelectorBrowseContextMenu()
     {
         var implementorsItem = new MenuItem { Header = "implementors" };
         var sendersItem = new MenuItem { Header = "senders" };
+        var implementationItem = new MenuItem { Header = "implementation" };
+        var propertyUsesItem = new MenuItem { Header = "property uses in hosts" };
+        var browseClassItem = new MenuItem { Header = "browse class" };
         string? pendingSelector = null;
+        string? pendingPrimitive = null;
+        string? pendingProperty = null;
+        string? pendingClass = null;
+
+        // AvaloniaEdit keeps the caret on right-click; move it to the clicked word
+        // (unless the click lands inside the current selection) so the menu acts on it.
+        SmalltalkEditor.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(SmalltalkEditor).Properties.IsRightButtonPressed)
+                return;
+            var pos = SmalltalkEditor.GetPositionFromPoint(e.GetPosition(SmalltalkEditor));
+            if (pos is null)
+                return;
+            var offset = SmalltalkEditor.Document.GetOffset(pos.Value.Location);
+            var selStart = SmalltalkEditor.SelectionStart;
+            var selEnd = selStart + SmalltalkEditor.SelectionLength;
+            if (SmalltalkEditor.SelectionLength > 0 && offset >= selStart && offset <= selEnd)
+                return;
+            SmalltalkEditor.SelectionLength = 0;
+            SmalltalkEditor.CaretOffset = offset;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         var menu = new ContextMenu();
+        menu.Items.Add(browseClassItem);
+        menu.Items.Add(new Separator());
         menu.Items.Add(implementorsItem);
         menu.Items.Add(sendersItem);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(implementationItem);
+        menu.Items.Add(propertyUsesItem);
 
         menu.Opening += (_, _) =>
         {
             pendingSelector = ResolveSelectorFromSmalltalkEditor();
+            pendingPrimitive = ResolvePrimitiveFromSmalltalkEditor();
+            pendingProperty = PrimitiveImplementationBrowser.ResolveWidgetPropertyName(
+                SmalltalkEditor.Text ?? string.Empty, SmalltalkEditor.SelectedText, SmalltalkEditor.CaretOffset);
+            propertyUsesItem.IsVisible = pendingProperty is not null;
+            propertyUsesItem.Header = $"uses of property '{pendingProperty}' in hosts";
+            pendingClass = ResolveClassFromSmalltalkEditor();
+            browseClassItem.IsEnabled = pendingClass is not null;
+            browseClassItem.Header = pendingClass is not null
+                ? $"browse class {pendingClass}"
+                : "browse class";
             var enabled = !string.IsNullOrEmpty(pendingSelector);
             implementorsItem.IsEnabled = enabled;
             sendersItem.IsEnabled = enabled;
@@ -181,6 +235,12 @@ public partial class MainWindow : Window
             sendersItem.Header = enabled
                 ? $"senders of #{pendingSelector}"
                 : "senders";
+
+            var primitiveEnabled = !string.IsNullOrEmpty(pendingPrimitive);
+            implementationItem.IsEnabled = primitiveEnabled;
+            implementationItem.Header = primitiveEnabled
+                ? $"implementation of #{pendingPrimitive}"
+                : "implementation";
         };
 
         implementorsItem.Click += (_, _) =>
@@ -195,8 +255,35 @@ public partial class MainWindow : Window
             if (!string.IsNullOrEmpty(selector))
                 ShowSelectorBrowseResults(selector, senders: true);
         };
+        implementationItem.Click += (_, _) =>
+        {
+            var primitive = pendingPrimitive ?? ResolvePrimitiveFromSmalltalkEditor();
+            if (!string.IsNullOrEmpty(primitive))
+                ShowPrimitiveImplementation(primitive);
+        };
+        propertyUsesItem.Click += (_, _) =>
+        {
+            if (pendingProperty is not null)
+                ShowWidgetPropertyUsages(pendingProperty);
+        };
+        browseClassItem.Click += (_, _) =>
+        {
+            var className = pendingClass ?? ResolveClassFromSmalltalkEditor();
+            if (className is not null && DataContext is SystemBrowserViewModel vm && !vm.NavigateToClass(className))
+                vm.StatusMessage = $"browse class {className}: not found in the class list";
+        };
 
         SmalltalkEditor.ContextMenu = menu;
+    }
+
+    private string? ResolveClassFromSmalltalkEditor()
+    {
+        var text = SmalltalkEditor.Text ?? string.Empty;
+        return SelectorBrowser.ResolveClassName(
+            (DataContext as SystemBrowserViewModel)?.Workspace,
+            text,
+            SmalltalkEditor.SelectedText,
+            SmalltalkEditor.CaretOffset);
     }
 
     private string? ResolveSelectorFromSmalltalkEditor()
@@ -205,6 +292,53 @@ public partial class MainWindow : Window
         var selected = SmalltalkEditor.SelectedText;
         var caret = SmalltalkEditor.CaretOffset;
         return SelectorBrowser.ResolveSelector(text, selected, caret);
+    }
+
+    private string? ResolvePrimitiveFromSmalltalkEditor()
+    {
+        var text = SmalltalkEditor.Text ?? string.Empty;
+        var selected = SmalltalkEditor.SelectedText;
+        var caret = SmalltalkEditor.CaretOffset;
+        return PrimitiveImplementationBrowser.ResolvePrimitiveName(text, selected, caret);
+    }
+
+    private void ShowPrimitiveImplementation(string primitiveName)
+    {
+        if (DataContext is not SystemBrowserViewModel vm)
+            return;
+
+        var repo = PrimitiveImplementationBrowser.TryFindRepoRoot(
+            AppContext.BaseDirectory,
+            vm.Workspace.ProjectRoot,
+            Environment.CurrentDirectory);
+        var report = PrimitiveImplementationBrowser.Find(repo, primitiveName);
+        vm.StatusMessage = report.Sites.Count == 0
+            ? $"implementation of #{report.PrimitiveName}: no host source matched"
+            : $"implementation of #{report.PrimitiveName}: {report.Sites.Count} site{(report.Sites.Count == 1 ? "" : "s")}";
+
+        var win = new PrimitiveImplementationWindow(report);
+        win.Show(this);
+    }
+
+    private void ShowWidgetPropertyUsages(string propertyName)
+    {
+        if (DataContext is not SystemBrowserViewModel vm)
+            return;
+
+        var repo = PrimitiveImplementationBrowser.TryFindRepoRoot(
+            AppContext.BaseDirectory,
+            vm.Workspace.ProjectRoot,
+            Environment.CurrentDirectory);
+        var report = PrimitiveImplementationBrowser.FindWidgetPropertyUsages(repo, propertyName);
+        var count = $"{report.Sites.Count} site{(report.Sites.Count == 1 ? "" : "s")}";
+        vm.StatusMessage = $"uses of property '{report.PrimitiveName}': {count}";
+
+        var declaredBy = report.CatalogMethods.Count == 0 ? "" : $" — declared by {string.Join(", ", report.CatalogMethods)}";
+        var win = new PrimitiveImplementationWindow(
+            report,
+            title: $"uses of property '{report.PrimitiveName}' in hosts",
+            subtitle: $"{count} reading \"{report.PrimitiveName}\"{declaredBy}");
+        win.Show(this);
     }
 
     private void ShowSelectorBrowseResults(string selector, bool senders)
@@ -733,7 +867,7 @@ public partial class MainWindow : Window
         bool mod = ke.KeyModifiers.HasFlag(KeyModifiers.Control) || ke.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (mod && ke.Key == Key.S)
         {
-            vm.SaveMethod();
+            _ = vm.SaveMethod();
             ke.Handled = true;
         }
         else if (mod && ke.Key == Key.P)
@@ -861,7 +995,15 @@ public partial class MainWindow : Window
         vm.StatusMessage = $"Launched live desktop app: {appCls.Name}";
         var win = new LiveDesktopAppWindow(vm.Workspace, appCls, () => vm.NotifyExecutionIdle())
         {
-            ScenePushed = PushSceneToDevices
+            ScenePushed = PushSceneToDevices,
+            OpenMethod = (className, selector) =>
+            {
+                var method = ViewTreeParser.FindInstanceMethod(vm.Workspace, className, selector);
+                if (method is null)
+                    return;
+                vm.NavigateToMethod(method);
+                Activate();
+            }
         };
         _liveWindows.Add(win);
         win.Closed += (_, _) => _liveWindows.Remove(win);
@@ -974,12 +1116,22 @@ public class LiveDesktopAppWindow : Window
     private readonly Border _host = new() { Padding = new Avalonia.Thickness(16) };
     private readonly TextBlock _stateBar = new() { FontSize = 12, Foreground = Brushes.LightGray };
     private readonly CheckBox _editUiToggle = new() { Content = "Edit UI" };
-    private readonly TextBlock _editTarget = new() { Text = "Click a widget", VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBox _editText = new() { Watermark = "text", MinWidth = 140 };
-    private readonly TextBox _editBackground = new() { Watermark = "background", MinWidth = 110 };
-    private readonly TextBox _editPadding = new() { Watermark = "padding", MinWidth = 70 };
-    private readonly Button _editApply = new() { Content = "Apply" };
-    private StWidgetNode? _editSelection;
+    private readonly TextBlock _editTarget = new()
+    {
+        Text = "Turn on to pick a widget or layout and edit its properties",
+        VerticalAlignment = VerticalAlignment.Center,
+        Foreground = new SolidColorBrush(Color.Parse("#6E6E73"))
+    };
+    private (string ClassName, string Selector, int Index)? _editSelection;
+    /// <summary>Which on-screen copy of the selected source widget was clicked, in visual order.</summary>
+    private int _editOccurrence;
+    private bool _editCopyOnly;
+    private StWidgetNode? _liveRootNode;
+    private LivePropertySheetWindow? _propertySheet;
+    private readonly List<Control> _editHighlighted = new();
+
+    /// <summary>Opens a method in the class browser (class name, selector).</summary>
+    public Action<string, string>? OpenMethod { get; set; }
 
     /// <summary>JSON scene frame for a connected phone. The browser sends it on the inspector socket.</summary>
     public Action<string>? ScenePushed { get; set; }
@@ -1291,11 +1443,7 @@ public class LiveDesktopAppWindow : Window
             Children =
             {
                 _editUiToggle,
-                _editTarget,
-                _editText,
-                _editBackground,
-                _editPadding,
-                _editApply
+                _editTarget
             }
         };
         var editBar = new Border
@@ -1306,7 +1454,26 @@ public class LiveDesktopAppWindow : Window
             Padding = new Avalonia.Thickness(10, 6),
             Child = editRow
         };
-        _editApply.Click += (_, _) => ApplyLiveEdit();
+        _editUiToggle.IsCheckedChanged += (_, _) =>
+        {
+            if (_editUiToggle.IsChecked == true)
+            {
+                _editTarget.Text = "Click a widget or layout";
+                return;
+            }
+            _propertySheet?.Close();
+            ClearLiveSelection();
+            _editTarget.Text = "Turn on to pick a widget or layout and edit its properties";
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && _editSelection is not null)
+            {
+                _propertySheet?.Close();
+                ClearLiveSelection();
+                e.Handled = true;
+            }
+        };
         _host.AddHandler(InputElement.PointerPressedEvent, OnLiveEditPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         var dock = new DockPanel();
@@ -1371,8 +1538,11 @@ public class LiveDesktopAppWindow : Window
             _workspace.Interpreter.Debugger.Paused -= OnDebuggerPaused;
             _effectRunner.StateChanged -= RefreshStateBar;
             _effectRunner.Dispose();
+            // Cancel before completing the queue: completing first can finish ProcessMvuQueueAsync,
+            // which Disposes _lifetimeCts in its finally — then Cancel throws ObjectDisposedException.
+            try { _lifetimeCts.Cancel(); }
+            catch (ObjectDisposedException) { /* already torn down */ }
             _mvuQueue.Writer.TryComplete();
-            _lifetimeCts.Cancel();
         };
 
         _ = Task.Run(() => ProcessMvuQueueAsync(_lifetimeCts.Token));
@@ -1854,12 +2024,16 @@ public class LiveDesktopAppWindow : Window
             msg => EnqueueMvuWork(() => DispatchMessage(msg)));
 
         var rootWidget = _workspace.Interpreter.SendMessage(_instance, "view:dispatch:", _model, dispatchBlock);
+        if (rootWidget is StWidgetNode styledRoot)
+            _workspace.Interpreter.ApplyStyles(_instance, styledRoot);
         var stateText = FormatStateBarText();
 
         void Apply()
         {
             if (_isClosed) return;
             _rebuildAfterRelease = null;
+            if (rootWidget is StWidgetNode renderedRoot)
+                _liveRootNode = renderedRoot;
             // Open/close must not rebuild the page first. A full rebuild on the UI thread
             // stalls the slide, which is what makes the flyout feel like it jumps.
             if (rootWidget is StWidgetNode motionNode && TrySlideFlyout(motionNode))
@@ -1955,10 +2129,17 @@ public class LiveDesktopAppWindow : Window
             }
         }
 
-        if (Dispatcher.UIThread.CheckAccess())
+        void ApplyAndReselect()
+        {
             Apply();
+            if (!_isClosed)
+                RefreshLiveSelectionAfterRender();
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            ApplyAndReselect();
         else
-            Dispatcher.UIThread.Post(Apply);
+            Dispatcher.UIThread.Post(ApplyAndReselect);
     }
 
     /// <summary>
@@ -3647,6 +3828,13 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "RaisedButton":
+            {
+                // HOST_PARITY: RaisedButtonPress — face sinks and the shadow fades while held.
+                control = BuildRaisedButton(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ImageButton":
             {
                 // MAUI ImageButton — image-only hit target (no filled Button chrome).
@@ -4565,48 +4753,265 @@ public class LiveDesktopAppWindow : Window
                 continue;
 
             e.Handled = true;
-            _editSelection = node;
-            var className = node.OriginClass ?? _appClass.Name;
-            if (LiveViewEdit.TryRead(_workspace, className, node.OriginSelector, node.OriginIndex, out var props, out var error))
-            {
-                _editTarget.Text = $"{node.OriginSelector} {props.Kind}";
-                _editText.Text = props.Text;
-                _editBackground.Text = props.BackgroundColor;
-                _editPadding.Text = props.Padding;
-            }
-            else
-            {
-                _editTarget.Text = error ?? "This widget is not in a saved method.";
-            }
+            _editSelection = (node.OriginClass ?? _appClass.Name, node.OriginSelector, node.OriginIndex);
+            var copies = LiveSelectionCopies();
+            _editOccurrence = Math.Max(0, copies.FindIndex(c =>
+                ReferenceEquals(c, control) || c.IsVisualAncestorOf(control) || control.IsVisualAncestorOf(c)));
+            // In-place diffs keep Avalonia controls but replace StWidgetNode instances; resolve to the live tree.
+            var liveNode = ResolveLiveTreeNode(node, _editOccurrence) ?? node;
+            LiveEditMark.SetNode(control, liveNode);
+            var chain = CallChainToUniqueCaller(liveNode);
+            _editCopyOnly = false;
+            ApplyLiveSelectionHighlight();
+            _editTarget.Text = $"{liveNode.Kind} in {liveNode.OriginSelector}";
+            OpenPropertySheet(e.GetPosition(this), copies.Count, chain, IsReturnedWidget(liveNode));
             return;
         }
     }
 
-    private void ApplyLiveEdit()
+    private (string, string, int) OriginOf(StWidgetNode n) => (n.OriginClass ?? _appClass.Name, n.OriginSelector ?? "", n.OriginIndex);
+
+    /// <summary>
+    /// Map a possibly stale mark (from before the last in-place diff) onto the current <see cref="_liveRootNode"/>.
+    /// </summary>
+    private StWidgetNode? ResolveLiveTreeNode(StWidgetNode marked, int occurrence)
     {
-        var node = _editSelection;
-        if (node is null || node.OriginIndex < 0 || string.IsNullOrEmpty(node.OriginSelector))
+        if (_liveRootNode is null)
+            return null;
+        if (FindParentNode(_liveRootNode, marked) is not null || ReferenceEquals(_liveRootNode, marked))
+            return marked;
+        var want = OriginOf(marked);
+        var matches = new List<StWidgetNode>();
+        void Walk(StWidgetNode n)
         {
-            _editTarget.Text = "Click a widget first.";
-            return;
+            if (OriginOf(n) == want)
+                matches.Add(n);
+            foreach (var c in n.Children)
+                Walk(c);
         }
+        Walk(_liveRootNode);
+        if (matches.Count == 0)
+            return null;
+        return matches[Math.Min(Math.Max(0, occurrence), matches.Count - 1)];
+    }
 
-        var className = node.OriginClass ?? _appClass.Name;
-        if (!LiveViewEdit.TryApply(
-                _workspace,
-                className,
-                node.OriginSelector,
-                node.OriginIndex,
-                _editText.Text ?? "",
-                _editBackground.Text ?? "",
-                _editPadding.Text ?? "",
-                out var error))
+    /// <summary>
+    /// The method calls between the nearest caller that is drawn once and <paramref name="node"/>, outermost first.
+    /// Null when a step cannot be pointed at (no parent widget, or the node is not in the rendered tree).
+    /// </summary>
+    private List<LiveWidgetInvocation>? CallChainToUniqueCaller(StWidgetNode node)
+    {
+        if (_liveRootNode is null)
+            return null;
+        var parents = new Dictionary<StWidgetNode, StWidgetNode>(ReferenceEqualityComparer.Instance);
+        var counts = new Dictionary<(string, string, int), int>();
+        void Walk(StWidgetNode n)
         {
-            _editTarget.Text = error ?? "Could not write the widget.";
-            return;
+            var key = OriginOf(n);
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+            foreach (var c in n.Children)
+            {
+                parents[c] = n;
+                Walk(c);
+            }
         }
+        Walk(_liveRootNode);
 
-        _editTarget.Text = $"Saved {node.OriginSelector}";
+        var chain = new List<LiveWidgetInvocation>();
+        var current = node;
+        while (true)
+        {
+            var (cls, sel, _) = OriginOf(current);
+            var root = current;
+            while (parents.TryGetValue(root, out var up) && OriginOf(up).Item1 == cls && OriginOf(up).Item2 == sel)
+                root = up;
+            if (!parents.TryGetValue(root, out var parent) || parent.OriginIndex < 0 || string.IsNullOrEmpty(parent.OriginSelector))
+                return null;
+            var (pCls, pSel, pIdx) = OriginOf(parent);
+            var position = parent.Children.FindIndex(c => ReferenceEquals(c, root));
+            if (position < 0)
+                return null;
+            chain.Add(new LiveWidgetInvocation(cls, sel, new LiveWidgetCallSite(pCls, pSel, pIdx, position, parent.Children.Count)));
+            if (counts.GetValueOrDefault(OriginOf(parent)) <= 1)
+                break;
+            current = parent;
+        }
+        chain.Reverse();
+        return chain;
+    }
+
+    /// <summary>Values that <c>styles</c> rules gave the selected copy in the last render.</summary>
+    private IReadOnlyList<LiveStyledValue> StyledValuesOfSelection()
+    {
+        if (_editSelection is not { } sel || _liveRootNode is null)
+            return [];
+        var matches = new List<StWidgetNode>();
+        void Walk(StWidgetNode n)
+        {
+            if (OriginOf(n) == (sel.ClassName, sel.Selector, sel.Index))
+                matches.Add(n);
+            foreach (var c in n.Children)
+                Walk(c);
+        }
+        Walk(_liveRootNode);
+        if (matches.Count == 0)
+            return [];
+        var node = matches[Math.Min(_editOccurrence, matches.Count - 1)];
+        return node.StyleSources
+            .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => new LiveStyledValue(kv.Key, LiveWidgetSource.FormatLiteral(node.Props.GetValueOrDefault(kv.Key)), kv.Value))
+            .ToList();
+    }
+
+    /// <summary>How many times the rendered screen calls <paramref name="selector"/> (each call draws one copy of its widgets).</summary>
+    private int CopiesOfMethod(string className, string selector)
+    {
+        if (_liveRootNode is null)
+            return 1;
+        var count = 0;
+        void Walk(StWidgetNode n, bool parentInMethod)
+        {
+            var (cls, sel, _) = OriginOf(n);
+            var inMethod = cls == className && sel == selector;
+            if (inMethod && !parentInMethod)
+                count++;
+            foreach (var c in n.Children)
+                Walk(c, inMethod);
+        }
+        Walk(_liveRootNode, false);
+        return Math.Max(1, count);
+    }
+
+    /// <summary>True when <paramref name="node"/> is the widget its method returns, so the caller can send it overrides.</summary>
+    private bool IsReturnedWidget(StWidgetNode node)
+    {
+        var parent = FindParentNode(_liveRootNode, node);
+        return parent is not null && OriginOf(parent) is var (pc, ps, _) && (pc, ps) != (OriginOf(node).Item1, OriginOf(node).Item2);
+    }
+
+    private static StWidgetNode? FindParentNode(StWidgetNode? root, StWidgetNode target)
+    {
+        if (root is null)
+            return null;
+        foreach (var child in root.Children)
+        {
+            if (ReferenceEquals(child, target))
+                return root;
+            var found = FindParentNode(child, target);
+            if (found is not null)
+                return found;
+        }
+        return null;
+    }
+
+    private void OpenPropertySheet(Point clickInWindow, int sharedCount, List<LiveWidgetInvocation>? chain, bool isReturnedWidget)
+    {
+        if (_editSelection is not { } sel)
+            return;
+        var isNew = _propertySheet is null;
+        if (_propertySheet is null)
+        {
+            _propertySheet = new LivePropertySheetWindow(_workspace)
+            {
+                OpenMethod = OpenMethod,
+                CopiesOf = CopiesOfMethod,
+                StyledValues = StyledValuesOfSelection,
+                AppClassName = _appClass.Name
+            };
+            _propertySheet.ScopeChanged += copyOnly =>
+            {
+                _editCopyOnly = copyOnly;
+                ApplyLiveSelectionHighlight();
+            };
+            _propertySheet.Detached += newSelector =>
+            {
+                if (_editSelection is not { } current)
+                    return;
+                _editSelection = (current.ClassName, newSelector, current.Index);
+                _editOccurrence = 0;
+                _editCopyOnly = false;
+                _editTarget.Text = $"Own copy: {newSelector}";
+            };
+            _propertySheet.Closed += (_, _) =>
+            {
+                _propertySheet = null;
+                ClearLiveSelection();
+            };
+            _propertySheet.Flattened += message => Dispatcher.UIThread.Post(() => _editTarget.Text = message);
+        }
+        _propertySheet.Load(sel.ClassName, sel.Selector, sel.Index, sharedCount, chain, isReturnedWidget, _editCopyOnly);
+        if (isNew)
+        {
+            var screen = this.PointToScreen(clickInWindow);
+            _propertySheet.WindowStartupLocation = WindowStartupLocation.Manual;
+            _propertySheet.Position = new PixelPoint(screen.X + 24, Math.Max(0, screen.Y - 40));
+            _propertySheet.Show(this);
+        }
+    }
+
+    private void ClearLiveSelection()
+    {
+        _editSelection = null;
+        foreach (var c in _editHighlighted)
+            AdornerLayer.SetAdorner(c, null);
+        _editHighlighted.Clear();
+        if (_editUiToggle.IsChecked == true)
+            _editTarget.Text = "Click a widget or layout";
+    }
+
+    /// <summary>Every on-screen control built by the selected source widget, outermost wrapper first, in visual order.</summary>
+    private List<Control> LiveSelectionCopies()
+        => _editSelection is { } sel ? LiveCopiesOf(sel) : new List<Control>();
+
+    private List<Control> LiveCopiesOf((string ClassName, string Selector, int Index) sel)
+    {
+        var copies = new List<Control>();
+        if (_host.Child is null)
+            return copies;
+        foreach (var control in _host.Child.GetSelfAndVisualDescendants().OfType<Control>())
+        {
+            var node = LiveEditMark.GetNode(control);
+            if (node is null
+                || node.OriginIndex != sel.Index
+                || !string.Equals(node.OriginSelector, sel.Selector, StringComparison.Ordinal)
+                || !string.Equals(node.OriginClass ?? _appClass.Name, sel.ClassName, StringComparison.Ordinal))
+                continue;
+            // Wrappers (margin borders, gesture hosts) carry the same node as the control inside them.
+            if (copies.Any(h => h.IsVisualAncestorOf(control) || control.IsVisualAncestorOf(h)))
+                continue;
+            copies.Add(control);
+        }
+        return copies;
+    }
+
+    /// <summary>Outline only the clicked copy; the sheet says when a change reaches other copies too.</summary>
+    private void ApplyLiveSelectionHighlight()
+    {
+        foreach (var c in _editHighlighted)
+            AdornerLayer.SetAdorner(c, null);
+        _editHighlighted.Clear();
+        var copies = LiveSelectionCopies();
+        if (copies.Count == 0)
+            return;
+        var selected = copies[Math.Min(_editOccurrence, copies.Count - 1)];
+        AdornerLayer.SetAdorner(selected, new Border
+        {
+            BorderBrush = new SolidColorBrush(Color.Parse("#0A84FF")),
+            BorderThickness = new Avalonia.Thickness(2),
+            Background = new SolidColorBrush(Color.Parse("#160A84FF")),
+            IsHitTestVisible = false
+        });
+        _editHighlighted.Add(selected);
+    }
+
+    /// <summary>After a redraw, move the outline to the new controls and refresh the sheet if the edit came from elsewhere.</summary>
+    private void RefreshLiveSelectionAfterRender()
+    {
+        if (_editSelection is null)
+            return;
+        ApplyLiveSelectionHighlight();
+        if (_propertySheet is { IsEditingText: false } sheet)
+            sheet.Reload();
     }
 
     private void RegisterAnimationTarget(StWidgetNode node, Control control)
@@ -10833,6 +11238,281 @@ public class LiveDesktopAppWindow : Window
         public Avalonia.Point? Origin { get; set; }
         public double StartX { get; set; }
         public Action? SyncChrome { get; set; }
+    }
+
+    /// <summary>
+    /// HOST_PARITY: RaisedButtonPress — a gradient face lifted on a drop shadow.
+    /// While held, the face sinks by 0.75 * depth: and the shadow fades almost away.
+    /// A quick click still plays the whole press; release springs the face back, then
+    /// onTap: dispatches (dispatching first would rebuild the tree mid-spring).
+    /// </summary>
+    private Control BuildRaisedButton(StWidgetNode node)
+    {
+        var faceColor = ParseBrush(GetProp(node, "backgroundColor")) is SolidColorBrush solid
+            ? solid.Color
+            : Color.Parse("#E0E0E0");
+        var ink = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
+            ?? new SolidColorBrush(Color.Parse("#1C1C1E"));
+        var edge = ParseBrush(GetProp(node, "borderColor"))
+            ?? new SolidColorBrush(ShadeRaisedColor(faceColor, -0.35));
+        var depth = Math.Max(0, GetDoubleProp(node, "depth", 4));
+        var pressMs = Math.Max(0, (int)GetDoubleProp(node, "pressAnimationMs", 80));
+        var padding = TryParseThickness(GetProp(node, "padding"), out var padTh)
+            ? padTh
+            : new Avalonia.Thickness(GetDoubleProp(node, "padding", 10));
+        var (dirX, dirY, shadowOn) = RaisedShadowDirection(GetProp(node, "shadowEdges"));
+
+        var face = new Border
+        {
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new Avalonia.RelativePoint(0.5, 0, Avalonia.RelativeUnit.Relative),
+                EndPoint = new Avalonia.RelativePoint(0.5, 1, Avalonia.RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(ShadeRaisedColor(faceColor, 0.25), 0),
+                    new GradientStop(faceColor, 0.5),
+                    new GradientStop(ShadeRaisedColor(faceColor, -0.15), 1)
+                }
+            },
+            BorderBrush = edge,
+            BorderThickness = new Avalonia.Thickness(1),
+            CornerRadius = ParseCornerRadiusProp(GetProp(node, "cornerRadius"), 12),
+            Padding = padding,
+            // Swift (VStack .leading) and Compose (wrapContentWidth) start-align; Stretch would centre a sized face.
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Left),
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            Child = new TextBlock
+            {
+                Text = PropAsString(GetProp(node, "text")) ?? "",
+                Foreground = ink,
+                FontSize = GetDoubleProp(node, "fontSize", 16),
+                FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
+                TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+
+        if (HasFlag(node, "nativePress"))
+            return BuildNativeRaisedButton(node, face, depth, pressMs, dirX, dirY, shadowOn);
+
+        var translate = EnsureTranslateTransform(face);
+        var pressed = 0.0;
+        var generation = 0;
+        void Apply(double p)
+        {
+            pressed = p;
+            translate.X = dirX * depth * 0.75 * p;
+            translate.Y = dirY * depth * 0.75 * p;
+            face.BoxShadow = new BoxShadows(new BoxShadow
+            {
+                OffsetX = dirX * depth * (1 - 0.85 * p),
+                OffsetY = dirY * depth * (1 - 0.85 * p),
+                Blur = Math.Max(0, depth * (1.5 - 1.25 * p)),
+                Spread = 0,
+                Color = Color.FromArgb(shadowOn ? (byte)Math.Round(255 * (0.35 - 0.27 * p)) : (byte)0, 0, 0, 0)
+            });
+        }
+        Task AnimateTo(double target)
+        {
+            var gen = ++generation;
+            var from = pressed;
+            return AnimateDoubleAsync(pressMs, t =>
+            {
+                if (gen != generation || _isClosed) return;
+                var eased = 1 - (1 - t) * (1 - t);
+                Apply(from + (target - from) * eased);
+            });
+        }
+        Apply(0);
+
+        var onTap = GetProp(node, "onTap") ?? node.OnTap;
+        var held = false;
+        var pressTask = Task.CompletedTask;
+        face.PointerPressed += (_, e) =>
+        {
+            if (!face.IsEnabled || IsWidgetDisabled(node))
+                return;
+            if (e.Pointer.Type == PointerType.Mouse && !e.GetCurrentPoint(face).Properties.IsLeftButtonPressed)
+                return;
+            e.Handled = true;
+            e.Pointer.Capture(face);
+            held = true;
+            pressTask = AnimateTo(1);
+        };
+        face.PointerReleased += async (_, e) =>
+        {
+            if (!held)
+                return;
+            held = false;
+            e.Handled = true;
+            var p = e.GetPosition(face);
+            var inside = p.X >= 0 && p.Y >= 0 && p.X <= face.Bounds.Width && p.Y <= face.Bounds.Height;
+            e.Pointer.Capture(null);
+            await pressTask;
+            await AnimateTo(0);
+            if (!inside || _isClosed)
+                return;
+            void DispatchTap()
+            {
+                if (onTap is StBlock tapBlock)
+                    EnqueueMvuWork(() => tapBlock.Value());
+                else if (onTap is Action action)
+                    EnqueueMvuWork(action);
+            }
+            // animateOnTap: plays after the spring-back, then dispatches (the rebuild would cut it short).
+            var tapAnim = GetProp(node, "animateOnTap");
+            if (tapAnim is not null)
+                await PlayWidgetAnimationThen(face, tapAnim, DispatchTap);
+            else
+                DispatchTap();
+        };
+        face.PointerCaptureLost += (_, _) =>
+        {
+            if (!held)
+                return;
+            held = false;
+            _ = AnimateTo(0);
+        };
+        return face;
+    }
+
+    /// <summary>
+    /// HOST_PARITY: RaisedButtonNativePress — nativePress: true wraps the same face in a real
+    /// Avalonia Button: its :pressed pseudo-class drives the sink and shadow through style setters,
+    /// and BoxShadowsTransition / TransformOperationsTransition animate them. Click fires on
+    /// release, so dispatch waits for the spring-back (the MVU rebuild would cut it short).
+    /// </summary>
+    private Control BuildNativeRaisedButton(
+        StWidgetNode node, Border face, double depth, int pressMs, double dirX, double dirY, bool shadowOn)
+    {
+        BoxShadows ShadowAt(double p) => new(new BoxShadow
+        {
+            OffsetX = dirX * depth * (1 - 0.85 * p),
+            OffsetY = dirY * depth * (1 - 0.85 * p),
+            Blur = Math.Max(0, depth * (1.5 - 1.25 * p)),
+            Spread = 0,
+            Color = Color.FromArgb(shadowOn ? (byte)Math.Round(255 * (0.35 - 0.27 * p)) : (byte)0, 0, 0, 0)
+        });
+
+        var duration = TimeSpan.FromMilliseconds(pressMs);
+        face.Classes.Add("raisedFace");
+        face.HorizontalAlignment = HorizontalAlignment.Stretch;
+        face.ClearValue(Border.BoxShadowProperty);
+        face.ClearValue(Visual.RenderTransformProperty);
+        face.Transitions = new Transitions
+        {
+            new BoxShadowsTransition { Property = Border.BoxShadowProperty, Duration = duration, Easing = new CubicEaseOut() },
+            new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = duration, Easing = new CubicEaseOut() }
+        };
+
+        var btn = new Button
+        {
+            Content = face,
+            Padding = new Avalonia.Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Avalonia.Thickness(0),
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Left),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch,
+            IsEnabled = !IsWidgetDisabled(node),
+            ClipToBounds = false
+        };
+        // Local value outranks Fluent's Button:pressed scale(0.98); animateOnTap: spins this group.
+        EnsureTransformGroup(btn);
+        // The template presenter clips to the face bounds and would cut off the drop shadow.
+        btn.Styles.Add(new Style(x => x.OfType<Button>().Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>().Name("PART_ContentPresenter"))
+        {
+            Setters = { new Setter(Visual.ClipToBoundsProperty, false) }
+        });
+
+        var sink = FormattableString.Invariant($"translate({dirX * depth * 0.75:0.##}px,{dirY * depth * 0.75:0.##}px)");
+        // Resting values must come from a style too: a local value would outrank the :pressed setters.
+        btn.Styles.Add(new Style(x => x.OfType<Button>().Descendant().OfType<Border>().Class("raisedFace"))
+        {
+            Setters =
+            {
+                new Setter(Border.BoxShadowProperty, ShadowAt(0)),
+                new Setter(Visual.RenderTransformProperty, Avalonia.Media.Transformation.TransformOperations.Parse("translate(0px,0px)"))
+            }
+        });
+        btn.Styles.Add(new Style(x => x.OfType<Button>().Class(":pressed").Descendant().OfType<Border>().Class("raisedFace"))
+        {
+            Setters =
+            {
+                new Setter(Border.BoxShadowProperty, ShadowAt(1)),
+                new Setter(Visual.RenderTransformProperty, Avalonia.Media.Transformation.TransformOperations.Parse(sink))
+            }
+        });
+        // Fluent repaints its template presenter on hover/press; the face is the only chrome.
+        foreach (var state in new[] { ":pointerover", ":pressed" })
+        {
+            btn.Styles.Add(new Style(x => x.OfType<Button>().Class(state).Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>().Name("PART_ContentPresenter"))
+            {
+                Setters =
+                {
+                    new Setter(Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty, Brushes.Transparent),
+                    new Setter(Avalonia.Controls.Presenters.ContentPresenter.BorderBrushProperty, Brushes.Transparent)
+                }
+            });
+        }
+
+        var onTap = GetProp(node, "onTap") ?? node.OnTap;
+        btn.Click += async (_, _) =>
+        {
+            await Task.Delay(pressMs);
+            if (_isClosed)
+                return;
+            void DispatchTap()
+            {
+                if (onTap is StBlock tapBlock)
+                    EnqueueMvuWork(() => tapBlock.Value());
+                else if (onTap is Action action)
+                    EnqueueMvuWork(action);
+            }
+            var tapAnim = GetProp(node, "animateOnTap");
+            if (tapAnim is not null)
+                await PlayWidgetAnimationThen(btn, tapAnim, DispatchTap);
+            else
+                DispatchTap();
+        };
+        return btn;
+    }
+
+    /// <summary>
+    /// shadowEdges: names the edges that cast shadow (default bottom + right): any of
+    /// top/bottom/left/right, all, or none, as a string, symbol, or #( ) array.
+    /// Opposite edges cancel, so #all is an even halo with no press travel.
+    /// </summary>
+    private static (double X, double Y, bool Visible) RaisedShadowDirection(object? raw)
+    {
+        var text = raw switch
+        {
+            null => "",
+            string s => s,
+            System.Collections.IEnumerable items => string.Join(" ", items.Cast<object?>().Select(i => PropAsString(i) ?? i?.ToString())),
+            _ => PropAsString(raw) ?? raw.ToString() ?? ""
+        };
+        text = text.ToLowerInvariant();
+        if (text.Contains("none"))
+            return (0, 0, false);
+        var all = text.Contains("all");
+        var left = all || text.Contains("left");
+        var right = all || text.Contains("right");
+        var top = all || text.Contains("top");
+        var bottom = all || text.Contains("bottom");
+        if (!left && !right && !top && !bottom)
+            return (1, 1, true);
+        return ((right ? 1 : 0) - (left ? 1 : 0), (bottom ? 1 : 0) - (top ? 1 : 0), true);
+    }
+
+    private static Color ShadeRaisedColor(Color c, double amount)
+    {
+        byte Mix(byte channel) => amount >= 0
+            ? (byte)Math.Clamp((int)Math.Round(channel + (255 - channel) * amount), 0, 255)
+            : (byte)Math.Clamp((int)Math.Round(channel * (1 + amount)), 0, 255);
+        return Color.FromArgb(c.A, Mix(c.R), Mix(c.G), Mix(c.B));
     }
 
     // Only one SwipeView open at a time (MAUI closes siblings).

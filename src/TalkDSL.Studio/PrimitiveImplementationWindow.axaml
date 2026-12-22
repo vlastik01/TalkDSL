@@ -1,0 +1,54 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:avaloniaEdit="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
+        x:Class="TalkDSL.Studio.PrimitiveImplementationWindow"
+        Width="920" Height="640"
+        MinWidth="520" MinHeight="320"
+        Background="#1E1E2E"
+        Foreground="#CDD6F4"
+        WindowStartupLocation="CenterOwner">
+  <DockPanel Margin="10">
+    <TextBlock x:Name="SubtitleText"
+               DockPanel.Dock="Top"
+               Margin="0,0,0,8"
+               FontSize="12"
+               Foreground="#A6ADC8"
+               TextWrapping="Wrap"/>
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+      <Button x:Name="OpenSourceButton"
+              DockPanel.Dock="Right"
+              Content="Open source file"
+              Padding="10,4"
+              FontSize="12"/>
+      <TextBlock x:Name="HintText"
+                 VerticalAlignment="Center"
+                 FontSize="11"
+                 Foreground="#6C7086"
+                 Text="Hosts match the Smalltalk selector, not the primitive symbol. Select a site to read that snippet."/>
+    </DockPanel>
+    <Grid ColumnDefinitions="280,*">
+      <ListBox x:Name="SitesList"
+               Grid.Column="0"
+               FontFamily="Consolas, Menlo, monospace"
+               FontSize="12"
+               Background="#181825"
+               BorderBrush="#313244"
+               BorderThickness="1"
+               Margin="0,0,8,0">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <TextBlock Text="{Binding Display}" Margin="4,2" TextWrapping="Wrap"/>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <avaloniaEdit:TextEditor x:Name="SourceEditor"
+                               Grid.Column="1"
+                               FontFamily="Consolas, Menlo, monospace"
+                               FontSize="13"
+                               IsReadOnly="True"
+                               ShowLineNumbers="False"
+                               Background="#181825"
+                               Foreground="#CDD6F4"/>
+    </Grid>
+  </DockPanel>
+</Window>

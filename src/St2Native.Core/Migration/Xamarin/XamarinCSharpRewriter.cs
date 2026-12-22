@@ -18,6 +18,8 @@ public sealed class XamarinCSharpFileReport
     public bool IsAndroidActivity { get; set; }
     public bool IsIosAppDelegate { get; set; }
     public bool DeclaresAndroidApplication { get; set; }
+    /// <summary>The Android <c>[Application]</c> class was rebased onto <c>MauiApplication</c>.</summary>
+    public bool IsAndroidMauiApplication { get; set; }
     public string? Namespace { get; set; }
     public List<string> DependencyImplementations { get; } = new();
     public List<(string Message, int Line)> ObsoleteApis { get; } = new();
@@ -157,7 +159,7 @@ public static class XamarinCSharpRewriter
         var changes = new List<TextChange>();
         var required = new SortedSet<string>(StringComparer.Ordinal);
 
-        RewriteBaseTypes(root, report, changes, required);
+        RewriteBaseTypes(root, context, report, changes, required);
         RemoveFormsStartupStatements(root, source, report, changes);
         RewriteUsings(root, source, identifiers, changes, renderer: exportRenderers is not null);
         foreach (var (attributeList, view, renderer) in exportRenderers ?? [])
@@ -166,6 +168,8 @@ public static class XamarinCSharpRewriter
             report.HandlerRegistrations.Add((QualifyDeclared(view, root, context), QualifyDeclared(renderer, root, context)));
         }
         RewriteQualifiedPrefixes(root, changes);
+        if (hadForms)
+            QualifyPlatformConfigurationMarkers(root, changes);
         RewriteColors(root, report, changes, required, hadForms);
         CollectGapsAndObsoleteApis(root, report);
 
@@ -177,7 +181,7 @@ public static class XamarinCSharpRewriter
                 required.Add("Microsoft.Maui");
         }
 
-        if (report.IsIosAppDelegate)
+        if (report.IsIosAppDelegate || report.IsAndroidMauiApplication)
         {
             required.Add("Microsoft.Maui");
             required.Add("Microsoft.Maui.Hosting");
@@ -239,7 +243,8 @@ public static class XamarinCSharpRewriter
                 {
                     var simple = LastIdentifier(typeOf.Type);
                     report.DependencyImplementations.Add(
-                        context.DeclaredTypes.TryGetValue(simple, out var full) ? full : typeOf.Type.ToString());
+                        (typeOf.Type is SimpleNameSyntax ? LocalTypeName(root, simple) : null)
+                        ?? (context.DeclaredTypes.TryGetValue(simple, out var full) ? full : typeOf.Type.ToString()));
                 }
             }
         }
@@ -297,16 +302,23 @@ public static class XamarinCSharpRewriter
     private static string QualifyDeclared(string type, CompilationUnitSyntax root, XamarinCSharpContext context)
     {
         var simple = type.Split('.')[^1];
-        var local = root.DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault(c => c.Identifier.ValueText == simple);
-        if (local is not null)
-        {
-            var ns = local.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString();
-            return "global::" + (ns is null ? simple : $"{ns}.{simple}");
-        }
+        if (LocalTypeName(root, simple) is { } local)
+            return "global::" + local;
         return context.DeclaredTypes.TryGetValue(simple, out var full) ? "global::" + full : type;
     }
 
-    private static void RewriteBaseTypes(CompilationUnitSyntax root, XamarinCSharpFileReport report, List<TextChange> changes, SortedSet<string> required)
+    /// <summary>Namespace-qualified name of a class declared in this file (also when another project declares the same name).</summary>
+    private static string? LocalTypeName(CompilationUnitSyntax root, string simple)
+    {
+        var local = root.DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault(c => c.Identifier.ValueText == simple);
+        if (local is null)
+            return null;
+        var ns = local.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString();
+        return ns is null ? simple : $"{ns}.{simple}";
+    }
+
+    private static void RewriteBaseTypes(
+        CompilationUnitSyntax root, XamarinCSharpContext context, XamarinCSharpFileReport report, List<TextChange> changes, SortedSet<string> required)
     {
         foreach (var baseType in root.DescendantNodes().OfType<SimpleBaseTypeSyntax>())
         {
@@ -315,6 +327,7 @@ public static class XamarinCSharpRewriter
             {
                 "FormsAppCompatActivity" or "FormsApplicationActivity" => "MauiAppCompatActivity",
                 "FormsApplicationDelegate" => "MauiUIApplicationDelegate",
+                "Application" when context.ProjectKind == XamarinProjectKind.Android && IsAndroidApplicationClass(baseType) => "MauiApplication",
                 _ => null
             };
             if (replacement is null)
@@ -324,10 +337,18 @@ public static class XamarinCSharpRewriter
             required.Add("Microsoft.Maui");
             if (replacement == "MauiAppCompatActivity")
                 report.IsAndroidActivity = true;
+            else if (replacement == "MauiApplication")
+                report.IsAndroidMauiApplication = true;
             else
                 report.IsIosAppDelegate = true;
         }
     }
+
+    /// <summary>The base type belongs to a class marked <c>[Application]</c> (Android.App.Application, which MAUI replaces).</summary>
+    private static bool IsAndroidApplicationClass(SimpleBaseTypeSyntax baseType) =>
+        baseType.Parent?.Parent is ClassDeclarationSyntax cls
+        && cls.BaseList!.Types.First() == baseType
+        && cls.AttributeLists.SelectMany(a => a.Attributes).Any(a => LastIdentifier(a.Name) is "Application" or "ApplicationAttribute");
 
     private static void RemoveFormsStartupStatements(CompilationUnitSyntax root, SourceText source, XamarinCSharpFileReport report, List<TextChange> changes)
     {
@@ -339,7 +360,8 @@ public static class XamarinCSharpRewriter
                 case InvocationExpressionSyntax invocation:
                 {
                     var callee = invocation.Expression.ToString();
-                    if (callee.EndsWith("Forms.Init", StringComparison.Ordinal) || callee.EndsWith("Forms.SetFlags", StringComparison.Ordinal))
+                    if (callee.EndsWith("Forms.Init", StringComparison.Ordinal) || callee.EndsWith("Forms.SetFlags", StringComparison.Ordinal)
+                        || callee.EndsWith("Calabash.Start", StringComparison.Ordinal))
                         remove = true;
                     else if (callee == "LoadApplication" || callee == "base.LoadApplication")
                     {
@@ -409,7 +431,25 @@ public static class XamarinCSharpRewriter
             return ["Microsoft.Maui.Controls"];
         if (name.StartsWith("Xamarin.Forms.", StringComparison.Ordinal))
             return ["Microsoft.Maui.Controls." + name["Xamarin.Forms.".Length..]];
+        if (name == "Xamarin.CommunityToolkit.Markup" || name.StartsWith("Xamarin.CommunityToolkit.Markup.", StringComparison.Ordinal))
+            return ["CommunityToolkit.Maui.Markup" + name["Xamarin.CommunityToolkit.Markup".Length..]];
         return null;
+    }
+
+    /// <summary>
+    /// <c>On&lt;iOS&gt;()</c> → <c>On&lt;global::Microsoft.Maui.Controls.PlatformConfiguration.iOS&gt;()</c>. In a single project the
+    /// heads' namespaces (<c>App.iOS</c>, <c>App.Android</c>) share the app's assembly, and inside <c>namespace App</c> the
+    /// bare name binds to that namespace instead of the platform type.
+    /// </summary>
+    private static void QualifyPlatformConfigurationMarkers(CompilationUnitSyntax root, List<TextChange> changes)
+    {
+        foreach (var on in root.DescendantNodes().OfType<GenericNameSyntax>())
+        {
+            if (on.Identifier.ValueText != "On" || on.TypeArgumentList.Arguments is not [IdentifierNameSyntax platform]
+                || platform.Identifier.ValueText is not ("iOS" or "Android" or "Windows" or "macOS" or "Tizen"))
+                continue;
+            changes.Add(new TextChange(platform.Span, "global::Microsoft.Maui.Controls.PlatformConfiguration." + platform.Identifier.ValueText));
+        }
     }
 
     private static void RewriteQualifiedPrefixes(CompilationUnitSyntax root, List<TextChange> changes)
@@ -493,6 +533,8 @@ public static class XamarinCSharpRewriter
                 report.Gaps.Add(("`Application.Current.Properties` was removed in MAUI. Use `Preferences` (Microsoft.Maui.Storage).", LineOf(access)));
             else if (receiver == "DependencyService" && member.StartsWith("Get", StringComparison.Ordinal))
                 report.UsesDependencyServiceGet = true;
+            else if (member == "EnableCollectionSynchronization" && receiver.EndsWith("BindingBase", StringComparison.Ordinal))
+                report.Gaps.Add(("`BindingBase.EnableCollectionSynchronization` compiles in MAUI, but `CollectionView` ignores it: changing the collection off the UI thread shows duplicate or missing items on iOS. Make the changes on the UI thread (`MainThread.InvokeOnMainThreadAsync`).", LineOf(access)));
             else if (receiver == "LayoutOptions" && member.EndsWith("AndExpand", StringComparison.Ordinal))
                 report.ObsoleteApis.Add(($"`LayoutOptions.{member}` still compiles in MAUI but StackLayout expansion is obsolete (use a `Grid`).", LineOf(access)));
         }
@@ -572,7 +614,8 @@ public static class XamarinCSharpRewriter
     private static void InsertCreateMauiApp(CompilationUnitSyntax root, SourceText source, XamarinCSharpContext context, List<TextChange> changes)
     {
         var cls = root.DescendantNodes().OfType<ClassDeclarationSyntax>()
-            .FirstOrDefault(c => c.BaseList?.Types.Any(t => LastIdentifier(t.Type) == "FormsApplicationDelegate") == true);
+            .FirstOrDefault(c => c.BaseList?.Types.Any(t => LastIdentifier(t.Type) == "FormsApplicationDelegate"
+                || (t is SimpleBaseTypeSyntax s && context.ProjectKind == XamarinProjectKind.Android && LastIdentifier(s.Type) == "Application" && IsAndroidApplicationClass(s))) == true);
         if (cls is null || cls.Members.OfType<MethodDeclarationSyntax>().Any(m => m.Identifier.ValueText == "CreateMauiApp"))
             return;
 

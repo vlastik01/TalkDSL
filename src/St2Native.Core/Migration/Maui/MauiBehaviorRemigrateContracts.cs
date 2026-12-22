@@ -1811,6 +1811,54 @@ public static class MauiBehaviorRemigrateContracts
                 "ModalLayer new"
             ],
             ["booking"]),
+        new(
+            "SKCanvasView",
+            [
+                "backgroundColor: #transparent",
+                "borderThickness: 0"
+            ],
+            []),
+        new(
+            "HorizontalListView",
+            [
+                "orientation: #horizontal",
+                "galleryPhotos"
+            ],
+            []),
+        new(
+            "BorderlessEntryEffect",
+            [
+                "TextField new",
+                "borderThickness: 0"
+            ],
+            []),
+        new(
+            "MultilineButtonEffect",
+            [
+                "Button new",
+                "Start Smart Shopping"
+            ],
+            []),
+        new(
+            "TouchEffect",
+            [
+                "onTap:"
+            ],
+            []),
+        new(
+            "XamarinMergedDictionaries",
+            [
+                "#2F4B66",
+                "BrandonGrotesque"
+            ],
+            []),
+        new(
+            "MaterialFrame",
+            [
+                "Card new",
+                "imageUrl"
+            ],
+            []),
         // ShellFlyoutSample look (Flyout + Hamburger + hierarchy cards) is locked by
         // sibling ShellFlyoutSampleLogicTests + BundledResolvedGaps/AppShell.md catalog fill.
         // DisplayAlert / ActionSheet / Prompt: catalog fill locked by

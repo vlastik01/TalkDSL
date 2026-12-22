@@ -476,6 +476,105 @@ public static class TalkDSLRuntime
 
     public static long NowDateTimeTicks(object? value) => DateTime.Now.Ticks;
 
+    public static long NowUnixSeconds(object? value) => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+    public static object? ParseJson(object? value)
+    {
+        var text = AsString(value);
+        var i = 0;
+        try { return ParseJsonValue(text, ref i); }
+        catch (Exception) { return null; }
+    }
+
+    static void SkipJsonWhitespace(string t, ref int i)
+    {
+        while (i < t.Length && char.IsWhiteSpace(t[i])) i++;
+    }
+
+    static object? ParseJsonValue(string t, ref int i)
+    {
+        SkipJsonWhitespace(t, ref i);
+        if (i >= t.Length) return null;
+        var c = t[i];
+        if (c == '{')
+        {
+            var dict = new Dictionary<string, object?>(StringComparer.Ordinal);
+            i++;
+            SkipJsonWhitespace(t, ref i);
+            if (i < t.Length && t[i] == '}') { i++; return dict; }
+            while (i < t.Length)
+            {
+                SkipJsonWhitespace(t, ref i);
+                var key = ParseJsonString(t, ref i);
+                SkipJsonWhitespace(t, ref i);
+                i++;
+                dict[key] = ParseJsonValue(t, ref i);
+                SkipJsonWhitespace(t, ref i);
+                if (i < t.Length && t[i] == ',') { i++; continue; }
+                i++;
+                break;
+            }
+            return dict;
+        }
+        if (c == '[')
+        {
+            var list = new List<object?>();
+            i++;
+            SkipJsonWhitespace(t, ref i);
+            if (i < t.Length && t[i] == ']') { i++; return list; }
+            while (i < t.Length)
+            {
+                list.Add(ParseJsonValue(t, ref i));
+                SkipJsonWhitespace(t, ref i);
+                if (i < t.Length && t[i] == ',') { i++; continue; }
+                i++;
+                break;
+            }
+            return list;
+        }
+        if (c == '"') return ParseJsonString(t, ref i);
+        if (string.CompareOrdinal(t, i, "true", 0, 4) == 0) { i += 4; return true; }
+        if (string.CompareOrdinal(t, i, "false", 0, 5) == 0) { i += 5; return false; }
+        if (string.CompareOrdinal(t, i, "null", 0, 4) == 0) { i += 4; return null; }
+        var start = i;
+        while (i < t.Length && "+-0123456789.eE".IndexOf(t[i]) >= 0) i++;
+        var number = t[start..i];
+        if (long.TryParse(number, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var whole))
+            return whole is >= int.MinValue and <= int.MaxValue ? (int)whole : whole;
+        return double.Parse(number, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    static string ParseJsonString(string t, ref int i)
+    {
+        var sb = new System.Text.StringBuilder();
+        i++;
+        while (i < t.Length)
+        {
+            var c = t[i++];
+            if (c == '"') break;
+            if (c == '\\' && i < t.Length)
+            {
+                var n = t[i++];
+                switch (n)
+                {
+                    case 'n': sb.Append('\n'); break;
+                    case 'r': sb.Append('\r'); break;
+                    case 't': sb.Append('\t'); break;
+                    case 'b': sb.Append('\b'); break;
+                    case 'f': sb.Append('\f'); break;
+                    case 'u' when i + 4 <= t.Length:
+                        sb.Append((char)Convert.ToInt32(t.Substring(i, 4), 16));
+                        i += 4;
+                        break;
+                    default: sb.Append(n); break;
+                }
+                continue;
+            }
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
     public static string NowMonthName(object? value)
         => DateTime.Now.ToString("MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
 
@@ -2497,6 +2596,10 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"new TalkDSLSymbol({CSharpCodegenHelpers.EscapeString(symbol)})";
         }
 
+        // Quoted symbol literal `#'api-key'`
+        if (expr.Length > 3 && expr[0] == '#' && IsSingleStringLiteral(expr[1..]))
+            return $"new TalkDSLSymbol({CSharpCodegenHelpers.EscapeString(UnescapeSmalltalkString(expr[2..^1]))})";
+
         // Numeric literal
         if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))
             return intVal.ToString(CultureInfo.InvariantCulture);
@@ -2702,6 +2805,10 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "currentIdiom") return $"TalkDSLRuntime.CurrentIdiom({csReceiver})";
         if (selector == "nowDateTimeDisplay") return $"TalkDSLRuntime.NowDateTimeDisplay({csReceiver})";
         if (selector == "nowDateTimeTicks") return $"TalkDSLRuntime.NowDateTimeTicks({csReceiver})";
+        if (selector == "nowUnixSeconds") return $"TalkDSLRuntime.NowUnixSeconds({csReceiver})";
+        if (selector == "parseJson") return $"TalkDSLRuntime.ParseJson({csReceiver})";
+        if (selector == "isNullOrEmpty") return $"string.IsNullOrEmpty(({csReceiver})?.ToString())";
+        if (selector == "isNullOrWhiteSpace") return $"string.IsNullOrWhiteSpace(({csReceiver})?.ToString())";
         if (selector == "nowMonthName") return $"TalkDSLRuntime.NowMonthName({csReceiver})";
         if (selector == "nowLongDate") return $"TalkDSLRuntime.NowLongDate({csReceiver})";
         if (selector == "mauiTabbedNamedColors") return "TalkDSLRuntime.MauiTabbedNamedColors()";
@@ -2717,7 +2824,7 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "isError") return $"TalkDSLRuntime.IsError({csReceiver})";
         if (selector == "error") return $"TalkDSLRuntime.ErrorValue({csReceiver})";
         if (selector == "zero" && rawReceiver != "super") return $"TalkDSLRuntime.MonadZero({csReceiver})";
-        if (CSharpCodegenHelpers.WidgetFlagSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetFlag(selector))
+        if (CSharpCodegenHelpers.WidgetFlagSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetFlag(selector) || WidgetPropertyMethods.IsFlag(selector))
             return $"TalkDSLRuntime.WidgetFlag({csReceiver}, {CSharpCodegenHelpers.EscapeString(selector)})";
 
         if (rawReceiver == "Screen")
@@ -2781,7 +2888,7 @@ internal sealed class CSharpMethodBodyTranspiler
 
         if (forceWidgetProps
             && csArgs.Count == 1
-            && (CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+            && (CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector) || WidgetPropertyMethods.IsProp(selector))
             && recvTrim is not "self" and not "super")
             return $"TalkDSLRuntime.WidgetProp({recvCs}, {CSharpCodegenHelpers.EscapeString(selector.TrimEnd(':'))}, {csArgs[0]})";
 
@@ -2948,7 +3055,7 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"TalkDSLRuntime.WidgetSetChild({recvCs}, 0, {csArgs[0]})";
         if (selector == "detail:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.WidgetSetChild({recvCs}, 1, {csArgs[0]})";
-        if ((CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+        if ((CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector) || WidgetPropertyMethods.IsProp(selector))
             && csArgs.Count == 1
             && recvTrim is not "self" and not "super")
             return $"TalkDSLRuntime.WidgetProp({recvCs}, {CSharpCodegenHelpers.EscapeString(selector.TrimEnd(':'))}, {csArgs[0]})";
@@ -3285,6 +3392,9 @@ internal sealed class CSharpMethodBodyTranspiler
             }
 
             while (i < text.Length && !char.IsWhiteSpace(text[i]) && text[i] is not ('(' or ')' or '[' or ']' or '{' or '}'))
+                i++;
+            // Lone ')' / ']' / '}' must advance — otherwise empty tokens forever → OOM.
+            if (i == start)
                 i++;
 
             tokens.Add(text[start..i]);

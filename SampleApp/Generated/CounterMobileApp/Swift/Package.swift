@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "CounterMobileApp",
-    platforms: [.iOS(.v16), .macOS(.v13)],
+    platforms: [.iOS(.v16), .macOS(.v14)],
     products: [.executable(name: "CounterMobileApp", targets: ["CounterMobileApp"])],
     dependencies: [
         .package(path: "../../../../interop/SwiftCryptoKitWrapper"),

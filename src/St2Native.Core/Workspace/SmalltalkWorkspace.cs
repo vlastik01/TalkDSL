@@ -65,6 +65,7 @@ public class SmalltalkWorkspace
         }
 
         Interpreter.ReloadDefinitions(Classes, AllMethods);
+        WidgetPropertyMethods.Register(AllMethods);
 
         var prevActiveName = ActiveProject?.ProjectClassName;
         DiscoveredProjects.Clear();
@@ -167,7 +168,12 @@ public class SmalltalkWorkspace
     {
         if (string.IsNullOrEmpty(method.FilePath) || !File.Exists(method.FilePath))
             return;
+        if (!LooksLikeCompleteMethod(newMethodSource))
+            throw new InvalidOperationException(
+                $"Refusing to save {method.ClassName}>>{method.Selector}: " +
+                "edited text is not a complete method (would corrupt the .st file).");
 
+        method = CurrentNodeFor(method);
         var fullFileText = File.ReadAllText(method.FilePath);
         var updatedFileText = fullFileText[..method.StartOffset]
                             + newMethodSource
@@ -186,6 +192,7 @@ public class SmalltalkWorkspace
     /// </summary>
     public void SaveMethodSources(IReadOnlyList<(MethodNode Method, string Source)> updates, bool rebuildTargets = true)
     {
+        updates = updates.Select(u => (CurrentNodeFor(u.Method), u.Source)).ToList();
         foreach (var group in updates.GroupBy(u => u.Method.FilePath))
         {
             if (string.IsNullOrEmpty(group.Key) || !File.Exists(group.Key))
@@ -193,9 +200,10 @@ public class SmalltalkWorkspace
             var text = File.ReadAllText(group.Key);
             foreach (var update in group.OrderByDescending(u => u.Method.StartOffset))
             {
-                if (update.Method.StartOffset < 0 || update.Method.EndOffset > text.Length ||
-                    update.Method.EndOffset < update.Method.StartOffset)
-                    continue;
+                if (!LooksLikeCompleteMethod(update.Source))
+                    throw new InvalidOperationException(
+                        $"Refusing to save {update.Method.ClassName}>>{update.Method.Selector}: " +
+                        "edited text is not a complete method (would corrupt the .st file).");
                 text = text[..update.Method.StartOffset] + update.Source + text[update.Method.EndOffset..];
             }
             File.WriteAllText(group.Key, text);
@@ -205,6 +213,45 @@ public class SmalltalkWorkspace
         if (rebuildTargets)
             RebuildAllTargets();
         MethodsSaved?.Invoke();
+    }
+
+    /// <summary>
+    /// Callers may hold a <see cref="MethodNode"/> from before the last reload, whose offsets
+    /// no longer point at it. Map it to the node of the current parse; refuse when the
+    /// method's text itself changed, since the edit was made against the old text.
+    /// </summary>
+    private MethodNode CurrentNodeFor(MethodNode method)
+    {
+        if (SpanStillMatches(File.ReadAllText(method.FilePath), method))
+            return method;
+        TryReloadIfSourcesChanged();
+        var current = AllMethods.FirstOrDefault(m =>
+            m.ClassName == method.ClassName
+            && m.IsClassSide == method.IsClassSide
+            && m.Selector == method.Selector
+            && m.FilePath == method.FilePath);
+        if (current is not null
+            && string.Equals(current.RawSource, method.RawSource, StringComparison.Ordinal)
+            && SpanStillMatches(File.ReadAllText(current.FilePath), current))
+            return current;
+        throw new InvalidOperationException(
+            $"Refusing to save {method.ClassName}>>{method.Selector}: " +
+            "it changed since it was opened. Reload it and try again.");
+    }
+
+    /// <summary>The parsed span must still hold the method text it was parsed from.</summary>
+    private static bool SpanStillMatches(string fileText, MethodNode method)
+        => method.StartOffset >= 0
+           && method.EndOffset <= fileText.Length
+           && method.EndOffset > method.StartOffset
+           && string.Equals(fileText[method.StartOffset..method.EndOffset], method.RawSource, StringComparison.Ordinal);
+
+    private static bool LooksLikeCompleteMethod(string source)
+    {
+        var t = source.TrimEnd();
+        if (t.Length < 4 || t[^1] != ']')
+            return false;
+        return t.Contains(">>", StringComparison.Ordinal);
     }
 
     public (bool Success, string? SavedClassName, string? Error) SaveClassDefinition(ClassNode cls, string newClassSource)
@@ -338,6 +385,35 @@ public class SmalltalkWorkspace
             m.IsClassSide == parsed.IsClassSide &&
             string.Equals(m.Selector, parsed.Selector, StringComparison.Ordinal));
         return (true, created, null);
+    }
+
+    /// <summary>
+    /// Define <c>selector</c> as a widget property on <paramref name="className"/>. A class of this
+    /// project receives the method in its own file; a built-in class gets an extension method appended
+    /// to <paramref name="fallbackFile"/> (the file of the method that sends it).
+    /// </summary>
+    public (bool Success, string? Error) DefineWidgetProperty(string className, string selector, string fallbackFile)
+    {
+        var source = WidgetPropertyMethods.PropMethodSource(className, selector);
+        var own = Classes.FirstOrDefault(c => string.Equals(c.Name, className, StringComparison.Ordinal));
+        if (own is not null && !string.IsNullOrEmpty(own.FilePath) && File.Exists(own.FilePath))
+        {
+            var (ok, _, error) = CreateMethod(own, source);
+            return (ok, error);
+        }
+
+        if (!BuiltInClassCatalog.All.Any(c => c.Name == className))
+            return (false, $"Class '{className}' is not part of this project.");
+        if (AllMethods.Any(m => m.ClassName == className && !m.IsClassSide && m.Selector == selector))
+            return (false, $"{className}>>{selector} already exists.");
+        if (string.IsNullOrEmpty(fallbackFile) || !File.Exists(fallbackFile))
+            return (false, "No source file to hold the new method.");
+
+        var text = File.ReadAllText(fallbackFile);
+        File.WriteAllText(fallbackFile, text.TrimEnd() + "\n\n" + source + "\n");
+        Reload();
+        RebuildAllTargets();
+        return (true, null);
     }
 
     public void RebuildAllTargets()

@@ -135,7 +135,7 @@
       <p class="subtitle">
         Get started with the Smalltalk System Browser, interactive step debugger, Transcript &amp; execution trace,
         async MVU multitasking (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>), SplitView-backed
-        <code>Flyout</code>, F#-style computation expressions, .NET MAUI (XAML + MVVM / <code>FlyoutPage</code>)
+        <code>Flyout</code>, F#-style computation expressions, .NET MAUI (XAML or C# views + MVVM / <code>FlyoutPage</code>)
         migration with deterministic vs. agent routing, declarative project extraction, NuGet desktop interop,
         and runnable native targets.
       </p>
@@ -154,6 +154,7 @@
       <a href="#quickstart">1. Quick Start</a>
       <a href="#browser-workflow">2. TalkDSL.Studio</a>
       <a href="#live-and-hosts">Live, widgets &amp; hosts</a>
+      <a href="#live-styles">Styles, flatten &amp; property sheet</a>
       <a href="#debugging">3. Debugging &amp; Trace</a>
       <a href="#flyout-dsl">4. Flyout DSL</a>
       <a href="#async-mvu">5. Async MVU &amp; Multitasking</a>
@@ -200,7 +201,7 @@ dotnet run --project src/St2Native.Cli -- SampleApp AsyncTimerApp
 dotnet run --project src/St2Native.Cli -- eval SampleApp "PricingEngine calculateTotalFor: 100 taxRate: 0.08"
 dotnet run --project src/St2Native.Cli -- eval --trace SampleApp "(CounterApp new) update: #increment model: (CounterApp new init)"
 
-# Migrate a .NET MAUI (XAML + MVVM) app into TalkDSL MVU DSL and build native targets
+# Migrate a .NET MAUI (XAML or C# views + MVVM) app into TalkDSL MVU DSL and build native targets
 dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMaui ./TaskCounterMaui-TalkDSL --build
 
 # Deterministic FlyoutPage sample (promoted when verification gate passes)
@@ -217,7 +218,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
         <li><strong>Create &amp; Edit Code In-Place:</strong> Use <strong>+ Class</strong>, <strong>+ Protocol</strong> (confirm with <code>Enter</code>, cancel with <code>Esc</code>), and <strong>+ Method</strong> to scaffold new items directly in the <strong>Smalltalk Source (.st)</strong> editor. Press <code>Ctrl+S</code> (or <code>Cmd+S</code>) to save surgically back to disk and automatically rebuild generated targets.</li>
         <li><strong>Evaluate &amp; Step in Workspace:</strong> Open the <strong>Workspace (Print It: Ctrl+P)</strong> tab, highlight any expression (or leave unselected to run the full buffer), and press <code>Ctrl+P</code> / <code>Cmd+P</code> to evaluate and insert <code>"=&gt; result"</code> inline, or click <strong>Debug It (Ctrl+D)</strong> / press <code>Ctrl+D</code> / <code>Cmd+D</code> to step through it line by line.</li>
         <li><strong>Run an MVU App Live:</strong> Click <strong>&#9654; Run Desktop App</strong> in the top toolbar to launch the currently selected <code>SmalltalkMVUApp</code> subclass (or the active project's <code>#entryClass</code> such as <code>CounterApp</code>, <code>TodoApp</code>, <code>AsyncDemoApp</code>, or <code>AsyncTimerApp</code>) in a live interactive window with a real-time model state, queued action, and active <code>Tasks</code> / <code>Subs</code> status bar. This window is the interpreter. A phone or emulator runs an emitted native build instead — see <a href="#live-and-hosts">Live, widgets &amp; hosts</a>.</li>
-        <li><strong>Import a .NET MAUI App:</strong> Click <strong>Import MAUI...</strong> in the top toolbar to pick a MAUI project folder. TalkDSL converts its XAML pages and MVVM ViewModels into a new TalkDSL workspace, loads it directly into the browser, and displays <code>MIGRATION_REPORT.md</code> (and <code>FLYOUT_ROUTE.md</code> when a <code>FlyoutPage</code> is present) in the <strong>Transcript &amp; Trace</strong> tab.</li>
+        <li><strong>Import a .NET MAUI App:</strong> Click <strong>Import MAUI...</strong> in the top toolbar to pick a MAUI project folder. TalkDSL converts its XAML pages, C#-built pages, and MVVM ViewModels into a new TalkDSL workspace, loads it directly into the browser, and displays <code>MIGRATION_REPORT.md</code> (and <code>FLYOUT_ROUTE.md</code> when a <code>FlyoutPage</code> is present) in the <strong>Transcript &amp; Trace</strong> tab.</li>
         <li><strong>Resume a Halted Android Device:</strong> Emulator builds call <code>TalkDSLDevInspector.connect()</code> at startup (default host <code>10.0.2.2:5199</code> — the emulator’s loopback to the host; override with <code>--inspector-host=&lt;ip&gt;</code> on JVM / pass the LAN IP from Android). When halted, click <strong>&#9654; Resume Device</strong> in <code>TalkDSL.Studio</code>. If the browser is offline, <code>halt</code> logs and returns instead of hanging. <code>KotlinEmitter</code> turns <code>self halt</code> into <code>TalkDSLDevInspector.halt(...)</code> with source file/line comments.</li>
         <li><strong>Inspect Extraction &amp; Native Code:</strong> Open <strong>Project Extraction Manifest</strong> to see included vs. pruned classes/methods, required libraries, and async runtime detection, or inspect <strong>Extracted Swift</strong>, <strong>Extracted Kotlin</strong>, <strong>Extracted C# Desktop (JIT)</strong>, and <strong>Extracted C# NativeAOT</strong>.</li>
       </ol>
@@ -270,6 +271,124 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
         <li><strong>Save outside the browser</strong> (another editor, or an assistant) is watched by <code>StSourceWatcher</code>. After about 200ms of quiet, the browser reloads every <code>.st</code> file outside <code>Generated/</code>, <code>bin/</code>, and <code>obj/</code> and redraws the Live window from the current model. <code>init</code> is not run again. If the browser editor has unsaved keystrokes, or the visual designer is dirty, that buffer is left as it is and the Live window still switches to the files on disk. The status line says which happened.</li>
         <li><strong>Several files in one sweep</strong> collapse into a single reload when each write arrives within 200ms of the previous one. A longer gap reloads in the middle, so the window can briefly run a new method beside an old one, or parse a file that is still being written. The next quiet reload replaces that image. The reload only reads <code>.st</code> files. It does not rewrite them.</li>
       </ul>
+      <h3>Edit widget properties in the running app</h3>
+      <p>
+        Turn on <strong>Edit UI</strong> in the Live window bar, then click a widget or a layout. A blue outline marks it,
+        and a <strong>Properties</strong> window opens beside it. The window shows the widget kind, the method that builds it
+        (<code>Class &gt;&gt; selector</code>), and the messages its cascade sends. <strong>Open method</strong> shows that method in the browser.
+        Taps go to the editor while <strong>Edit UI</strong> is on; turn it off to use the app again. <code>Esc</code> closes the sheet.
+      </p>
+      <ul>
+        <li><strong>Change a value</strong> and press <code>Enter</code>, or move focus away. Only that one message is rewritten in the <code>.st</code> file. Comments and the rest of the method keep their layout. The save reloads the workspace, and the app redraws with its model kept.</li>
+        <li><strong>Colors</strong> (<code>backgroundColor:</code>, <code>textColor:</code>, any key ending in <code>Color</code>) have a swatch beside the value. Click it for a palette, a color spectrum, and a hex field. The new color is saved as <code>'#RRGGBB'</code> when the palette closes. A swatch marked <em>ƒ</em> means the value is computed in code; picking a color replaces it.</li>
+        <li><strong>Empty a value</strong> or click <strong>✕</strong> to remove the message. Flags such as <code>bold</code> are check boxes.</li>
+        <li><strong>Add property</strong> lists the styling, sizing, layout, typography, and content selectors that the widget class and its superclasses accept and that the cascade does not set yet.</li>
+        <li><strong>Values are Smalltalk code</strong>, with two conveniences. A hex color typed into a color property (<code>#3ECC64</code>) becomes the string <code>'#3ECC64'</code>. Plain words in <code>text:</code>, <code>placeholder:</code>, <code>title:</code>, <code>fontFamily:</code>, and <code>source:</code> are quoted. Start a value with <code>(</code> to keep it an expression there. Named colors are symbols without quotes (<code>#yellow</code>, <code>#white</code>); <code>'#yellow'</code> is read as a hex string and ignored.</li>
+        <li><strong>What the sheet does not edit:</strong> children (<code>add:</code>), event blocks, multi-keyword messages, and methods that build widgets inside loops or conditionals outside the returned tree. Those show a message pointing to the browser.</li>
+      </ul>
+
+      <h4 id="live-edit-where">Where an edit is saved</h4>
+      <p>
+        Each value is edited <strong>where it is written</strong>. When a widget gets a property from a helper parameter,
+        the sheet follows the parameter back through the callers until it reaches the literal, shows that value, and saves
+        the change there. Method signatures are not rewritten. A note under each row says where the value lives and how
+        many on-screen copies the change reaches.
+      </p>
+      <table>
+        <tr><th>How the value is written</th><th>Example</th><th>The sheet shows / saves</th></tr>
+        <tr><td>Literal in the widget's method</td><td><code>width: 60</code> in <code>counterButton:</code></td><td><code>60</code>, saved in <code>counterButton:</code> · "changes 4 copies"</td></tr>
+        <tr><td>Helper parameter</td><td><code>backgroundColor: face</code></td><td>The caller's argument, <code>face: '#FBC02D'</code> in <code>counterCard:</code> · "set in counterCard: as face:"</td></tr>
+        <tr><td>Parameter of a parameter</td><td><code>Card backgroundColor: cardColor</code></td><td><code>face: '#E1C3C3'</code> in <code>view:dispatch:</code>, so only that card changes</td></tr>
+        <tr><td>Override where the helper is called</td><td><code>((self counterCard: …) margin: '0,4,0,0'; yourself)</code></td><td>Edited at that call</td></tr>
+        <tr><td>Computed in code</td><td><code>text: count asString</code>, or a parameter fed by <code>(model at: #n)</code></td><td>Purple; an edit is refused with "open the method"</td></tr>
+        <tr><td>Set by a <code>styles</code> rule</td><td><code>rule: 'Card RaisedButton' set: #{ #fontSize -&gt; 22 }</code></td><td>Under <strong>From styles</strong>; editing changes the rule (see <a href="#live-styles">Styles</a>)</td></tr>
+      </table>
+      <p>
+        A value passed in by a caller is changed, not removed, so its <strong>✕</strong> is hidden.
+        When several copies are on screen, the sheet also offers <strong>Change: Where it's written / Only this one</strong>.
+        <strong>Where it's written</strong> is the default. <strong>Only this one</strong> is the explicit escape hatch:
+      </p>
+      <ul>
+        <li>If the clicked widget is what its helper returns and that helper's caller is drawn once (a card added by <code>view:dispatch:</code>), the value is saved as an override at that call: <code>add: ((self counterCard: …) cornerRadius: 8; yourself)</code>. Such values are marked <strong>●</strong>; their <strong>✕</strong> removes the override.</li>
+        <li>Otherwise it threads a new argument named after the property through each helper on the way down, so only this copy gets the value. This <em>does</em> change those method signatures; the tooltip says which. Prefer <a href="#live-flatten">Flatten</a> when you want a copy you can edit freely.</li>
+        <li>Widgets drawn in a loop (<code>collect:</code>, <code>do:</code>) cannot be singled out.</li>
+      </ul>
+
+      <h4 id="live-flatten">Flatten a helper call into the page</h4>
+      <p>
+        Helpers such as <code>counterCard:</code> act like functions: the page sees one call, not the widgets inside it.
+        That is usually what you want, but sometimes one copy should become independent. When the clicked widget is drawn
+        by a helper, the sheet shows <strong>Flatten into view:</strong> (or whichever method makes the call).
+        It replaces that one <code>self counterCard: …</code> call with the helper's widget expression, arguments substituted
+        for parameters:
+      </p>
+      <pre>add: (self counterCard: (model at: #nativeCount) increment: #nativeIncrement …
+        face: '#3ECC64' radius: 60 rowRadius: 15 countSize: 22);
+
+"becomes"
+
+add: (Card new
+        padding: 16;
+        cornerRadius: 60;
+        backgroundColor: '#3ECC64';
+        add: (HorizontalStack new
+            add: (Label new text: (model at: #nativeCount) asString; fontSize: 22; …);
+            add: (self counterButton: '+' face: '#FBC02D' … msg: #nativeIncrement …);
+            yourself);
+        …
+        yourself);</pre>
+      <ul>
+        <li>The screen draws the same tree before and after. The other calls keep using the helper, and the helper is not deleted. Overrides sent at the call (<code>margin: …; yourself</code>) stay.</li>
+        <li>It flattens one level. Nested helpers (<code>counterButton:</code> above) are still calls; click one of those buttons and flatten again to go a level deeper.</li>
+        <li>Only helpers whose body is a single <code>^ expression</code> on the same class are flattened. A helper with temporaries or several statements, or a block parameter with the same name as a helper parameter, is refused with a message.</li>
+        <li>After flattening, a change to the helper no longer reaches the flattened copy. Shared looks can stay in <a href="#live-styles"><code>styles</code></a>, which match flattened widgets the same way.</li>
+      </ul>
+
+      <h4 id="live-styles">Styles: properties by parent, kind, and class (CSS-like)</h4>
+      <p>
+        An app can return a style sheet from <code>styles</code>. After <code>view:dispatch:</code> builds the tree, each rule
+        sets its properties on the widgets its selector matches, so a widget's look can depend on where it sits, like CSS in HTML.
+      </p>
+      <pre>MyawsomeappApp &gt;&gt; styles [
+    &lt;protocol: 'ui-styles'&gt;
+    ^ StyleSheet new
+        rule: 'Card RaisedButton' set: #{ #depth -&gt; 6. #fontSize -&gt; 22. #bold -&gt; true };
+        rule: 'HorizontalStack &gt; RaisedButton' set: #{ #width -&gt; 60 };
+        rule: 'counterCard: Label' set: #{ #alignment -&gt; #end };
+        rule: 'RaisedButton.danger' set: #{ #foregroundColor -&gt; #white };
+        rule: 'VerticalStack &gt; Card:first' set: #{ #margin -&gt; '0,4,0,0' };
+        yourself
+]</pre>
+      <table>
+        <tr><th>Selector</th><th>Matches</th></tr>
+        <tr><td><code>RaisedButton</code>, <code>*</code></td><td>Every widget of that kind (exact kind, no subclasses), or every widget</td></tr>
+        <tr><td><code>Card RaisedButton</code></td><td>A button anywhere inside a card</td></tr>
+        <tr><td><code>HorizontalStack &gt; RaisedButton</code></td><td>A button that is a direct child of a stack</td></tr>
+        <tr><td><code>.danger</code></td><td>Widgets with <code>styleClass: #danger</code> (several names: <code>styleClass: 'danger big'</code>)</td></tr>
+        <tr><td><code>counterCard: Label</code></td><td>Labels drawn by <code>counterCard:</code> or inside a widget it drew. A lowercase name is a method; a unary method is written without the colon</td></tr>
+        <tr><td><code>:first</code>, <code>:last</code>, <code>:nth(2)</code></td><td>Position among the parent's children (1-based for <code>nth</code>)</td></tr>
+        <tr><td><code>A, B</code></td><td>Either selector</td></tr>
+      </table>
+      <p>Which value wins, highest first:</p>
+      <ol>
+        <li>A value written on the widget, or added where its helper is called. A rule never overrides it.</li>
+        <li>The more specific rule: classes, positions, and method names count before widget kinds.</li>
+        <li>The later rule, when two are equally specific.</li>
+      </ol>
+      <ul>
+        <li>In the property sheet, values from rules are listed under <strong>From styles</strong> with "from style 'Card RaisedButton'". Editing one rewrites that entry in <code>styles</code>, so every widget the rule matches changes. To change only the selected widget, add the property to it with <strong>Add property</strong>; written values win.</li>
+        <li>A selector that cannot be read stops the render with "Cannot read style selector … at …".</li>
+        <li><code>styles</code> must be pure, like <code>view:dispatch:</code>.</li>
+        <li><strong>Live only for now.</strong> The Live window applies styles. Methods in the <code>ui-styles</code> protocol are left out of native extraction, so Swift, Kotlin, and C# builds use only the values written in view code. The visual designer preview does not apply styles yet.</li>
+      </ul>
+
+      <h4 id="live-edit-safety">Saves never splice methods</h4>
+      <p>
+        Every edit (browser, visual designer, property sheet) replaces a method by the position it had when the file was
+        parsed. If the file changed on disk since then, for example saved from another editor, the save first finds the same
+        method in the current file. If that method's own text changed too, the save is refused with
+        "it changed since it was opened. Reload it and try again." instead of writing into the wrong place.
+      </p>
       <h3>Devices</h3>
       <p>
         Deploy emits the project, builds it, and installs that build (Android via Gradle/<code>adb</code>, iOS via the generated Xcode host, plus Mac and Windows desktop targets). The installed app is Swift, Kotlin, or C#. It does not run <code>SmalltalkInterpreter</code>, and a <code>.st</code> save does not update it. Deploy again after the sources change.
@@ -301,6 +420,19 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
 
     <section id="debugging">
       <h2>3. Interactive Debugging, <code>Transcript</code> &amp; Execution Trace</h2>
+      <h3 id="not-understood">Messages no class understands</h3>
+      <p>
+        Sending a message to an instance or class from your workspace when no class in its inheritance chain defines it
+        is an error, not a silent <code>nil</code>. A typo such as <code>self counterButon: '+' …</code> stops with
+        <code>MyawsomeappApp does not understand #counterButon:face:edge:ink:msg:dispatch:nativePress:</code>. In the Live
+        window it shows as <strong>Runtime error: …</strong> in the status bar; during <code>view:dispatch:</code> the canvas
+        shows the error instead of a blank page.
+      </p>
+      <ul>
+        <li>Built-in values (strings, numbers, collections, dictionaries) still answer <code>nil</code> to selectors they do not know.</li>
+        <li>An app class without <code>init</code> starts with an empty model, as <code>super init</code> does.</li>
+        <li>The check happens when the send runs; it is not reported at save time.</li>
+      </ul>
       <p>
         You can debug both Workspace snippets and live MVU desktop app interactions (including async
         <code>Task</code> and <code>Cmd</code> callbacks) right inside <code>TalkDSL.Studio</code>:
@@ -311,7 +443,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
         <li><strong>Call Stack, Source &amp; Variables:</strong> When paused, the <strong>Debugger</strong> tab activates automatically, highlights the next statement with <code>&#9654;</code>, lists call frames (including <code>--- Async boundary: ... ---</code> origin markers across worker threads), and displays parameters, temporaries, and <code>self.&lt;ivar&gt;</code> fields.</li>
         <li><strong>Evaluate in Paused Frame:</strong> Use the <strong>Evaluate in Paused Frame</strong> input box below the Variables list to inspect expressions (for example <code>model at: #count</code>) without mutating or re-breaking the live session.</li>
         <li><strong>Transcript &amp; Trace:</strong> Write diagnostic output from any method using <code>Transcript show:</code>, <code>Transcript showCr:</code>, <code>Transcript cr</code>, <code>Transcript clear</code>, or <code>value inspect</code>. Toggle <strong>Trace</strong> in the toolbar (or <strong>Enable Execution Trace</strong> in the <strong>Transcript &amp; Trace</strong> tab) to log every method call, return value, and statement.</li>
-        <li><strong>Primitives:</strong> A method marked <code>&lt;primitive: #...&gt;</code> runs in the C# interpreter, and native emits call a runtime helper such as <code>ssWidgetProp</code>. A debug source map covers the Smalltalk line that sends the message. It does not step into the primitive body. Release emit has no source maps. The names and the file that implements each one are listed in <a href="primitives.html">Primitives</a>.</li>
+        <li><strong>Primitives:</strong> A method marked <code>&lt;primitive: #...&gt;</code> runs in the C# interpreter, and native emits call a runtime helper such as <code>ssWidgetProp</code>. Right-click the primitive symbol in the System Browser (for example <code>#widgetAddChild</code>) and choose <strong>implementation of #widgetAddChild</strong> to open the host source. A debug source map covers the Smalltalk line that sends the message. It does not step into the primitive body. Release emit has no source maps. The names and the file that implements each one are listed in <a href="primitives.html">Primitives</a>.</li>
       </ul>
       <pre>CounterApp &gt;&gt; update: msg model: model [
     &lt;protocol: 'mvu-lifecycle'&gt;
@@ -619,13 +751,21 @@ MyDesktopProject class &gt;&gt; spec [
     </section>
 
     <section id="maui-migration">
-      <h2>9. Migrating .NET MAUI Apps (XAML + MVVM / <code>FlyoutPage</code>)</h2>
+      <h2>9. Migrating .NET MAUI Apps (XAML or C# views + MVVM / <code>FlyoutPage</code>)</h2>
       <p>
-        TalkDSL includes an automated migrator for .NET MAUI apps built with XAML and MVVM
+        TalkDSL includes an automated migrator for .NET MAUI apps built with XAML or C# views and MVVM
         (<code>CommunityToolkit.Mvvm</code> or classic <code>INotifyPropertyChanged</code>), including
         <code>FlyoutPage</code>. You can run it from the CLI or inside <code>TalkDSL.Studio</code> via
         <strong>Import MAUI...</strong>. <code>FlyoutMigrationRouter</code> classifies each Flyout page as
         <code>Deterministic</code> or <code>FlyoutAgent</code> and writes the reasons into <code>FLYOUT_ROUTE.md</code>.
+      </p>
+      <p>
+        A <code>ContentPage</code> that builds its UI in the constructor is migrated too.
+        <code>MauiCSharpUiLowering</code> reads object initializers and
+        <code>CommunityToolkit.Maui.Markup</code> chains (<code>Bind</code>, property setters, and similar),
+        writes equivalent XAML under <code>obj/talkdsl-csharp-ui/</code>, and then runs the same XAML parser
+        used for markup pages. A page that already has a <code>.xaml</code> file keeps that XAML.
+        A Markup call the lowerer does not know is recorded as a gap.
       </p>
       <pre># ContentPage MVVM sample
 dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMaui ./TaskCounterMaui-TalkDSL --build
@@ -652,6 +792,11 @@ dotnet run --project src/TalkDSL.Studio -- MauiSamples/SimpleFlyoutMaui/SimpleFl
             <td><code>ContentPage</code> / <code>FlyoutPage</code> + paired <code>ViewModel</code></td>
             <td><code>SmalltalkMVUApp</code> subclass; Flyout pages become <code>MigratedFlyoutApp</code> with a declarative <code>Flyout</code> view</td>
             <td>Paired via <code>x:DataType</code>, binding context, code-behind assignment/DI, or naming convention. <code>IsPresented</code> bound to <code>IsFlyoutOpen</code> becomes <code>#isFlyoutOpen</code>.</td>
+          </tr>
+          <tr>
+            <td>C# <code>ContentPage</code> (object initializers or <code>CommunityToolkit.Maui.Markup</code>)</td>
+            <td>Same <code>view:dispatch:</code> widget tree as the equivalent XAML page</td>
+            <td><code>MauiCSharpUiLowering</code> synthesizes XAML from the constructor <code>Content</code> assignment. Unknown Markup calls become gaps.</td>
           </tr>
           <tr>
             <td><code>[ObservableProperty]</code> / <code>INotifyPropertyChanged</code> / <code>ObservableCollection&lt;T&gt;</code></td>
@@ -1012,7 +1157,7 @@ dotnet run --project src/MigrationDashboard [-- &lt;xamarinDir&gt; &lt;outputDir
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- migrate-maui &lt;mauiDir&gt; [outDir] [--build]</code></td>
-            <td>Migrates a .NET MAUI (XAML + MVVM / <code>FlyoutPage</code> / <code>BlazorWebView</code>) project into TalkDSL MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>Assets/blazor/</code> (when Razor/<code>BlazorWebView</code> is present), <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
+            <td>Migrates a .NET MAUI (XAML or C# views + MVVM / <code>FlyoutPage</code> / <code>BlazorWebView</code>) project into TalkDSL MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>Assets/blazor/</code> (when Razor/<code>BlazorWebView</code> is present), <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- migrate-xamarin &lt;xamarinDir&gt; &lt;outDir&gt; [--layout single|multi]</code></td>

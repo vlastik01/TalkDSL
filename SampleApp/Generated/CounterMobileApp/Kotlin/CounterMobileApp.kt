@@ -304,6 +304,25 @@ class TalkDSLTask(val future: CompletableFuture<Any?>) {
     }
 }
 
+object TalkDSLLauncher {
+    fun openUrl(urlObj: Any?): TalkDSLTask {
+        val url = ssAsString(urlObj)
+        if (!Regex("^[A-Za-z][A-Za-z0-9+.-]*:.+").matches(url)) return TalkDSLTask.rejected("Invalid URL: $url")
+        return try {
+            val os = System.getProperty("os.name").orEmpty().lowercase()
+            val cmd = when {
+                os.contains("mac") -> listOf("open", url)
+                os.contains("win") -> listOf("rundll32", "url.dll,FileProtocolHandler", url)
+                else -> listOf("xdg-open", url)
+            }
+            ProcessBuilder(cmd).start()
+            TalkDSLTask.resolved(true)
+        } catch (ex: Throwable) {
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
+        }
+    }
+}
+
 object TalkDSLHttp {
     fun get(urlObj: Any?): TalkDSLTask {
         val url = ssAsString(urlObj)
@@ -918,6 +937,45 @@ fun ssAsScientific7(value: Any?): String =
 fun ssAsGrouped0(value: Any?): String =
     String.format(java.util.Locale.US, "%,.0f", ssDouble(value))
 
+fun ssAsCheckInTime(value: Any?): String {
+    val raw = ssAsString(value).trim()
+    if (raw.isEmpty()) return raw
+    val patterns = listOf("HH:mm:ss", "HH:mm", "H:mm:ss", "h:mm:ss a", "h:mm a")
+    for (pattern in patterns) {
+        val parsed = runCatching {
+            java.time.LocalTime.parse(raw, java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.US))
+        }.getOrNull()
+        if (parsed != null) {
+            val hour = parsed.hour
+            val minute = parsed.minute
+            val ampm = if (hour < 12) "AM" else "PM"
+            return String.format(java.util.Locale.US, "%02d:%02d %s", hour, minute, ampm)
+        }
+    }
+    return raw
+}
+
+fun ssAsServiceIcon(value: Any?): String = when (ssAsString(value).trim()) {
+    "Airport shuttle" -> "ic_airport_shutle.png"
+    "Bath", "Shared bath" -> "ic_bath.png"
+    "Breakfast" -> "ic_breakfast.png"
+    "Elevator" -> "ic_elevator.png"
+    "Free Wi-fi", "Free Wi-Fi" -> "ic_wifi.png"
+    "Green" -> "ic_green.png"
+    "Air conditioning" -> "ic_air_conditioning.png"
+    "Fitness centre" -> "ic_fitness_centre.png"
+    "Dryer" -> "ic_dryer.png"
+    "Indoor fireplace" -> "ic_indoor_fireplace.png"
+    "Gym" -> "ic_gym.png"
+    "Hot tub", "Jacuzzi" -> "ic_hot_tub.png"
+    "Laptop workspace", "Work Table" -> "ic_table.png"
+    "Parking" -> "ic_parking.png"
+    "Swimming pool", "Pool" -> "ic_pool.png"
+    "TV" -> "ic_tv.png"
+    "Wheelchair accessible" -> "ic_wheelchair_accessible.png"
+    else -> "ic_green.png"
+}
+
 fun ssAsTimeSpanC(value: Any?): String {
     val raw = ssAsString(value).trim()
     val clock = runCatching {
@@ -934,8 +992,107 @@ fun ssAsIntToBool(value: Any?): Boolean = ssInt(value) != 0
 fun ssCurrentUiCultureNativeName(value: Any?): String =
     java.util.Locale.getDefault().getDisplayName(java.util.Locale.getDefault())
 
+fun ssCurrentUiLanguage(value: Any?): String = java.util.Locale.getDefault().language
+
+fun ssCurrentPlatform(value: Any?): String {
+    if (System.getProperty("java.vm.name").orEmpty().contains("Dalvik")) return "android"
+    val os = System.getProperty("os.name").orEmpty().lowercase()
+    return when {
+        os.contains("mac") -> "macos"
+        os.contains("win") -> "windows"
+        else -> "linux"
+    }
+}
+
+fun ssCurrentIdiom(value: Any?): String = if (TalkDSLIdiom.isPhone) "phone" else "desktop"
+
 fun ssNowDateTimeDisplay(value: Any?): String =
     java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M/d/yyyy h:mm:ss a", java.util.Locale.US))
+
+fun ssNowUnixSeconds(value: Any?): Long = java.time.Instant.now().epochSecond
+
+fun ssParseJson(value: Any?): Any? {
+    val text = ssAsString(value)
+    val pos = intArrayOf(0)
+    return try { ssParseJsonValue(text, pos) } catch (e: Exception) { null }
+}
+
+private fun ssSkipJsonWhitespace(t: String, p: IntArray) {
+    while (p[0] < t.length && t[p[0]].isWhitespace()) p[0]++
+}
+
+private fun ssParseJsonValue(t: String, p: IntArray): Any? {
+    ssSkipJsonWhitespace(t, p)
+    if (p[0] >= t.length) return null
+    when (t[p[0]]) {
+        '{' -> {
+            val map = linkedMapOf<String, Any?>()
+            p[0]++
+            ssSkipJsonWhitespace(t, p)
+            if (p[0] < t.length && t[p[0]] == '}') { p[0]++; return map }
+            while (p[0] < t.length) {
+                ssSkipJsonWhitespace(t, p)
+                val key = ssParseJsonString(t, p)
+                ssSkipJsonWhitespace(t, p)
+                p[0]++
+                map[key] = ssParseJsonValue(t, p)
+                ssSkipJsonWhitespace(t, p)
+                if (p[0] < t.length && t[p[0]] == ',') { p[0]++; continue }
+                p[0]++
+                break
+            }
+            return map
+        }
+        '[' -> {
+            val list = mutableListOf<Any?>()
+            p[0]++
+            ssSkipJsonWhitespace(t, p)
+            if (p[0] < t.length && t[p[0]] == ']') { p[0]++; return list }
+            while (p[0] < t.length) {
+                list.add(ssParseJsonValue(t, p))
+                ssSkipJsonWhitespace(t, p)
+                if (p[0] < t.length && t[p[0]] == ',') { p[0]++; continue }
+                p[0]++
+                break
+            }
+            return list
+        }
+        '"' -> return ssParseJsonString(t, p)
+    }
+    if (t.startsWith("true", p[0])) { p[0] += 4; return true }
+    if (t.startsWith("false", p[0])) { p[0] += 5; return false }
+    if (t.startsWith("null", p[0])) { p[0] += 4; return null }
+    val start = p[0]
+    while (p[0] < t.length && "+-0123456789.eE".indexOf(t[p[0]]) >= 0) p[0]++
+    val number = t.substring(start, p[0])
+    number.toLongOrNull()?.let {
+        return if (it >= Int.MIN_VALUE.toLong() && it <= Int.MAX_VALUE.toLong()) it.toInt() else it
+    }
+    return number.toDouble()
+}
+
+private fun ssParseJsonString(t: String, p: IntArray): String {
+    val sb = StringBuilder()
+    p[0]++
+    while (p[0] < t.length) {
+        val c = t[p[0]++]
+        if (c == '"') break
+        if (c == '\\' && p[0] < t.length) {
+            when (val n = t[p[0]++]) {
+                'n' -> sb.append('\n')
+                'r' -> sb.append('\r')
+                't' -> sb.append('\t')
+                'b' -> sb.append('\b')
+                'f' -> sb.append('\u000C')
+                'u' -> { sb.append(t.substring(p[0], p[0] + 4).toInt(16).toChar()); p[0] += 4 }
+                else -> sb.append(n)
+            }
+            continue
+        }
+        sb.append(c)
+    }
+    return sb.toString()
+}
 
 fun ssNowDateTimeTicks(value: Any?): Long {
     val instant = java.time.Instant.now()
@@ -1352,6 +1509,10 @@ private fun ssHslToRgb(hIn: Double, s: Double, l: Double): Triple<Double, Double
 
 fun ssIncludesSubstring(haystack: Any?, needle: Any?): Boolean =
     ssAsString(haystack).contains(ssAsString(needle))
+
+fun ssBeginsWith(value: Any?, prefix: Any?): Boolean = ssAsString(value).startsWith(ssAsString(prefix))
+
+fun ssEndsWith(value: Any?, suffix: Any?): Boolean = ssAsString(value).endsWith(ssAsString(suffix))
 
 /** 1-based collection index, or 0 when missing (Live `indexOf:`). Not Java List.indexOf (-1). */
 fun ssIndexOf(collection: Any?, needle: Any?): Int {
@@ -1932,6 +2093,7 @@ object TalkDSLPrimitives {
         "io.talkdsl.http.Get",
         "io.talkdsl.http.GetBytes",
         "io.talkdsl.http.Post",
+        "io.talkdsl.os.OpenUrl",
         "io.talkdsl.os.Env",
         "io.talkdsl.io.TranscriptShow",
         "io.talkdsl.io.TranscriptShowCr",

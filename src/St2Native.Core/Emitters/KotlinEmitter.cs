@@ -64,6 +64,7 @@ public class KotlinEmitter
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
     {
+        WidgetPropertyMethods.Register(methods);
         if (EmissionModeHelpers.IsStandalone(_mode))
             return StandaloneKotlinFileBundle.JoinForPreview(EmitFiles(classes, methods, spec));
         return EmitMonolith(classes, methods, spec);
@@ -80,6 +81,7 @@ public class KotlinEmitter
         if (!EmissionModeHelpers.IsStandalone(_mode))
             return Array.Empty<KotlinEmitFile>();
 
+        WidgetPropertyMethods.Register(methods);
         var primitiveCatalog = CanonicalPrimitiveCatalog.FromInteropConfig(_mapper.Config);
         PrimitiveContractValidator.ValidateOrThrow(methods, primitiveCatalog);
         _standaloneShapes = StandaloneMvuAnalyzer.AnalyzeAll(classes, methods);
@@ -2092,6 +2094,91 @@ fun ssCurrentIdiom(value: Any?): String = if (TalkDSLIdiom.isPhone) "phone" else
 fun ssNowDateTimeDisplay(value: Any?): String =
     java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M/d/yyyy h:mm:ss a", java.util.Locale.US))
 
+fun ssNowUnixSeconds(value: Any?): Long = java.time.Instant.now().epochSecond
+
+fun ssParseJson(value: Any?): Any? {
+    val text = ssAsString(value)
+    val pos = intArrayOf(0)
+    return try { ssParseJsonValue(text, pos) } catch (e: Exception) { null }
+}
+
+private fun ssSkipJsonWhitespace(t: String, p: IntArray) {
+    while (p[0] < t.length && t[p[0]].isWhitespace()) p[0]++
+}
+
+private fun ssParseJsonValue(t: String, p: IntArray): Any? {
+    ssSkipJsonWhitespace(t, p)
+    if (p[0] >= t.length) return null
+    when (t[p[0]]) {
+        '{' -> {
+            val map = linkedMapOf<String, Any?>()
+            p[0]++
+            ssSkipJsonWhitespace(t, p)
+            if (p[0] < t.length && t[p[0]] == '}') { p[0]++; return map }
+            while (p[0] < t.length) {
+                ssSkipJsonWhitespace(t, p)
+                val key = ssParseJsonString(t, p)
+                ssSkipJsonWhitespace(t, p)
+                p[0]++
+                map[key] = ssParseJsonValue(t, p)
+                ssSkipJsonWhitespace(t, p)
+                if (p[0] < t.length && t[p[0]] == ',') { p[0]++; continue }
+                p[0]++
+                break
+            }
+            return map
+        }
+        '[' -> {
+            val list = mutableListOf<Any?>()
+            p[0]++
+            ssSkipJsonWhitespace(t, p)
+            if (p[0] < t.length && t[p[0]] == ']') { p[0]++; return list }
+            while (p[0] < t.length) {
+                list.add(ssParseJsonValue(t, p))
+                ssSkipJsonWhitespace(t, p)
+                if (p[0] < t.length && t[p[0]] == ',') { p[0]++; continue }
+                p[0]++
+                break
+            }
+            return list
+        }
+        '"' -> return ssParseJsonString(t, p)
+    }
+    if (t.startsWith("true", p[0])) { p[0] += 4; return true }
+    if (t.startsWith("false", p[0])) { p[0] += 5; return false }
+    if (t.startsWith("null", p[0])) { p[0] += 4; return null }
+    val start = p[0]
+    while (p[0] < t.length && "+-0123456789.eE".indexOf(t[p[0]]) >= 0) p[0]++
+    val number = t.substring(start, p[0])
+    number.toLongOrNull()?.let {
+        return if (it >= Int.MIN_VALUE.toLong() && it <= Int.MAX_VALUE.toLong()) it.toInt() else it
+    }
+    return number.toDouble()
+}
+
+private fun ssParseJsonString(t: String, p: IntArray): String {
+    val sb = StringBuilder()
+    p[0]++
+    while (p[0] < t.length) {
+        val c = t[p[0]++]
+        if (c == '"') break
+        if (c == '\\' && p[0] < t.length) {
+            when (val n = t[p[0]++]) {
+                'n' -> sb.append('\n')
+                'r' -> sb.append('\r')
+                't' -> sb.append('\t')
+                'b' -> sb.append('\b')
+                'f' -> sb.append('\u000C')
+                'u' -> { sb.append(t.substring(p[0], p[0] + 4).toInt(16).toChar()); p[0] += 4 }
+                else -> sb.append(n)
+            }
+            continue
+        }
+        sb.append(c)
+    }
+    return sb.toString()
+}
+
 fun ssNowDateTimeTicks(value: Any?): Long {
     val instant = java.time.Instant.now()
     return instant.epochSecond * 10_000_000L + instant.nano / 100L + 621_355_968_000_000_000L
@@ -3500,6 +3587,10 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"TalkDSLSymbol({EscapeKotlinString(symbol)})";
             }
 
+            // Quoted symbol literal `#'api-key'`
+            if (expr.Length > 3 && expr[0] == '#' && IsSingleStringLiteral(expr[1..]))
+                return $"TalkDSLSymbol({EscapeKotlinString(UnescapeSmalltalkString(expr[2..^1]))})";
+
             // Numeric literal
             if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))
                 return intVal.ToString(CultureInfo.InvariantCulture);
@@ -3713,6 +3804,10 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "currentIdiom") return $"ssCurrentIdiom({kotlinReceiver})";
             if (selector == "nowDateTimeDisplay") return $"ssNowDateTimeDisplay({kotlinReceiver})";
             if (selector == "nowDateTimeTicks") return $"ssNowDateTimeTicks({kotlinReceiver})";
+            if (selector == "nowUnixSeconds") return $"ssNowUnixSeconds({kotlinReceiver})";
+            if (selector == "parseJson") return $"ssParseJson({kotlinReceiver})";
+            if (selector == "isNullOrEmpty") return $"(({kotlinReceiver})?.toString().isNullOrEmpty())";
+            if (selector == "isNullOrWhiteSpace") return $"(({kotlinReceiver})?.toString().isNullOrBlank())";
             if (selector == "nowMonthName") return $"ssNowMonthName({kotlinReceiver})";
             if (selector == "nowLongDate") return $"ssNowLongDate({kotlinReceiver})";
             if (selector == "mauiTabbedNamedColors") return "ssMauiTabbedNamedColors()";
@@ -3741,7 +3836,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "isError") return $"ssIsError({kotlinReceiver})";
             if (selector == "error") return $"ssErrorValue({kotlinReceiver})";
             if (selector == "zero" && rawReceiver != "super") return $"ssMonadZero({kotlinReceiver})";
-            if (WidgetFlagSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetFlag(selector))
+            if (WidgetFlagSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetFlag(selector) || St2Native.Core.Workspace.WidgetPropertyMethods.IsFlag(selector))
                 return $"ssWidgetFlag({kotlinReceiver}, {EscapeKotlinString(selector)})";
 
             if (rawReceiver == "Screen")
@@ -3801,7 +3896,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             // unless this cascade is `Widget new`.
             if (forceWidgetProps
                 && kotlinArgs.Count == 1
-                && (WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+                && (WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector) || St2Native.Core.Workspace.WidgetPropertyMethods.IsProp(selector))
                 && recvTrim is not "self" and not "super")
                 return $"ssWidgetProp({recvKotlin}, {EscapeKotlinString(selector.TrimEnd(':'))}, {kotlinArgs[0]})";
 
@@ -4002,7 +4097,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssWidgetSetChild({recvKotlin}, 1, {kotlinArgs[0]})";
             // visible: on a widget is a prop. visible: on self is an app method
             // (FavoritesPageApp >> visible:). A self/super send must stay a method call.
-            if ((WidgetPropSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetProp(selector))
+            if ((WidgetPropSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetProp(selector) || St2Native.Core.Workspace.WidgetPropertyMethods.IsProp(selector))
                 && kotlinArgs.Count == 1
                 && recvTrim is not "self" and not "super")
                 return $"ssWidgetProp({recvKotlin}, {EscapeKotlinString(selector.TrimEnd(':'))}, {kotlinArgs[0]})";
@@ -4455,6 +4550,9 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 }
 
                 while (i < text.Length && !char.IsWhiteSpace(text[i]) && text[i] is not ('(' or ')' or '[' or ']' or '{' or '}'))
+                    i++;
+                // Lone ')' / ']' / '}' must advance — otherwise empty tokens forever → OOM.
+                if (i == start)
                     i++;
 
                 tokens.Add(text[start..i]);

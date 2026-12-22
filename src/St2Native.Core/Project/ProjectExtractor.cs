@@ -100,7 +100,11 @@ public class ProjectExtractor
             .GroupBy(c => c.Name)
             .ToDictionary(g => g.Key, g => g.First());
 
-        var excludedProtocols = new HashSet<string>(definition.ExcludeProtocols, StringComparer.OrdinalIgnoreCase);
+        var excludedProtocols = new HashSet<string>(definition.ExcludeProtocols, StringComparer.OrdinalIgnoreCase)
+        {
+            // Style sheets are applied by the Live host only; native targets keep the values written in view code.
+            "ui-styles"
+        };
         var reachableClassNames = new HashSet<string>(StringComparer.Ordinal);
         var workQueue = new Queue<string>();
 

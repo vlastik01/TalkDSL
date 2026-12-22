@@ -143,7 +143,8 @@ public static class MauiProjectScanner
             if (fileName.Equals("App.xaml", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            if (fileName.Equals("AppShell.xaml", StringComparison.OrdinalIgnoreCase))
+            if (fileName.Equals("AppShell.xaml", StringComparison.OrdinalIgnoreCase) ||
+                IsShellRootXaml(xamlFile))
             {
                 DetectEntryPageFromAppShell(xamlFile, rel, project);
                 continue;
@@ -176,6 +177,8 @@ public static class MauiProjectScanner
                     project.UsesModalNavigation);
             project.Pages.Add(parsed);
         }
+
+        AddCSharpBuiltPages(project, fullRoot, csFiles, xamlFiles);
 
         NormalizeCustomControls(project, csFiles, xamlFiles);
 
@@ -309,6 +312,7 @@ public static class MauiProjectScanner
         SeedNamedObjectCollections(project);
         foreach (var seededPage in project.Pages)
             MauiVideoHoister.ResolveSeededResources(seededPage.ViewModel, project.StyleCatalog);
+        MauiServiceLowering.Apply(project, csFiles);
 
         if (project.Pages.Count == 0)
         {
@@ -425,6 +429,34 @@ public static class MauiProjectScanner
                 "FlyoutChrome",
                 "Moved platform status-bar calls out of DependencyService / MAUI handlers into FlyoutChrome platform extensions (.ios.st, .android.st, .macos.st, .win.st) and talkdsl.interop.json static templates."));
         }
+    }
+
+    private static void AddCSharpBuiltPages(MauiProjectInfo project, string fullRoot, List<string> csFiles, List<string> xamlFiles)
+    {
+        var xamlNames = new HashSet<string>(
+            xamlFiles.Select(f => Path.GetFileNameWithoutExtension(f)), StringComparer.Ordinal);
+        var lowering = new MauiCSharpUiLowering(fullRoot, csFiles, project.Diagnostics);
+        foreach (var lowered in lowering.LowerPages(xamlNames))
+        {
+            var rel = Path.GetRelativePath(fullRoot, lowered.CsFile);
+            var parsed = MauiXamlParser.ParsePage(lowered.XamlPath, rel, project.Diagnostics);
+            if (parsed is null)
+                continue;
+            parsed.CodeBehindFilePath = lowered.CsFile;
+            InspectCodeBehind(lowered.CsFile, rel, parsed, project.Diagnostics);
+            parsed.NavBarBackground ??= lowered.NavBarBackground;
+            parsed.NavBarTextColor ??= lowered.NavBarTextColor;
+            parsed.RefreshOnAppearing = lowered.RefreshOnAppearing;
+            parsed.AppClassName = BuildAppClassName(
+                parsed.PageName,
+                project.ProjectName,
+                project.UsesInsertPageNavigation || project.UsesPushPopNavigation || project.UsesModalNavigation);
+            project.Pages.Add(parsed);
+            MauiServiceLowering.MarkPackageHandled(project, "CommunityToolkit.Maui.Markup", "C# Markup pages were lowered to TalkDSL views.");
+        }
+
+        if (string.IsNullOrEmpty(project.EntryPageName) && lowering.EntryNavigationPage is { } entry)
+            project.EntryPageName = entry.Page;
     }
 
     private static void DetectEntryPageFromAppCs(string appCsPath, MauiProjectInfo project)
@@ -1616,7 +1648,11 @@ public static class MauiProjectScanner
     {
         ["CachedImage"] = "Image",                // Xamarin.FFImageLoading.Forms
         ["CarouselViewControl"] = "CarouselView", // CarouselView.FormsPlugin
+        ["FixedRatioCarouselViewControl"] = "CarouselView",
         ["ViewCell"] = "ContentView",             // Xamarin.Forms ListView cell wrapper
+        ["HorizontalListView"] = "CollectionView", // Sharpnado horizontal gallery strip
+        ["BindableStackLayout"] = "CollectionView",
+        ["MaterialFrame"] = "Frame",
     };
 
     /// <summary>
@@ -1955,6 +1991,8 @@ public static class MauiProjectScanner
             {
                 renamed.TryAdd(node.ElementName, (target, node.SourceFile));
                 node.Attributes.TryAdd(MauiStyleCatalog.CustomTypeAttribute, node.ElementName);
+                if (node.ElementName.Equals("HorizontalListView", StringComparison.OrdinalIgnoreCase))
+                    node.Attributes["ItemsLayoutOrientation"] = "Horizontal";
                 node.ElementName = target;
             }
             else if (!xamlControls.ContainsKey(node.ElementName) &&
@@ -2180,7 +2218,10 @@ public static class MauiProjectScanner
     /// </summary>
     internal static string? ResolveSharedPagesProject(string root)
     {
-        if (CountPageXaml(root) > 0) return null;
+        var topLevelPages = CountTopLevelPageXaml(root);
+        // A solution folder's AllDirectories scan finds nested pages; migrate the shared project
+        // so Xamarin platform-head images (*.Android/Resources/drawable-*) sit beside RootDirectory.
+        if (CountPageXaml(root) > 0 && topLevelPages > 0) return null;
 
         var best = (Dir: (string?)null, Count: 0);
         foreach (var csproj in Directory.GetFiles(root, "*.csproj", SearchOption.TopDirectoryOnly))
@@ -2201,7 +2242,39 @@ public static class MauiProjectScanner
                     best = (refDir, count);
             }
         }
+
+        if (best.Dir is null && topLevelPages == 0)
+        {
+            var nested = PickNestedCsproj(root);
+            var nestedDir = nested is null ? null : Path.GetDirectoryName(nested);
+            if (nestedDir is not null &&
+                !nestedDir.Equals(Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase) &&
+                CountPageXaml(nestedDir) > 0)
+                best = (nestedDir, CountPageXaml(nestedDir));
+        }
+
         return best.Dir;
+    }
+
+    private static int CountTopLevelPageXaml(string dir)
+    {
+        if (!Directory.Exists(dir)) return 0;
+        return Directory.GetFiles(dir, "*.xaml", SearchOption.TopDirectoryOnly)
+            .Count(f => !Path.GetFileName(f).Equals("App.xaml", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsShellRootXaml(string path)
+    {
+        try
+        {
+            var doc = XDocument.Load(path);
+            return doc.Root is not null &&
+                   doc.Root.Name.LocalName.Equals("Shell", StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>Among nested projects, prefer the one holding the XAML pages (the shared Forms project).</summary>

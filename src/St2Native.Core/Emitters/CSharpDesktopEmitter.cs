@@ -18,6 +18,7 @@ public class CSharpDesktopEmitter
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
     {
+        St2Native.Core.Workspace.WidgetPropertyMethods.Register(methods);
         var sb = new StringBuilder();
         if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
         {
@@ -2024,6 +2025,291 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     };
                 }
                 control = btn;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "RaisedButton":
+            {
+                // HOST_PARITY: RaisedButtonPress — gradient face lifted on a drop shadow. Held, the face
+                // sinks by 0.75 * depth: and the shadow fades almost away; release springs it back,
+                // then onTap: runs (dispatching first would rebuild the tree mid-spring).
+                static Color ShadeRaised(Color c, double amount)
+                {
+                    byte Mix(byte channel) => amount >= 0
+                        ? (byte)Math.Clamp((int)Math.Round(channel + (255 - channel) * amount), 0, 255)
+                        : (byte)Math.Clamp((int)Math.Round(channel * (1 + amount)), 0, 255);
+                    return Color.FromArgb(c.A, Mix(c.R), Mix(c.G), Mix(c.B));
+                }
+                var raisedFace = ParseBrush(node.GetProp("backgroundColor")) is SolidColorBrush raisedSolid
+                    ? raisedSolid.Color
+                    : Color.Parse("#E0E0E0");
+                // shadowEdges: top/bottom/left/right, all, or none (default bottom + right).
+                static (double X, double Y, bool Visible) RaisedShadowDirection(object? raw)
+                {
+                    var text = raw switch
+                    {
+                        null => "",
+                        string s => s,
+                        System.Collections.IEnumerable items => string.Join(" ", items.Cast<object?>().Select(i => i?.ToString())),
+                        _ => raw.ToString() ?? ""
+                    };
+                    text = text.ToLowerInvariant();
+                    if (text.Contains("none"))
+                        return (0, 0, false);
+                    var all = text.Contains("all");
+                    var left = all || text.Contains("left");
+                    var right = all || text.Contains("right");
+                    var top = all || text.Contains("top");
+                    var bottom = all || text.Contains("bottom");
+                    if (!left && !right && !top && !bottom)
+                        return (1, 1, true);
+                    return ((right ? 1 : 0) - (left ? 1 : 0), (bottom ? 1 : 0) - (top ? 1 : 0), true);
+                }
+                var (raisedDirX, raisedDirY, raisedShadowOn) = RaisedShadowDirection(node.GetProp("shadowEdges"));
+                var raisedDepth = Math.Max(0, node.DoubleProp("depth", 4));
+                var raisedMs = Math.Max(0, (int)node.DoubleProp("pressAnimationMs", 80));
+                var raisedTranslate = new TranslateTransform(0, 0);
+                var raisedRotate = new RotateTransform(0);
+                var raisedScale = new ScaleTransform(1, 1);
+                var raisedTransforms = new TransformGroup();
+                raisedTransforms.Children.Add(raisedTranslate);
+                raisedTransforms.Children.Add(raisedRotate);
+                raisedTransforms.Children.Add(raisedScale);
+                var raisedBorder = new Border
+                {
+                    Background = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0.5, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(0.5, 1, RelativeUnit.Relative),
+                        GradientStops =
+                        {
+                            new GradientStop(ShadeRaised(raisedFace, 0.25), 0),
+                            new GradientStop(raisedFace, 0.5),
+                            new GradientStop(ShadeRaised(raisedFace, -0.15), 1)
+                        }
+                    },
+                    BorderBrush = ParseBrush(node.GetProp("borderColor"))
+                        ?? new SolidColorBrush(ShadeRaised(raisedFace, -0.35)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = ParseDesktopCornerRadius(node.GetProp("cornerRadius"), 12),
+                    Padding = TryParseDesktopThickness(node.GetProp("padding"), out var raisedPad)
+                        ? raisedPad
+                        : new Thickness(node.DoubleProp("padding", 10)),
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                    HorizontalAlignment = node.StringProp("alignment", "").Contains("stretch", StringComparison.OrdinalIgnoreCase)
+                        ? HorizontalAlignment.Stretch
+                        : HorizontalAlignment.Left,
+                    RenderTransform = raisedTransforms,
+                    Child = new TextBlock
+                    {
+                        Text = node.StringProp("text", ""),
+                        Foreground = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
+                            ?? new SolidColorBrush(Color.Parse("#1C1C1E")),
+                        FontSize = node.DoubleProp("fontSize", 16),
+                        FontWeight = node.BoolProp("bold") ? FontWeight.Bold : FontWeight.Normal,
+                        TextAlignment = TextAlignment.Center,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                var raisedPressed = 0.0;
+                var raisedGeneration = 0;
+                void ApplyRaised(double p)
+                {
+                    raisedPressed = p;
+                    raisedTranslate.X = raisedDirX * raisedDepth * 0.75 * p;
+                    raisedTranslate.Y = raisedDirY * raisedDepth * 0.75 * p;
+                    raisedBorder.BoxShadow = new BoxShadows(new BoxShadow
+                    {
+                        OffsetX = raisedDirX * raisedDepth * (1 - 0.85 * p),
+                        OffsetY = raisedDirY * raisedDepth * (1 - 0.85 * p),
+                        Blur = Math.Max(0, raisedDepth * (1.5 - 1.25 * p)),
+                        Spread = 0,
+                        Color = Color.FromArgb(raisedShadowOn ? (byte)Math.Round(255 * (0.35 - 0.27 * p)) : (byte)0, 0, 0, 0)
+                    });
+                }
+                async Task AnimateRaised(double target)
+                {
+                    var gen = ++raisedGeneration;
+                    var from = raisedPressed;
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    while (gen == raisedGeneration && clock.ElapsedMilliseconds < raisedMs)
+                    {
+                        var t = clock.ElapsedMilliseconds / (double)raisedMs;
+                        ApplyRaised(from + (target - from) * (1 - (1 - t) * (1 - t)));
+                        await Task.Delay(8);
+                    }
+                    if (gen == raisedGeneration)
+                        ApplyRaised(target);
+                }
+                ApplyRaised(0);
+
+                // animateOnTap: rotateTo (spin) / scalePulse, played after the spring-back.
+                async Task PlayRaisedTapAnimation(object spec)
+                {
+                    double Num(string key, double fallback)
+                    {
+                        var v = TalkDSLRuntime.At(spec, new TalkDSLSymbol(key));
+                        try { return v is null ? fallback : Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture); }
+                        catch { return fallback; }
+                    }
+                    var kind = (TalkDSLRuntime.AsString(TalkDSLRuntime.At(spec, new TalkDSLSymbol("kind"))) ?? "")
+                        .TrimStart('#').ToLowerInvariant();
+                    var animMs = Math.Max(1, (int)Num("ms", 250));
+                    async Task Tween(Action<double> apply)
+                    {
+                        var clock = System.Diagnostics.Stopwatch.StartNew();
+                        while (clock.ElapsedMilliseconds < animMs)
+                        {
+                            apply(clock.ElapsedMilliseconds / (double)animMs);
+                            await Task.Delay(8);
+                        }
+                        apply(1);
+                    }
+                    if (kind == "rotateto")
+                    {
+                        var from = Num("from", 0);
+                        var to = Num("to", 360);
+                        await Tween(t => raisedRotate.Angle = from + (to - from) * (t < 0.5 ? 2 * t * t : 1 - Math.Pow(-2 * t + 2, 2) / 2));
+                        raisedRotate.Angle = 0;
+                    }
+                    else if (kind == "scalepulse")
+                    {
+                        var to = Num("to", 1.2);
+                        await Tween(t => raisedScale.ScaleX = raisedScale.ScaleY = 1 + (to - 1) * t);
+                        await Tween(t => raisedScale.ScaleX = raisedScale.ScaleY = to + (1 - to) * t);
+                    }
+                }
+
+                var raisedTap = node.GetProp("onTap");
+                var raisedTapAnim = node.GetProp("animateOnTap");
+                var raisedDisabled = node.GetProp("enabled") is false ||
+                    (node.GetProp("enabled") is string raisedEnabledText && bool.TryParse(raisedEnabledText, out var raisedEnabledFlag) && !raisedEnabledFlag);
+                if (node.BoolProp("nativePress"))
+                {
+                    // HOST_PARITY: RaisedButtonNativePress — a real Avalonia Button: :pressed style
+                    // setters drive sink + shadow, BoxShadows/TransformOperations transitions animate
+                    // them. Click fires on release, so the tap waits for the spring-back.
+                    var raisedDuration = TimeSpan.FromMilliseconds(raisedMs);
+                    BoxShadows RaisedShadowAt(double p) => new BoxShadows(new BoxShadow
+                    {
+                        OffsetX = raisedDirX * raisedDepth * (1 - 0.85 * p),
+                        OffsetY = raisedDirY * raisedDepth * (1 - 0.85 * p),
+                        Blur = Math.Max(0, raisedDepth * (1.5 - 1.25 * p)),
+                        Spread = 0,
+                        Color = Color.FromArgb(raisedShadowOn ? (byte)Math.Round(255 * (0.35 - 0.27 * p)) : (byte)0, 0, 0, 0)
+                    });
+                    raisedBorder.Classes.Add("raisedFace");
+                    raisedBorder.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    raisedBorder.ClearValue(Border.BoxShadowProperty);
+                    raisedBorder.ClearValue(Visual.RenderTransformProperty);
+                    raisedBorder.Transitions = new Transitions
+                    {
+                        new BoxShadowsTransition { Property = Border.BoxShadowProperty, Duration = raisedDuration, Easing = new CubicEaseOut() },
+                        new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = raisedDuration, Easing = new CubicEaseOut() }
+                    };
+                    var raisedSpin = new TransformGroup();
+                    raisedSpin.Children.Add(raisedRotate);
+                    raisedSpin.Children.Add(raisedScale);
+                    var raisedBtn = new Button
+                    {
+                        Content = raisedBorder,
+                        Padding = new Thickness(0),
+                        Background = Brushes.Transparent,
+                        BorderThickness = new Thickness(0),
+                        HorizontalAlignment = raisedBorder.HorizontalAlignment == HorizontalAlignment.Stretch && !node.StringProp("alignment", "").Contains("stretch", StringComparison.OrdinalIgnoreCase)
+                            ? HorizontalAlignment.Left
+                            : HorizontalAlignment.Stretch,
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                        VerticalContentAlignment = VerticalAlignment.Stretch,
+                        IsEnabled = !raisedDisabled,
+                        // Local value outranks Fluent's Button:pressed scale(0.98).
+                        RenderTransform = raisedSpin,
+                        ClipToBounds = false
+                    };
+                    // The template presenter clips to the face bounds and would cut off the drop shadow.
+                    raisedBtn.Styles.Add(new Style(x => x.OfType<Button>().Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>().Name("PART_ContentPresenter"))
+                    {
+                        Setters = { new Setter(Visual.ClipToBoundsProperty, false) }
+                    });
+                    var raisedSink = FormattableString.Invariant($"translate({raisedDirX * raisedDepth * 0.75:0.##}px,{raisedDirY * raisedDepth * 0.75:0.##}px)");
+                    // Resting values must come from a style too: a local value would outrank the :pressed setters.
+                    raisedBtn.Styles.Add(new Style(x => x.OfType<Button>().Descendant().OfType<Border>().Class("raisedFace"))
+                    {
+                        Setters =
+                        {
+                            new Setter(Border.BoxShadowProperty, RaisedShadowAt(0)),
+                            new Setter(Visual.RenderTransformProperty, Avalonia.Media.Transformation.TransformOperations.Parse("translate(0px,0px)"))
+                        }
+                    });
+                    raisedBtn.Styles.Add(new Style(x => x.OfType<Button>().Class(":pressed").Descendant().OfType<Border>().Class("raisedFace"))
+                    {
+                        Setters =
+                        {
+                            new Setter(Border.BoxShadowProperty, RaisedShadowAt(1)),
+                            new Setter(Visual.RenderTransformProperty, Avalonia.Media.Transformation.TransformOperations.Parse(raisedSink))
+                        }
+                    });
+                    foreach (var raisedState in new[] { ":pointerover", ":pressed" })
+                    {
+                        raisedBtn.Styles.Add(new Style(x => x.OfType<Button>().Class(raisedState).Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>().Name("PART_ContentPresenter"))
+                        {
+                            Setters =
+                            {
+                                new Setter(Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty, Brushes.Transparent),
+                                new Setter(Avalonia.Controls.Presenters.ContentPresenter.BorderBrushProperty, Brushes.Transparent)
+                            }
+                        });
+                    }
+                    raisedBtn.Click += async (_, _) =>
+                    {
+                        await Task.Delay(raisedMs);
+                        if (raisedTapAnim is not null)
+                            await PlayRaisedTapAnimation(raisedTapAnim);
+                        if (raisedTap is not null)
+                            TalkDSLRuntime.CallBlock(raisedTap);
+                    };
+                    control = raisedBtn;
+                    handlesOwnBoxStyles = true;
+                    break;
+                }
+                var raisedHeld = false;
+                var raisedPressTask = Task.CompletedTask;
+                raisedBorder.PointerPressed += (_, e) =>
+                {
+                    if (raisedDisabled || !e.GetCurrentPoint(raisedBorder).Properties.IsLeftButtonPressed)
+                        return;
+                    e.Handled = true;
+                    e.Pointer.Capture(raisedBorder);
+                    raisedHeld = true;
+                    raisedPressTask = AnimateRaised(1);
+                };
+                raisedBorder.PointerReleased += async (_, e) =>
+                {
+                    if (!raisedHeld)
+                        return;
+                    raisedHeld = false;
+                    e.Handled = true;
+                    var at = e.GetPosition(raisedBorder);
+                    var inside = at.X >= 0 && at.Y >= 0 && at.X <= raisedBorder.Bounds.Width && at.Y <= raisedBorder.Bounds.Height;
+                    e.Pointer.Capture(null);
+                    await raisedPressTask;
+                    await AnimateRaised(0);
+                    if (!inside)
+                        return;
+                    if (raisedTapAnim is not null)
+                        await PlayRaisedTapAnimation(raisedTapAnim);
+                    if (raisedTap is not null)
+                        TalkDSLRuntime.CallBlock(raisedTap);
+                };
+                raisedBorder.PointerCaptureLost += (_, _) =>
+                {
+                    if (!raisedHeld)
+                        return;
+                    raisedHeld = false;
+                    _ = AnimateRaised(0);
+                };
+                control = raisedBorder;
                 handlesOwnBoxStyles = true;
                 break;
             }

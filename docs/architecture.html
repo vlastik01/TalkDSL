@@ -147,7 +147,7 @@
         A Smalltalk-inspired language, live Avalonia System Browser with interactive step debugger,
         AST tree-walking interpreter, F#-style computation expressions, declarative MVU multitasking
         (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>), SplitView-backed <code>Flyout</code>,
-        automated .NET MAUI (XAML + MVVM / <code>FlyoutPage</code>) migrator with deterministic vs.
+        automated .NET MAUI (XAML or C# views + MVVM / <code>FlyoutPage</code>) migrator with deterministic vs.
         Flyout-agent routing, tree-shaking project extractor, and multi-target native source transpiler for
         Swift, Kotlin, C# NativeAOT, and non-AOT C# Desktop JIT.
       </p>
@@ -702,13 +702,15 @@ AsyncTimerProject class &gt;&gt; spec [
       <h2>9. .NET MAUI Migration Pipeline &amp; Flyout Routing</h2>
       <p>
         <code>St2Native.Core/Migration/Maui/</code> provides an automated vertical-slice migrator that converts
-        .NET MAUI XAML + MVVM applications (including <code>FlyoutPage</code>) into deterministic TalkDSL MVU
+        .NET MAUI applications with XAML or C# views and MVVM (including <code>FlyoutPage</code>) into deterministic TalkDSL MVU
         workspaces with structured gap reporting and post-migration validation. It uses
         <code>System.Xml.Linq</code> (<code>XDocument</code>) for <code>.csproj</code> / <code>.xaml</code> parsing
-        and Roslyn (<code>Microsoft.CodeAnalysis.CSharp</code>) for syntax-accurate C# ViewModel analysis.
+        and Roslyn (<code>Microsoft.CodeAnalysis.CSharp</code>) for syntax-accurate C# ViewModel analysis
+        and for pages whose UI is built in C#.
       </p>
       <pre>MAUI Project Dir (.csproj, .xaml, .cs)
   --&gt; MauiProjectScanner (entry page detection, page &lt;-&gt; ViewModel pairing, NuGet/Platforms audit)
+  --&gt; MauiCSharpUiLowering (C# ContentPage constructors and CommunityToolkit.Maui.Markup chains -&gt; synthesized XAML)
   --&gt; MauiXamlParser (ContentPage + FlyoutPage.Flyout / FlyoutPage.Detail)
   --&gt; MauiViewModelAnalyzer (Roslyn AST: [ObservableProperty], [RelayCommand], NativeChromeOp, ...)
   --&gt; FlyoutMigrationRouter.Classify (Deterministic vs FlyoutAgent + human-readable reasons)
@@ -743,7 +745,12 @@ AsyncTimerProject class &gt;&gt; spec [
           <tr>
             <td><code>MauiProjectScanner.cs</code></td>
             <td>Discovery &amp; Page/ViewModel Pairing</td>
-            <td>Resolves entry page from <code>App.xaml.cs</code> / <code>AppShell.xaml</code>, flags non-core NuGet packages and <code>Platforms/</code> files, records dropped <code>ConfigureMauiHandlers</code> registrations, and pairs each page with its ViewModel via <code>x:DataType</code>, <code>&lt;ContentPage.BindingContext&gt;</code>, code-behind <code>BindingContext = new ...</code> / DI constructor parameters, or naming convention. Flyout pages force entry class <code>MigratedFlyoutApp</code>.</td>
+            <td>Resolves entry page from <code>App.xaml.cs</code> / <code>AppShell.xaml</code>, flags non-core NuGet packages and <code>Platforms/</code> files, records dropped <code>ConfigureMauiHandlers</code> registrations, and pairs each page with its ViewModel via <code>x:DataType</code>, <code>&lt;ContentPage.BindingContext&gt;</code>, code-behind <code>BindingContext = new ...</code> / DI constructor parameters, or naming convention. Flyout pages force entry class <code>MigratedFlyoutApp</code>. Also invokes <code>MauiCSharpUiLowering</code> for pages that have no <code>.xaml</code> file.</td>
+          </tr>
+          <tr>
+            <td><code>MauiCSharpUiLowering.cs</code></td>
+            <td>C# View Lowering</td>
+            <td>Finds <code>ContentPage</code> subclasses that assign <code>Content</code> in the constructor and have no XAML. Lowers object initializers and <code>CommunityToolkit.Maui.Markup</code> chains to equivalent XAML under <code>obj/talkdsl-csharp-ui/</code>, so those pages flow through <code>MauiXamlParser</code>. Unknown Markup calls are reported as gaps.</td>
           </tr>
           <tr>
             <td><code>MauiXamlParser.cs</code></td>
@@ -792,7 +799,7 @@ AsyncTimerProject class &gt;&gt; spec [
     <section id="maui-catalog">
       <h2>9b. Resolved Catalog, Remigrate Contracts &amp; Team Merge</h2>
       <p>
-        Migrate is not a MAUI host under another skin: it lowers XAML/MVVM into declarative MVU.
+        Migrate is not a MAUI host under another skin: it lowers XAML or C# views plus MVVM into declarative MVU.
         Gaps remain when imperative MAUI (async popup + alert, <code>Opened</code> handlers, services) has no
         automatic rewrite. Closing a gap in Live is step one; making TalkDSL “smarter” for the
         <em>next</em> MAUI project means landing the fix in reusable layers.

@@ -38,6 +38,17 @@ static class TalkDslIntelliSense
                 window.Closed += (_, _) => window = null;
         };
 
+        // After "selector: " offer the widget properties the receiver understands.
+        editor.TextArea.TextEntering += (_, e) =>
+        {
+            if (window != null || e.Text != " ") return;
+            var caret = editor.CaretOffset;
+            if (caret == 0 || editor.Document.GetCharAt(caret - 1) != ':') return;
+            window = Show(editor, viewModel(), caret, "");
+            if (window != null)
+                window.Closed += (_, _) => window = null;
+        };
+
         editor.TextArea.KeyDown += (_, e) =>
         {
             var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
@@ -54,7 +65,7 @@ static class TalkDslIntelliSense
 
     private static CompletionWindow? Show(TextEditor editor, SystemBrowserViewModel? vm, int start, string prefix)
     {
-        var items = Collect(vm, prefix);
+        var items = Collect(vm, prefix, ReceiverClass(editor, start));
         if (items.Count == 0) return null;
 
         var window = new CompletionWindow(editor.TextArea);
@@ -66,7 +77,26 @@ static class TalkDslIntelliSense
         return window;
     }
 
-    private static List<TalkCompletion> Collect(SystemBrowserViewModel? vm, string prefix)
+    /// <summary>
+    /// Widget class of the receiver of the message being typed: the nearest <c>ClassName new</c>
+    /// before the caret in the same statement. Null when the receiver is not that simple.
+    /// </summary>
+    private static string? ReceiverClass(TextEditor editor, int start)
+    {
+        var text = editor.Document.Text;
+        var from = Math.Max(0, start - 600);
+        var slice = text.Substring(from, start - from);
+        var stop = slice.LastIndexOfAny(['.', '[', '(', '|']);
+        // A '(' may open the receiver itself: "(RaisedButton new" — keep scanning past it.
+        if (stop >= 0 && slice[stop] == '(') stop = slice.LastIndexOfAny(['.', '[', '|'], stop);
+        if (stop >= 0) slice = slice[(stop + 1)..];
+        var matches = System.Text.RegularExpressions.Regex.Matches(slice, @"\b([A-Z][A-Za-z0-9_]*)\s+new\b");
+        if (matches.Count == 0) return null;
+        var name = matches[^1].Groups[1].Value;
+        return BuiltInClassCatalog.IsWidgetClass(name) ? name : null;
+    }
+
+    private static List<TalkCompletion> Collect(SystemBrowserViewModel? vm, string prefix, string? receiverClass = null)
     {
         var items = new List<TalkCompletion>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -76,6 +106,26 @@ static class TalkDslIntelliSense
             if (text.Length == 0 || !seen.Add(text)) return;
             if (prefix.Length > 0 && !text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return;
             items.Add(new TalkCompletion(text, description, priority));
+        }
+
+        // Receiver known: offer only what its class and superclasses understand, even with no prefix.
+        if (receiverClass is not null)
+        {
+            for (var c = receiverClass; !string.IsNullOrEmpty(c); c = BuiltInClassCatalog.GetSuperclassName(c))
+            {
+                var spec = BuiltInClassCatalog.All.FirstOrDefault(s => s.Name == c);
+                if (spec is null) break;
+                foreach (var method in spec.Methods.Where(m => !m.IsClassSide))
+                    Add(method.Selector, $"{c} — {method.Protocol}", 4);
+                if (vm is not null)
+                {
+                    foreach (var method in vm.Workspace.AllMethods.Where(m => !m.IsClassSide && m.ClassName == c))
+                        Add(method.Selector, $"{c} — {method.Protocol}", 4);
+                }
+            }
+            Add("yourself", "keyword", 2);
+            items.Sort((a, b) => string.Compare(a.Text, b.Text, StringComparison.OrdinalIgnoreCase));
+            return items;
         }
 
         foreach (var word in Keywords)

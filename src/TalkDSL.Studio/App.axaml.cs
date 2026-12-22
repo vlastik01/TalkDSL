@@ -16,7 +16,15 @@ public partial class App : Application
         {
             var projectDir = Program.InitialProjectPath ?? FindSampleAppDirectory();
             var workspace = new SmalltalkWorkspace(projectDir);
-            workspace.RebuildAllTargets();
+            try
+            {
+                workspace.RebuildAllTargets();
+            }
+            catch (Exception ex)
+            {
+                // Native emit must not take down the whole Studio; Live/browser still work.
+                System.Diagnostics.Debug.WriteLine($"RebuildAllTargets failed: {ex}");
+            }
 
             desktop.MainWindow = new MainWindow
             {

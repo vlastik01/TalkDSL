@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.23" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
@@ -51,10 +52,7 @@
   </Target>
 
   <!-- Publish copies the managed app, then these macOS Live helpers next to TalkDSL.Studio. -->
-  <Target Name="CopyMacLiveHelpersToPublish"
-          AfterTargets="Publish"
-          DependsOnTargets="BuildLiveSpeechHelper;BuildLiveWebView;BuildLiveVideo"
-          Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+  <Target Name="CopyMacLiveHelpersToPublish" AfterTargets="Publish" DependsOnTargets="BuildLiveSpeechHelper;BuildLiveWebView;BuildLiveVideo" Condition="$([MSBuild]::IsOSPlatform('OSX'))">
     <ItemGroup>
       <_MacLiveHelper Include="$(OutputPath)LiveSpeechHelper" Condition="Exists('$(OutputPath)LiveSpeechHelper')" />
       <_MacLiveHelper Include="$(OutputPath)libTalkDSLWebView.dylib" Condition="Exists('$(OutputPath)libTalkDSLWebView.dylib')" />

@@ -533,7 +533,7 @@ gradle :app:installDebug</pre>
         <li><strong>Richer rows.</strong> <code>ListView</code> shows each item’s text. A custom row is a method that returns a <code>HorizontalStack</code> of <code>Label</code>s and a <code>Button</code>, called while you walk the array in the view. The tap still dispatches a message.</li>
         <li><strong>A field that must be an email, a mask, or a number.</strong> Validate in <code>update:model:</code> and store the error string in the model. The label reads that string.</li>
         <li><strong>Something the phone can do and the desktop window cannot</strong> (share sheet, a sensor). Put the shared behavior in <code>Shared/</code>. Put the phone body in <code>Platforms/Android</code> or <code>Platforms/iOS</code>, and describe the native call in <code>talkdsl.interop.json</code>. The user guide’s <a href="user_guide.html#platform-methods">platform methods</a> section is the rule for which body each host keeps.</li>
-        <li><strong>Coming from MAUI.</strong> <code>migrate-maui</code> writes a first MVU app and a gap list. This tutorial is the shape you hand-tune that output toward. See <a href="user_guide.html#maui-migration">Migrating MAUI apps</a>.</li>
+        <li><strong>Coming from MAUI.</strong> <code>migrate-maui</code> writes a first MVU app and a gap list from XAML pages or C# views. This tutorial is the shape you hand-tune that output toward. See <a href="user_guide.html#maui-migration">Migrating MAUI apps</a>.</li>
       </ul>
       <p>
         When the list, the detail page, and the menu behave in Live, emit and run the same file on a device.

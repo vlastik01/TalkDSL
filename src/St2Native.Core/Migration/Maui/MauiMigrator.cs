@@ -222,6 +222,9 @@ public static class MauiMigrator
         {
             Path.Combine(mauiRoot, "Resources", "Fonts")
         };
+        var parent = Path.GetDirectoryName(Path.GetFullPath(mauiRoot).TrimEnd(Path.DirectorySeparatorChar));
+        if (parent is not null)
+            searchRoots.Add(Path.Combine(parent, "Resources", "Fonts"));
         try
         {
             foreach (var fontsDir in Directory.EnumerateDirectories(
@@ -476,6 +479,18 @@ public static class MauiMigrator
         var parent = Path.GetDirectoryName(Path.GetFullPath(sharedRoot).TrimEnd(Path.DirectorySeparatorChar));
         if (parent is not null && Directory.Exists(parent))
             heads.AddRange(Directory.EnumerateDirectories(parent).Where(d => !d.Equals(sharedRoot, StringComparison.OrdinalIgnoreCase)));
+        // migrate-maui is often pointed at the solution folder; platform heads sit one level down.
+        try
+        {
+            heads.AddRange(Directory.EnumerateDirectories(sharedRoot)
+                .Where(d => d.EndsWith(".Android", StringComparison.OrdinalIgnoreCase) ||
+                            d.EndsWith(".iOS", StringComparison.OrdinalIgnoreCase) ||
+                            d.EndsWith(".UWP", StringComparison.OrdinalIgnoreCase)));
+        }
+        catch
+        {
+            // best-effort
+        }
 
         IEnumerable<string> Images(string dir) => Directory.Exists(dir)
             ? Directory.EnumerateFiles(dir).Where(f => imageExts.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
@@ -486,9 +501,21 @@ public static class MauiMigrator
                 foreach (var f in Images(Path.Combine(head, "Resources", density)))
                     yield return f;
         foreach (var head in heads.Where(h => h.EndsWith(".iOS", StringComparison.OrdinalIgnoreCase)))
+        {
             foreach (var f in Images(Path.Combine(head, "Resources")))
                 if (!Path.GetFileNameWithoutExtension(f).Contains('@'))
                     yield return f;
+            var xcassets = Path.Combine(head, "Assets.xcassets");
+            if (!Directory.Exists(xcassets)) continue;
+            foreach (var set in Directory.EnumerateDirectories(xcassets, "*.imageset"))
+            {
+                foreach (var f in Images(set))
+                {
+                    if (Path.GetFileNameWithoutExtension(f).Contains('@')) continue;
+                    yield return f;
+                }
+            }
+        }
         foreach (var head in heads.Where(h => h.EndsWith(".UWP", StringComparison.OrdinalIgnoreCase)))
             foreach (var f in Images(Path.Combine(head, "Assets")))
                 if (!IsUwpTileAsset(Path.GetFileName(f)))
@@ -513,6 +540,10 @@ public static class MauiMigrator
             Path.Combine(mauiRoot, "Resources", "Embedded"),
             Path.Combine(mauiRoot, "Resources", "Raw")
         };
+        // Xamarin.Forms solutions often keep Images next to the shared project, not inside it.
+        var parent = Path.GetDirectoryName(Path.GetFullPath(mauiRoot).TrimEnd(Path.DirectorySeparatorChar));
+        if (parent is not null)
+            searchRoots.Add(Path.Combine(parent, "Resources", "Images"));
         try
         {
             foreach (var imagesDir in Directory.EnumerateDirectories(

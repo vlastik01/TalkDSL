@@ -112,7 +112,7 @@ CounterApp >> view: model dispatch: dispatch [
 
     <p>You can also point at the screen. Turn on <strong>Edit UI</strong>, click a control, change its text or padding, and the method that created that control is written back. Screens built from helper methods and <code>match:</code> branches stay editable, because the designer knows which method owns which widget. The same file is what Swift, Kotlin, and C# are generated from. A connected debug phone can mirror that screen without another install. The compiled app remains the release build. The loop you design in is the Live host.</p>
 
-    <p>A .NET MAUI app is one way in. The migrator reads the XAML and the view models, writes <code>Shared/*.st</code>, and leaves a report of what moved and what is still open. You fix the interaction while the loop is cheap: one file, one window, every host still downstream of that file.</p>
+    <p>A .NET MAUI app is one way in. The migrator reads XAML pages, C# views, and the view models, writes <code>Shared/*.st</code>, and leaves a report of what moved and what is still open. You fix the interaction while the loop is cheap: one file, one window, every host still downstream of that file.</p>
 
     <h2>You can migrate and then stop using TalkDSL</h2>
 

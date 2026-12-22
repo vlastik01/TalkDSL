@@ -155,6 +155,24 @@ public static class HostParityReport
             "HOST_PARITY: SwipeViewReveal",
             "HOST_PARITY: SwipeViewReveal"),
         new(
+            "RaisedButtonPress",
+            "RaisedButton is a gradient face lifted on a drop shadow cast toward shadowEdges: (default bottom + right). " +
+            "While held, the face sinks toward the shadow by 0.75 * depth: and the shadow nearly disappears; " +
+            "release springs it back, then onTap: runs. " +
+            "Live/desktop Border BoxShadow + TranslateTransform; Swift ButtonStyle isPressed offset + shadow; " +
+            "Kotlin Animatable graphicsLayer translation + drawBehind setShadowLayer.",
+            "HOST_PARITY: RaisedButtonPress",
+            "HOST_PARITY: RaisedButtonPress",
+            "HOST_PARITY: RaisedButtonPress"),
+        new(
+            "RaisedButtonNativePress",
+            "RaisedButton nativePress: true uses each platform's own button press: Avalonia Button :pressed style " +
+            "setters + BoxShadows/TransformOperations transitions; Compose Material Button interactionSource " +
+            "isPressed + buttonElevation; SwiftUI ButtonStyle isPressed. Tap waits for the settle before onTap:.",
+            "HOST_PARITY: RaisedButtonNativePress",
+            "HOST_PARITY: RaisedButtonNativePress",
+            "HOST_PARITY: RaisedButtonNativePress"),
+        new(
             "EllipseShape",
             "MAUI Ellipse is a true oval with Fill and/or Stroke — not a Card with cornerRadius. " +
             "Live/desktop Avalonia Ellipse; Swift Ellipse; Kotlin Canvas drawOval.",

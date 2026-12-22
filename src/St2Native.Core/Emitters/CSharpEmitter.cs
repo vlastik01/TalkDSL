@@ -19,6 +19,7 @@ public class CSharpEmitter
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
     {
+        St2Native.Core.Workspace.WidgetPropertyMethods.Register(methods);
         var primitiveCatalog = CanonicalPrimitiveCatalog.FromInteropConfig(_mapper.Config);
         PrimitiveContractValidator.ValidateOrThrow(methods, primitiveCatalog);
 

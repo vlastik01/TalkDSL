@@ -122,6 +122,8 @@ public class StWidgetNode
     public string? OriginSelector { get; set; }
     /// <summary>Depth-first creation index inside <see cref="OriginSelector"/>.</summary>
     public int OriginIndex { get; set; } = -1;
+    /// <summary>Property → selector text of the <c>styles</c> rule that set it (not written on the widget).</summary>
+    public Dictionary<string, string> StyleSources { get; } = new();
 }
 
 public class SmalltalkInterpreter
@@ -438,6 +440,8 @@ public class SmalltalkInterpreter
 
             if (selector == "subscriptions:" && InheritsFrom(inst.ClassName, "SmalltalkMVUApp"))
                 return StSub.None;
+            if (selector == "init" && InheritsFrom(inst.ClassName, "SmalltalkMVUApp"))
+                return new Dictionary<object, object?>();
 
             var monadBase = FindInheritedMonadBuilderBase(inst.ClassName);
             if (monadBase is not null)
@@ -486,6 +490,17 @@ public class SmalltalkInterpreter
             if (selector == "asString") return sub.ToString();
         }
 
+        if (receiver is StStyleSheet styleSheet)
+        {
+            if (selector == "rule:set:" && args.Length == 2 && args[1] is Dictionary<object, object?> ruleProps)
+            {
+                var selectorText = args[0] is StSymbol ruleSym ? ruleSym.Name : args[0]?.ToString() ?? "";
+                styleSheet.AddRule(selectorText, ruleProps);
+                return styleSheet;
+            }
+            if (selector == "yourself") return styleSheet;
+        }
+
         if (receiver is StWidgetNode widget)
         {
             if (selector == "yourself") return widget;
@@ -522,7 +537,8 @@ public class SmalltalkInterpreter
                 return widget;
             }
             if (selector is "bold" or "italic" or "aspectFit" or "searchBar" ||
-                BuiltInClassCatalog.IsWidgetFlag(selector))
+                BuiltInClassCatalog.IsWidgetFlag(selector) ||
+                WidgetPropertyMethods.IsFlag(selector))
             {
                 widget.Props[selector] = true;
                 return widget;
@@ -732,6 +748,8 @@ public class SmalltalkInterpreter
                 return DateTime.Now.ToString("t");
             if (selector == "jsonField:" && args.Length > 0)
                 return JsonStringField(str, args[0]?.ToString() ?? "");
+            if (selector == "parseJson")
+                return ParseJsonText(str);
             if (selector == "indexOfSubstring:" && args.Length > 0)
             {
                 var at = str.IndexOf(args[0]?.ToString() ?? "", StringComparison.Ordinal);
@@ -780,6 +798,8 @@ public class SmalltalkInterpreter
                 return DateTime.Now.ToString(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
             if (selector == "nowDateTimeTicks")
                 return DateTime.Now.Ticks;
+            if (selector == "nowUnixSeconds")
+                return DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             if (selector == "nowMonthName")
                 return DateTime.Now.ToString("MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
             if (selector == "nowLongDate")
@@ -1095,8 +1115,17 @@ public class SmalltalkInterpreter
         if (selector == "asString") return receiver is StSymbol sym ? sym.Name : receiver.ToString();
         if (selector == "yourself") return receiver;
 
+        // A send to a workspace class that no class in its chain defines is a bug in the .st code
+        // (usually a typo); returning nil would make it silently do nothing.
+        if (receiver is StInstance unknownInst && IsWorkspaceClass(unknownInst.ClassName))
+            throw new MessageNotUnderstoodException(unknownInst.ClassName, selector, isClassSide: false);
+        if (receiver is ClassRef unknownCls && IsWorkspaceClass(unknownCls.ClassName))
+            throw new MessageNotUnderstoodException(unknownCls.ClassName, selector, isClassSide: true);
+
         return null;
     }
+
+    private bool IsWorkspaceClass(string className) => _classes.Any(c => c.Name == className);
 
     private object? EvalTaskMessage(StTask task, string selector, object?[] args)
     {
@@ -1596,8 +1625,22 @@ public class SmalltalkInterpreter
         return Equals(left, right);
     }
 
+    /// <summary>
+    /// Apply the rules <paramref name="app"/> returns from <c>styles</c> (when it defines one) to a tree
+    /// that <c>view:dispatch:</c> just built.
+    /// </summary>
+    public void ApplyStyles(object? app, StWidgetNode root)
+    {
+        if (app is not StInstance inst || FindMethod(inst.ClassName, "styles", isClassSide: false) is null)
+            return;
+        if (SendMessage(app, "styles") is StStyleSheet sheet)
+            sheet.Apply(root);
+    }
+
     private object? EvalPrimitive(string name, string selector, object?[] args)
     {
+        if (name == "StyleSheet" && selector == "new")
+            return new StStyleSheet();
         if (selector == "new" && SmalltalkParser.IsUiWidgetClass(name))
         {
             var widget = new StWidgetNode { Kind = name };
@@ -1826,6 +1869,102 @@ public class SmalltalkInterpreter
         }
 
         return null;
+    }
+
+    private static object? ParseJsonText(string text)
+    {
+        var i = 0;
+        try { return ParseJsonValue(text, ref i); }
+        catch (Exception) { return null; }
+    }
+
+    private static void SkipJsonWhitespace(string t, ref int i)
+    {
+        while (i < t.Length && char.IsWhiteSpace(t[i])) i++;
+    }
+
+    private static object? ParseJsonValue(string t, ref int i)
+    {
+        SkipJsonWhitespace(t, ref i);
+        if (i >= t.Length) return null;
+        var c = t[i];
+        if (c == '{')
+        {
+            var dict = new Dictionary<object, object?>();
+            i++;
+            SkipJsonWhitespace(t, ref i);
+            if (i < t.Length && t[i] == '}') { i++; return dict; }
+            while (i < t.Length)
+            {
+                SkipJsonWhitespace(t, ref i);
+                var key = ParseJsonString(t, ref i);
+                SkipJsonWhitespace(t, ref i);
+                i++;
+                dict[key] = ParseJsonValue(t, ref i);
+                SkipJsonWhitespace(t, ref i);
+                if (i < t.Length && t[i] == ',') { i++; continue; }
+                i++;
+                break;
+            }
+            return dict;
+        }
+        if (c == '[')
+        {
+            var list = new List<object?>();
+            i++;
+            SkipJsonWhitespace(t, ref i);
+            if (i < t.Length && t[i] == ']') { i++; return list; }
+            while (i < t.Length)
+            {
+                list.Add(ParseJsonValue(t, ref i));
+                SkipJsonWhitespace(t, ref i);
+                if (i < t.Length && t[i] == ',') { i++; continue; }
+                i++;
+                break;
+            }
+            return list;
+        }
+        if (c == '"') return ParseJsonString(t, ref i);
+        if (string.CompareOrdinal(t, i, "true", 0, 4) == 0) { i += 4; return true; }
+        if (string.CompareOrdinal(t, i, "false", 0, 5) == 0) { i += 5; return false; }
+        if (string.CompareOrdinal(t, i, "null", 0, 4) == 0) { i += 4; return null; }
+        var start = i;
+        while (i < t.Length && "+-0123456789.eE".IndexOf(t[i]) >= 0) i++;
+        var number = t[start..i];
+        if (long.TryParse(number, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var whole))
+            return whole is >= int.MinValue and <= int.MaxValue ? (int)whole : whole;
+        return double.Parse(number, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string ParseJsonString(string t, ref int i)
+    {
+        var sb = new System.Text.StringBuilder();
+        i++;
+        while (i < t.Length)
+        {
+            var c = t[i++];
+            if (c == '"') break;
+            if (c == '\\' && i < t.Length)
+            {
+                var n = t[i++];
+                switch (n)
+                {
+                    case 'n': sb.Append('\n'); break;
+                    case 'r': sb.Append('\r'); break;
+                    case 't': sb.Append('\t'); break;
+                    case 'b': sb.Append('\b'); break;
+                    case 'f': sb.Append('\f'); break;
+                    case 'u' when i + 4 <= t.Length:
+                        sb.Append((char)Convert.ToInt32(t.Substring(i, 4), 16));
+                        i += 4;
+                        break;
+                    default: sb.Append(n); break;
+                }
+                continue;
+            }
+            sb.Append(c);
+        }
+        return sb.ToString();
     }
 
     private static object? TryDictGet(Dictionary<object, object?> dict, object? key)

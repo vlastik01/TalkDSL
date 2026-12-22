@@ -214,6 +214,47 @@ public class HostParityReportTests
     }
 
     [Fact]
+    public void RaisedButton_native_press_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "RaisedButtonNativePress");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
+        Assert.Contains("BoxShadowsTransition", live, StringComparison.Ordinal);
+        var kotlin = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "KotlinAndroidEmitter.cs"));
+        Assert.Contains("collectIsPressedAsState", kotlin, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RaisedButton_press_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "RaisedButtonPress");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+
+        // Tap fires after the spring-back on Live; dispatching on press would cut the animation short.
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "TalkDSL.Studio", "MainWindow.axaml.cs"));
+        var start = live.IndexOf("private Control BuildRaisedButton(", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var body = live[start..live.IndexOf("private static Color ShadeRaisedColor(", start, StringComparison.Ordinal)];
+        Assert.True(body.IndexOf("await AnimateTo(0)", StringComparison.Ordinal)
+                    < body.IndexOf("EnqueueMvuWork(", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void EllipseShape_is_present_on_live_swift_and_kotlin()
     {
         var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
