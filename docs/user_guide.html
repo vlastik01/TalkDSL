@@ -1240,6 +1240,24 @@ dotnet run --project SampleApp/Generated/CounterMobileApp/CSharp -- --smoke-test
 
 # Native AOT release publish (verify zero AOT warnings and zero TDSL001–TDSL004 diagnostics)
 dotnet publish interop/CSharpNativeAotLib/TalkDSL.NativeAotLib.csproj -c Release -r osx-arm64</pre>
+      <h3 id="unused-widgets">Only the widgets your app uses are emitted</h3>
+      <p>
+        Each native runtime can draw every catalog widget, but an emitted app only carries the renderers for the
+        widget kinds its <code>.st</code> code actually builds. A counter that uses <code>VerticalStack</code>,
+        <code>Label</code>, and <code>Button</code> gets those three. It does not get <code>RadialGaugeChart</code>,
+        <code>DatePicker</code>, or <code>WebView</code>. This happens automatically on every emit, for the
+        Swift runtime (monolith and standalone <code>Runtime.swift</code>), the Android <code>ComposeWidgets.kt</code>,
+        the JVM <code>Main.kt</code>, and the Avalonia <code>TalkDSLDesktopRuntime.cs</code>.
+      </p>
+      <ul>
+        <li>Each widget's branch of the renderer's kind switch is dropped when the app never creates that kind.
+          A dropped branch's helper types (<code>Ss&hellip;</code> SwiftUI views, <code>TalkDSL&hellip;</code> Compose
+          functions, private C# builders) go too, unless kept code still refers to them.</li>
+        <li>Add a widget to a view, re-emit, and its renderer comes back. Nothing needs to be configured.</li>
+        <li>If generated code ever creates a widget whose kind is only known at run time, nothing is pruned and
+          the full runtime is emitted.</li>
+        <li>Studio's Live preview always uses the full runtime, so any widget can be tried there.</li>
+      </ul>
       <h3>Deploying Android as Standalone <code>ViewModel</code> / <code>StateFlow</code> (or UDF)</h3>
       <p>
         Android teams often prefer standard Jetpack <code>ViewModel</code> + <code>StateFlow</code> (or a UDF reducer)

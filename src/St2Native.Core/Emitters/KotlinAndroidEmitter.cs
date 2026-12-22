@@ -76,11 +76,17 @@ public static class KotlinAndroidEmitter
                 MaybeScrub(AdaptKotlinSourceForAndroid(projectKtSource, projectName)));
         }
 
-        File.WriteAllText(Path.Combine(srcDir, "AppFactory.kt"), MaybeScrub(EmitAppFactory(classes)));
-        File.WriteAllText(
-            Path.Combine(srcDir, "MainActivity.kt"),
-            MaybeScrub(EmitMainActivity(entryClass, projectName, viewModelHost)));
-        File.WriteAllText(Path.Combine(srcDir, "ComposeWidgets.kt"), MaybeScrub(EmitComposeWidgets()));
+        var appFactory = EmitAppFactory(classes);
+        var mainActivity = EmitMainActivity(entryClass, projectName, viewModelHost);
+        File.WriteAllText(Path.Combine(srcDir, "AppFactory.kt"), MaybeScrub(appFactory));
+        File.WriteAllText(Path.Combine(srcDir, "MainActivity.kt"), MaybeScrub(mainActivity));
+        IEnumerable<string> appSources = kotlinFiles is { Count: > 0 }
+            ? kotlinFiles.Select(f => f.Contents)
+            : [projectKtSource];
+        var otherSources = appSources.Append(appFactory).Append(mainActivity).ToList();
+        var composeWidgets = WidgetRuntimePruner.PruneKotlin(
+            EmitComposeWidgets(), WidgetRuntimePruner.KindsUsed(otherSources), otherSources);
+        File.WriteAllText(Path.Combine(srcDir, "ComposeWidgets.kt"), MaybeScrub(composeWidgets));
         File.WriteAllText(
             Path.Combine(androidDir, "app", "src", "main", "AndroidManifest.xml"),
             EmitManifest(androidNamespace));
@@ -902,6 +908,9 @@ fun TalkDSLRoot(entryApp: String) {{
         sb.AppendLine("}");
         return sb.ToString();
     }
+
+    /// <summary>Every Compose widget renderer, before unused ones are pruned for a particular app.</summary>
+    public static string FullComposeWidgetsSource() => EmitComposeWidgets();
 
     private static string EmitComposeWidgets() => @"package com.talkdsl.generated
 

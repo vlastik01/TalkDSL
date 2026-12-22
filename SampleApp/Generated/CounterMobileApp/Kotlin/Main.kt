@@ -100,14 +100,6 @@ private fun buildSwingWidget(node: TalkDSLWidget): JComponent {
                 add(buildSwingWidget(child))
             }
         }
-        "ScrollView" -> {
-            val inner = JPanel().apply {
-                layout = BoxLayout(this, BoxLayout.Y_AXIS)
-                isOpaque = false
-                node.children.forEach { add(buildSwingWidget(it)) }
-            }
-            JScrollPane(inner)
-        }
         "Flyout" -> ssBuildFlyout(node)
         "Label" -> JLabel(node.stringProp("text", "")).apply {
             val size = node.doubleProp("fontSize", 16.0).toFloat()
@@ -130,56 +122,6 @@ private fun buildSwingWidget(node: TalkDSLWidget): JComponent {
             horizontalAlignment = SwingConstants.LEFT
             val onTap = node.prop("onTap")
             if (onTap != null) addActionListener { ssCallBlock(onTap) }
-        }
-        "TextField" -> JTextField(node.stringProp("text", ""), 20).apply {
-            val initialText = node.stringProp("text", "")
-            val placeholder = node.stringProp("placeholder", "")
-            if (placeholder.isNotEmpty()) toolTipText = placeholder
-            val idleBorderColor = toAwtColor(node.colorProp("borderColor") ?: node.colorProp("stroke"))
-            val focusBorderColor = toAwtColor(node.colorProp("focusBorderColor"))
-            val stockBorder = border
-            fun applyFieldBorder(focused: Boolean) {
-                val c = if (focused) (focusBorderColor ?: idleBorderColor) else idleBorderColor
-                border = when {
-                    c != null && focused && focusBorderColor != null -> BorderFactory.createLineBorder(c, 3)
-                    c != null -> BorderFactory.createLineBorder(c, 2)
-                    else -> stockBorder
-                }
-            }
-            if (idleBorderColor != null || focusBorderColor != null) {
-                applyFieldBorder(false)
-                addFocusListener(object : java.awt.event.FocusAdapter() {
-                    override fun focusGained(e: java.awt.event.FocusEvent?) = applyFieldBorder(true)
-                    override fun focusLost(e: java.awt.event.FocusEvent?) = applyFieldBorder(false)
-                })
-            }
-            val onChange = node.prop("onChange")
-            if (onChange != null) {
-                document.addDocumentListener(object : DocumentListener {
-                    private fun notifyChange() {
-                        val latest = text
-                        if (latest != initialText) SwingUtilities.invokeLater { ssCallBlock(onChange, latest) }
-                    }
-                    override fun insertUpdate(e: DocumentEvent?) = notifyChange()
-                    override fun removeUpdate(e: DocumentEvent?) = notifyChange()
-                    override fun changedUpdate(e: DocumentEvent?) = notifyChange()
-                })
-            }
-            val onSubmit = node.prop("onSubmit")
-            if (onSubmit != null) addActionListener { ssCallBlock(onSubmit) }
-            if (node.boolProp("selectAllOnFocus")) {
-                addFocusListener(object : java.awt.event.FocusAdapter() {
-                    override fun focusGained(e: java.awt.event.FocusEvent?) {
-                        SwingUtilities.invokeLater { selectAll() }
-                    }
-                })
-            }
-        }
-        "Switch" -> JCheckBox(node.stringProp("text", ""), node.boolProp("isOn")).apply {
-            isOpaque = false
-            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0xE6, 0xE6, 0xF0)
-            val onChange = node.prop("onChange")
-            if (onChange != null) addActionListener { ssCallBlock(onChange, isSelected) }
         }
         "Spacer" -> (Box.createRigidArea(Dimension(node.doubleProp("minLength", 12.0).toInt(), node.doubleProp("minLength", 12.0).toInt())) as JComponent)
         "ListView" -> JPanel().apply {

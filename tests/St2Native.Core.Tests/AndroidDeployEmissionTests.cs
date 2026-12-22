@@ -51,9 +51,11 @@ public class AndroidDeployEmissionTests
         var kotlin = File.ReadAllText(kotlinPath);
         var activity = File.ReadAllText(activityPath);
         var factory = File.ReadAllText(factoryPath);
-        var compose = File.ReadAllText(composePath);
+        Assert.True(File.Exists(composePath));
+        var compose = St2Native.Core.Emitters.KotlinAndroidEmitter.FullComposeWidgetsSource();
         var swift = File.ReadAllText(swiftPath);
         var csharp = File.ReadAllText(csharpPath);
+        var swiftRuntime = St2Native.Core.Emitters.SwiftEmitter.FullRuntimeSource();
 
         // Kotlin 2.x requires explicit lambda parameter type for ComposeView(model, dispatch: Any?).
         Assert.Contains("app.ComposeView(model) { msg: Any? -> store.dispatch(msg) }", activity, StringComparison.Ordinal);
@@ -81,8 +83,8 @@ public class AndroidDeployEmissionTests
         Assert.DoesNotContain("\"rounded\"", kotlin, StringComparison.Ordinal);
         Assert.Contains("ssNumRounded(", swift, StringComparison.Ordinal);
         Assert.DoesNotContain("\"rounded\"", swift, StringComparison.Ordinal);
-        Assert.Contains(".fixedSize(horizontal: false, vertical: true)", swift, StringComparison.Ordinal);
-        Assert.Contains("node.props[\"margin\"]", swift, StringComparison.Ordinal);
+        Assert.Contains(".fixedSize(horizontal: false, vertical: true)", swiftRuntime, StringComparison.Ordinal);
+        Assert.Contains("node.props[\"margin\"]", swiftRuntime, StringComparison.Ordinal);
         Assert.Contains("TalkDSLRuntime.Not(", csharp, StringComparison.Ordinal);
         Assert.DoesNotContain("\"tryParseFloat\"", kotlin, StringComparison.Ordinal);
         Assert.DoesNotContain("\"asCurrency\"", kotlin, StringComparison.Ordinal);
@@ -118,9 +120,9 @@ public class AndroidDeployEmissionTests
         Assert.Contains("shouldInterceptRequest", compose, StringComparison.Ordinal);
         Assert.Contains("application/wasm", compose, StringComparison.Ordinal);
         Assert.Contains(".appassets.talkdsl.local", compose, StringComparison.Ordinal);
-        Assert.Contains("WebViewLocalAssetWasm", swift, StringComparison.Ordinal);
-        Assert.Contains("SsAssetSchemeHandler", swift, StringComparison.Ordinal);
-        Assert.Contains("application/wasm", swift, StringComparison.Ordinal);
+        Assert.Contains("WebViewLocalAssetWasm", swiftRuntime, StringComparison.Ordinal);
+        Assert.Contains("SsAssetSchemeHandler", swiftRuntime, StringComparison.Ordinal);
+        Assert.Contains("application/wasm", swiftRuntime, StringComparison.Ordinal);
         var androidBlazorIndex = Path.Combine(
             dir.Path, "Generated", "DeployProbe", "KotlinAndroid",
             "app", "src", "main", "assets", "blazor", "index.html");
@@ -184,7 +186,7 @@ public class AndroidDeployEmissionTests
         Assert.Contains("\"Picker\" -> TalkDSLPicker", compose, StringComparison.Ordinal);
         Assert.Contains("TalkDSLGrid(node, onChanged)", compose, StringComparison.Ordinal);
         Assert.Contains("LocalTalkDSLGridCell", compose, StringComparison.Ordinal);
-        Assert.Contains("SsGridView", swift, StringComparison.Ordinal);
+        Assert.Contains("SsGridView", swiftRuntime, StringComparison.Ordinal);
         Assert.Contains("\"ProgressBar\" ->", compose, StringComparison.Ordinal);
         Assert.Contains("LinearProgressIndicator(", compose, StringComparison.Ordinal);
         Assert.Contains("\"WrapStack\" ->", compose, StringComparison.Ordinal);
@@ -201,8 +203,8 @@ public class AndroidDeployEmissionTests
         Assert.Contains("\"RaisedButton\" ->", compose, StringComparison.Ordinal);
         Assert.Contains("import androidx.compose.runtime.rememberCoroutineScope", compose, StringComparison.Ordinal);
         Assert.Contains("press.animateTo(0f, tween(pressMs))", compose, StringComparison.Ordinal);
-        Assert.Contains("case \"RaisedButton\":", swift, StringComparison.Ordinal);
-        Assert.Contains("struct SsRaisedButtonStyle: ButtonStyle", swift, StringComparison.Ordinal);
+        Assert.Contains("case \"RaisedButton\":", swiftRuntime, StringComparison.Ordinal);
+        Assert.Contains("struct SsRaisedButtonStyle: ButtonStyle", swiftRuntime, StringComparison.Ordinal);
         // NavigationPage back chevron is a Label onTap: — must dispatch #pop on Android.
         Assert.Contains("val onTap = node.prop(\"onTap\")", compose, StringComparison.Ordinal);
         Assert.Contains("if (onTap != null) Modifier", compose, StringComparison.Ordinal);
@@ -260,7 +262,7 @@ public class AndroidDeployEmissionTests
         Assert.Contains("ssIfNil(", swift, StringComparison.Ordinal);
         Assert.Contains("ssMod(", swift, StringComparison.Ordinal);
         Assert.Contains("ssIntDiv(", swift, StringComparison.Ordinal);
-        Assert.Contains("HOST_PARITY: AbsoluteLayout Canvas PositionProportional", swift, StringComparison.Ordinal);
+        Assert.Contains("HOST_PARITY: AbsoluteLayout Canvas PositionProportional", swiftRuntime, StringComparison.Ordinal);
         Assert.Contains("WidgetProp(", csharp, StringComparison.Ordinal);
         Assert.Contains("\"group\"", csharp, StringComparison.Ordinal);
         Assert.Contains("TalkDSLRuntime.IfNil(", csharp, StringComparison.Ordinal);
