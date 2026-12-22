@@ -995,7 +995,15 @@ public partial class MainWindow : Window
         vm.StatusMessage = $"Launched live desktop app: {appCls.Name}";
         var win = new LiveDesktopAppWindow(vm.Workspace, appCls, () => vm.NotifyExecutionIdle())
         {
-            ScenePushed = PushSceneToDevices
+            ScenePushed = PushSceneToDevices,
+            OpenMethod = (className, selector) =>
+            {
+                var method = ViewTreeParser.FindInstanceMethod(vm.Workspace, className, selector);
+                if (method is null)
+                    return;
+                vm.NavigateToMethod(method);
+                Activate();
+            }
         };
         _liveWindows.Add(win);
         win.Closed += (_, _) => _liveWindows.Remove(win);
@@ -1108,12 +1116,22 @@ public class LiveDesktopAppWindow : Window
     private readonly Border _host = new() { Padding = new Avalonia.Thickness(16) };
     private readonly TextBlock _stateBar = new() { FontSize = 12, Foreground = Brushes.LightGray };
     private readonly CheckBox _editUiToggle = new() { Content = "Edit UI" };
-    private readonly TextBlock _editTarget = new() { Text = "Click a widget", VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBox _editText = new() { Watermark = "text", MinWidth = 140 };
-    private readonly TextBox _editBackground = new() { Watermark = "background", MinWidth = 110 };
-    private readonly TextBox _editPadding = new() { Watermark = "padding", MinWidth = 70 };
-    private readonly Button _editApply = new() { Content = "Apply" };
-    private StWidgetNode? _editSelection;
+    private readonly TextBlock _editTarget = new()
+    {
+        Text = "Turn on to pick a widget or layout and edit its properties",
+        VerticalAlignment = VerticalAlignment.Center,
+        Foreground = new SolidColorBrush(Color.Parse("#6E6E73"))
+    };
+    private (string ClassName, string Selector, int Index)? _editSelection;
+    /// <summary>Which on-screen copy of the selected source widget was clicked, in visual order.</summary>
+    private int _editOccurrence;
+    private bool _editCopyOnly;
+    private StWidgetNode? _liveRootNode;
+    private LivePropertySheetWindow? _propertySheet;
+    private readonly List<Control> _editHighlighted = new();
+
+    /// <summary>Opens a method in the class browser (class name, selector).</summary>
+    public Action<string, string>? OpenMethod { get; set; }
 
     /// <summary>JSON scene frame for a connected phone. The browser sends it on the inspector socket.</summary>
     public Action<string>? ScenePushed { get; set; }
@@ -1425,11 +1443,7 @@ public class LiveDesktopAppWindow : Window
             Children =
             {
                 _editUiToggle,
-                _editTarget,
-                _editText,
-                _editBackground,
-                _editPadding,
-                _editApply
+                _editTarget
             }
         };
         var editBar = new Border
@@ -1440,7 +1454,26 @@ public class LiveDesktopAppWindow : Window
             Padding = new Avalonia.Thickness(10, 6),
             Child = editRow
         };
-        _editApply.Click += (_, _) => ApplyLiveEdit();
+        _editUiToggle.IsCheckedChanged += (_, _) =>
+        {
+            if (_editUiToggle.IsChecked == true)
+            {
+                _editTarget.Text = "Click a widget or layout";
+                return;
+            }
+            _propertySheet?.Close();
+            ClearLiveSelection();
+            _editTarget.Text = "Turn on to pick a widget or layout and edit its properties";
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && _editSelection is not null)
+            {
+                _propertySheet?.Close();
+                ClearLiveSelection();
+                e.Handled = true;
+            }
+        };
         _host.AddHandler(InputElement.PointerPressedEvent, OnLiveEditPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         var dock = new DockPanel();
@@ -1505,8 +1538,11 @@ public class LiveDesktopAppWindow : Window
             _workspace.Interpreter.Debugger.Paused -= OnDebuggerPaused;
             _effectRunner.StateChanged -= RefreshStateBar;
             _effectRunner.Dispose();
+            // Cancel before completing the queue: completing first can finish ProcessMvuQueueAsync,
+            // which Disposes _lifetimeCts in its finally — then Cancel throws ObjectDisposedException.
+            try { _lifetimeCts.Cancel(); }
+            catch (ObjectDisposedException) { /* already torn down */ }
             _mvuQueue.Writer.TryComplete();
-            _lifetimeCts.Cancel();
         };
 
         _ = Task.Run(() => ProcessMvuQueueAsync(_lifetimeCts.Token));
@@ -1994,6 +2030,8 @@ public class LiveDesktopAppWindow : Window
         {
             if (_isClosed) return;
             _rebuildAfterRelease = null;
+            if (rootWidget is StWidgetNode renderedRoot)
+                _liveRootNode = renderedRoot;
             // Open/close must not rebuild the page first. A full rebuild on the UI thread
             // stalls the slide, which is what makes the flyout feel like it jumps.
             if (rootWidget is StWidgetNode motionNode && TrySlideFlyout(motionNode))
@@ -2089,10 +2127,17 @@ public class LiveDesktopAppWindow : Window
             }
         }
 
-        if (Dispatcher.UIThread.CheckAccess())
+        void ApplyAndReselect()
+        {
             Apply();
+            if (!_isClosed)
+                RefreshLiveSelectionAfterRender();
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            ApplyAndReselect();
         else
-            Dispatcher.UIThread.Post(Apply);
+            Dispatcher.UIThread.Post(ApplyAndReselect);
     }
 
     /// <summary>
@@ -4706,48 +4751,216 @@ public class LiveDesktopAppWindow : Window
                 continue;
 
             e.Handled = true;
-            _editSelection = node;
-            var className = node.OriginClass ?? _appClass.Name;
-            if (LiveViewEdit.TryRead(_workspace, className, node.OriginSelector, node.OriginIndex, out var props, out var error))
-            {
-                _editTarget.Text = $"{node.OriginSelector} {props.Kind}";
-                _editText.Text = props.Text;
-                _editBackground.Text = props.BackgroundColor;
-                _editPadding.Text = props.Padding;
-            }
-            else
-            {
-                _editTarget.Text = error ?? "This widget is not in a saved method.";
-            }
+            _editSelection = (node.OriginClass ?? _appClass.Name, node.OriginSelector, node.OriginIndex);
+            var copies = LiveSelectionCopies();
+            _editOccurrence = Math.Max(0, copies.FindIndex(c =>
+                ReferenceEquals(c, control) || c.IsVisualAncestorOf(control) || control.IsVisualAncestorOf(c)));
+            // In-place diffs keep Avalonia controls but replace StWidgetNode instances; resolve to the live tree.
+            var liveNode = ResolveLiveTreeNode(node, _editOccurrence) ?? node;
+            LiveEditMark.SetNode(control, liveNode);
+            var chain = CallChainToUniqueCaller(liveNode);
+            _editCopyOnly = copies.Count > 1 && chain is not null;
+            ApplyLiveSelectionHighlight();
+            _editTarget.Text = $"{liveNode.Kind} in {liveNode.OriginSelector}";
+            OpenPropertySheet(e.GetPosition(this), copies.Count, chain, IsReturnedWidget(liveNode));
             return;
         }
     }
 
-    private void ApplyLiveEdit()
+    private (string, string, int) OriginOf(StWidgetNode n) => (n.OriginClass ?? _appClass.Name, n.OriginSelector ?? "", n.OriginIndex);
+
+    /// <summary>
+    /// Map a possibly stale mark (from before the last in-place diff) onto the current <see cref="_liveRootNode"/>.
+    /// </summary>
+    private StWidgetNode? ResolveLiveTreeNode(StWidgetNode marked, int occurrence)
     {
-        var node = _editSelection;
-        if (node is null || node.OriginIndex < 0 || string.IsNullOrEmpty(node.OriginSelector))
+        if (_liveRootNode is null)
+            return null;
+        if (FindParentNode(_liveRootNode, marked) is not null || ReferenceEquals(_liveRootNode, marked))
+            return marked;
+        var want = OriginOf(marked);
+        var matches = new List<StWidgetNode>();
+        void Walk(StWidgetNode n)
         {
-            _editTarget.Text = "Click a widget first.";
-            return;
+            if (OriginOf(n) == want)
+                matches.Add(n);
+            foreach (var c in n.Children)
+                Walk(c);
         }
+        Walk(_liveRootNode);
+        if (matches.Count == 0)
+            return null;
+        return matches[Math.Min(Math.Max(0, occurrence), matches.Count - 1)];
+    }
 
-        var className = node.OriginClass ?? _appClass.Name;
-        if (!LiveViewEdit.TryApply(
-                _workspace,
-                className,
-                node.OriginSelector,
-                node.OriginIndex,
-                _editText.Text ?? "",
-                _editBackground.Text ?? "",
-                _editPadding.Text ?? "",
-                out var error))
+    /// <summary>
+    /// The method calls between the nearest caller that is drawn once and <paramref name="node"/>, outermost first.
+    /// Null when a step cannot be pointed at (no parent widget, or the node is not in the rendered tree).
+    /// </summary>
+    private List<LiveWidgetInvocation>? CallChainToUniqueCaller(StWidgetNode node)
+    {
+        if (_liveRootNode is null)
+            return null;
+        var parents = new Dictionary<StWidgetNode, StWidgetNode>(ReferenceEqualityComparer.Instance);
+        var counts = new Dictionary<(string, string, int), int>();
+        void Walk(StWidgetNode n)
         {
-            _editTarget.Text = error ?? "Could not write the widget.";
-            return;
+            var key = OriginOf(n);
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+            foreach (var c in n.Children)
+            {
+                parents[c] = n;
+                Walk(c);
+            }
         }
+        Walk(_liveRootNode);
 
-        _editTarget.Text = $"Saved {node.OriginSelector}";
+        var chain = new List<LiveWidgetInvocation>();
+        var current = node;
+        while (true)
+        {
+            var (cls, sel, _) = OriginOf(current);
+            var root = current;
+            while (parents.TryGetValue(root, out var up) && OriginOf(up).Item1 == cls && OriginOf(up).Item2 == sel)
+                root = up;
+            if (!parents.TryGetValue(root, out var parent) || parent.OriginIndex < 0 || string.IsNullOrEmpty(parent.OriginSelector))
+                return null;
+            var (pCls, pSel, pIdx) = OriginOf(parent);
+            var position = parent.Children.FindIndex(c => ReferenceEquals(c, root));
+            if (position < 0)
+                return null;
+            chain.Add(new LiveWidgetInvocation(cls, sel, new LiveWidgetCallSite(pCls, pSel, pIdx, position, parent.Children.Count)));
+            if (counts.GetValueOrDefault(OriginOf(parent)) <= 1)
+                break;
+            current = parent;
+        }
+        chain.Reverse();
+        return chain;
+    }
+
+    /// <summary>True when <paramref name="node"/> is the widget its method returns, so the caller can send it overrides.</summary>
+    private bool IsReturnedWidget(StWidgetNode node)
+    {
+        var parent = FindParentNode(_liveRootNode, node);
+        return parent is not null && OriginOf(parent) is var (pc, ps, _) && (pc, ps) != (OriginOf(node).Item1, OriginOf(node).Item2);
+    }
+
+    private static StWidgetNode? FindParentNode(StWidgetNode? root, StWidgetNode target)
+    {
+        if (root is null)
+            return null;
+        foreach (var child in root.Children)
+        {
+            if (ReferenceEquals(child, target))
+                return root;
+            var found = FindParentNode(child, target);
+            if (found is not null)
+                return found;
+        }
+        return null;
+    }
+
+    private void OpenPropertySheet(Point clickInWindow, int sharedCount, List<LiveWidgetInvocation>? chain, bool isReturnedWidget)
+    {
+        if (_editSelection is not { } sel)
+            return;
+        var isNew = _propertySheet is null;
+        if (_propertySheet is null)
+        {
+            _propertySheet = new LivePropertySheetWindow(_workspace) { OpenMethod = OpenMethod };
+            _propertySheet.ScopeChanged += copyOnly =>
+            {
+                _editCopyOnly = copyOnly;
+                ApplyLiveSelectionHighlight();
+            };
+            _propertySheet.Detached += newSelector =>
+            {
+                if (_editSelection is not { } current)
+                    return;
+                _editSelection = (current.ClassName, newSelector, current.Index);
+                _editOccurrence = 0;
+                _editCopyOnly = false;
+                _editTarget.Text = $"Own copy: {newSelector}";
+            };
+            _propertySheet.Closed += (_, _) =>
+            {
+                _propertySheet = null;
+                ClearLiveSelection();
+            };
+        }
+        _propertySheet.Load(sel.ClassName, sel.Selector, sel.Index, sharedCount, chain, isReturnedWidget, _editCopyOnly);
+        if (isNew)
+        {
+            var screen = this.PointToScreen(clickInWindow);
+            _propertySheet.WindowStartupLocation = WindowStartupLocation.Manual;
+            _propertySheet.Position = new PixelPoint(screen.X + 24, Math.Max(0, screen.Y - 40));
+            _propertySheet.Show(this);
+        }
+    }
+
+    private void ClearLiveSelection()
+    {
+        _editSelection = null;
+        foreach (var c in _editHighlighted)
+            AdornerLayer.SetAdorner(c, null);
+        _editHighlighted.Clear();
+        if (_editUiToggle.IsChecked == true)
+            _editTarget.Text = "Click a widget or layout";
+    }
+
+    /// <summary>Every on-screen control built by the selected source widget, outermost wrapper first, in visual order.</summary>
+    private List<Control> LiveSelectionCopies()
+        => _editSelection is { } sel ? LiveCopiesOf(sel) : new List<Control>();
+
+    private List<Control> LiveCopiesOf((string ClassName, string Selector, int Index) sel)
+    {
+        var copies = new List<Control>();
+        if (_host.Child is null)
+            return copies;
+        foreach (var control in _host.Child.GetSelfAndVisualDescendants().OfType<Control>())
+        {
+            var node = LiveEditMark.GetNode(control);
+            if (node is null
+                || node.OriginIndex != sel.Index
+                || !string.Equals(node.OriginSelector, sel.Selector, StringComparison.Ordinal)
+                || !string.Equals(node.OriginClass ?? _appClass.Name, sel.ClassName, StringComparison.Ordinal))
+                continue;
+            // Wrappers (margin borders, gesture hosts) carry the same node as the control inside them.
+            if (copies.Any(h => h.IsVisualAncestorOf(control) || control.IsVisualAncestorOf(h)))
+                continue;
+            copies.Add(control);
+        }
+        return copies;
+    }
+
+    /// <summary>Outline only the clicked copy; the sheet says when a change reaches other copies too.</summary>
+    private void ApplyLiveSelectionHighlight()
+    {
+        foreach (var c in _editHighlighted)
+            AdornerLayer.SetAdorner(c, null);
+        _editHighlighted.Clear();
+        var copies = LiveSelectionCopies();
+        if (copies.Count == 0)
+            return;
+        var selected = copies[Math.Min(_editOccurrence, copies.Count - 1)];
+        AdornerLayer.SetAdorner(selected, new Border
+        {
+            BorderBrush = new SolidColorBrush(Color.Parse("#0A84FF")),
+            BorderThickness = new Avalonia.Thickness(2),
+            Background = new SolidColorBrush(Color.Parse("#160A84FF")),
+            IsHitTestVisible = false
+        });
+        _editHighlighted.Add(selected);
+    }
+
+    /// <summary>After a redraw, move the outline to the new controls and refresh the sheet if the edit came from elsewhere.</summary>
+    private void RefreshLiveSelectionAfterRender()
+    {
+        if (_editSelection is null)
+            return;
+        ApplyLiveSelectionHighlight();
+        if (_propertySheet is { IsActive: false } sheet)
+            sheet.Reload();
     }
 
     private void RegisterAnimationTarget(StWidgetNode node, Control control)

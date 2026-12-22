@@ -4551,6 +4551,9 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
                 while (i < text.Length && !char.IsWhiteSpace(text[i]) && text[i] is not ('(' or ')' or '[' or ']' or '{' or '}'))
                     i++;
+                // Lone ')' / ']' / '}' must advance — otherwise empty tokens forever → OOM.
+                if (i == start)
+                    i++;
 
                 tokens.Add(text[start..i]);
             }

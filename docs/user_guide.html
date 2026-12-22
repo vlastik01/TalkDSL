@@ -270,6 +270,29 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
         <li><strong>Save outside the browser</strong> (another editor, or an assistant) is watched by <code>StSourceWatcher</code>. After about 200ms of quiet, the browser reloads every <code>.st</code> file outside <code>Generated/</code>, <code>bin/</code>, and <code>obj/</code> and redraws the Live window from the current model. <code>init</code> is not run again. If the browser editor has unsaved keystrokes, or the visual designer is dirty, that buffer is left as it is and the Live window still switches to the files on disk. The status line says which happened.</li>
         <li><strong>Several files in one sweep</strong> collapse into a single reload when each write arrives within 200ms of the previous one. A longer gap reloads in the middle, so the window can briefly run a new method beside an old one, or parse a file that is still being written. The next quiet reload replaces that image. The reload only reads <code>.st</code> files. It does not rewrite them.</li>
       </ul>
+      <h3>Edit widget properties in the running app</h3>
+      <p>
+        Turn on <strong>Edit UI</strong> in the Live window bar, then click a widget or a layout. A blue outline marks it,
+        and a <strong>Properties</strong> window opens beside it. The window shows the widget kind, the method that builds it
+        (<code>Class &gt;&gt; selector</code>), and the messages its cascade sends. <strong>Open method</strong> shows that method in the browser.
+        Taps go to the editor while <strong>Edit UI</strong> is on; turn it off to use the app again. <code>Esc</code> closes the sheet.
+      </p>
+      <ul>
+        <li><strong>Change a value</strong> and press <code>Enter</code>, or move focus away. Only that one message is rewritten in the <code>.st</code> file. Comments and the rest of the method keep their layout. The save reloads the workspace, and the app redraws with its model kept.</li>
+        <li><strong>Colors</strong> (<code>backgroundColor:</code>, <code>textColor:</code>, any key ending in <code>Color</code>) have a swatch beside the value. Click it for a palette, a color spectrum, and a hex field. The new color is saved as <code>'#RRGGBB'</code> when the palette closes. A swatch marked <em>ƒ</em> means the value is computed in code; picking a color replaces it.</li>
+        <li><strong>Empty a value</strong> or click <strong>✕</strong> to remove the message. Flags such as <code>bold</code> are check boxes.</li>
+        <li><strong>Add property</strong> lists the styling, sizing, layout, typography, and content selectors that the widget class and its superclasses accept and that the cascade does not set yet.</li>
+        <li><strong>Values are Smalltalk code</strong>, with two conveniences. A hex color typed into a color property (<code>#3ECC64</code>) becomes the string <code>'#3ECC64'</code>. Plain words in <code>text:</code>, <code>placeholder:</code>, <code>title:</code>, <code>fontFamily:</code>, and <code>source:</code> are quoted. Start a value with <code>(</code> to keep it an expression there. A value computed in code, such as a helper parameter (<code>cornerRadius: radius</code>), is shown in purple; typing over it replaces the expression with a fixed value.</li>
+        <li><strong>Only the selected widget changes.</strong> A helper method that the view calls more than once draws one copy per call. A click selects only the copy you clicked, and the sheet shows <strong>Change: Only this one / All N</strong>, with <strong>Only this one</strong> selected.
+          <ul>
+            <li>When the helper's caller is drawn once and the clicked widget is what the helper returns (a card that <code>view:dispatch:</code> adds), the value is saved where that card is added. <code>add: (self counterCard: …)</code> becomes <code>add: ((self counterCard: …) cornerRadius: 8; yourself)</code>. Values set this way are marked <strong>●</strong>. Their <strong>✕</strong> removes the override, and clearing the last one restores the plain <code>add: (self counterCard: …)</code>.</li>
+            <li>Otherwise, for example the <strong>+</strong> button in one card or the count label inside it, the first change gives this widget its own methods, like detaching an instance in Figma. Each shared helper on the way down is copied under a new name (<code>counterCard:</code> becomes <code>counterCard2:</code> and <code>counterButton:</code> becomes <code>counterButton2:</code>). The one call that draws this widget is pointed at the copy, and the edit is saved in it. The other cards keep the original methods, and later edits go straight to the copy.</li>
+            <li><strong>All N</strong> edits the shared method, and every copy changes. Only the clicked one is outlined; the note under the switch says the others change too.</li>
+            <li>Widgets drawn in a loop (<code>collect:</code>, <code>do:</code>) can't be singled out, so only <strong>All N</strong> is offered.</li>
+          </ul>
+        </li>
+        <li><strong>What the sheet does not edit:</strong> children (<code>add:</code>), event blocks, multi-keyword messages, and methods that build widgets inside loops or conditionals outside the returned tree. Those show a message pointing to the browser.</li>
+      </ul>
       <h3>Devices</h3>
       <p>
         Deploy emits the project, builds it, and installs that build (Android via Gradle/<code>adb</code>, iOS via the generated Xcode host, plus Mac and Windows desktop targets). The installed app is Swift, Kotlin, or C#. It does not run <code>SmalltalkInterpreter</code>, and a <code>.st</code> save does not update it. Deploy again after the sources change.

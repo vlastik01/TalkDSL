@@ -1660,7 +1660,15 @@ public partial class SystemBrowserViewModel : ObservableObject
 
             var savedClass = SelectedMethod.ClassName;
             var savedSelector = SelectedMethod.Selector;
-            Workspace.SaveMethodSource(SelectedMethod, EditorText);
+            try
+            {
+                Workspace.SaveMethodSource(SelectedMethod, EditorText);
+            }
+            catch (InvalidOperationException ex)
+            {
+                StatusMessage = ex.Message;
+                return;
+            }
             RefreshProjectsAndPackages();
             RefreshPreviews();
             Designer.SyncFromWorkspace(savedClass);

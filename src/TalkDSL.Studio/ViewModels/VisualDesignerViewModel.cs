@@ -587,7 +587,15 @@ public partial class VisualDesignerViewModel : ObservableObject
         var selectedIdBeforeSave = SelectedNode?.Id;
         if (updates.Count > 0)
         {
-            Workspace.SaveMethodSources(updates);
+            try
+            {
+                Workspace.SaveMethodSources(updates);
+            }
+            catch (InvalidOperationException ex)
+            {
+                _browser.StatusMessage = ex.Message;
+                return;
+            }
         }
         else
         {

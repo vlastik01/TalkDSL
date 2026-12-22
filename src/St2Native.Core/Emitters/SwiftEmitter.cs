@@ -6117,6 +6117,10 @@ public struct TalkDSLMVUHostView: View {
 
                 while (i < text.Length && !char.IsWhiteSpace(text[i]) && text[i] is not ('(' or ')' or '[' or ']' or '{' or '}'))
                     i++;
+                // Lone ')' / ']' / '}' (or other single punctuation) must advance — otherwise we
+                // append empty tokens forever and OOM (Array dimensions exceeded).
+                if (i == start)
+                    i++;
 
                 tokens.Add(text[start..i]);
             }
