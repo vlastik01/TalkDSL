@@ -154,6 +154,7 @@
       <a href="#quickstart">1. Quick Start</a>
       <a href="#browser-workflow">2. TalkDSL.Studio</a>
       <a href="#live-and-hosts">Live, widgets &amp; hosts</a>
+      <a href="#live-styles">Styles, flatten &amp; property sheet</a>
       <a href="#debugging">3. Debugging &amp; Trace</a>
       <a href="#flyout-dsl">4. Flyout DSL</a>
       <a href="#async-mvu">5. Async MVU &amp; Multitasking</a>
@@ -282,17 +283,112 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
         <li><strong>Colors</strong> (<code>backgroundColor:</code>, <code>textColor:</code>, any key ending in <code>Color</code>) have a swatch beside the value. Click it for a palette, a color spectrum, and a hex field. The new color is saved as <code>'#RRGGBB'</code> when the palette closes. A swatch marked <em>ƒ</em> means the value is computed in code; picking a color replaces it.</li>
         <li><strong>Empty a value</strong> or click <strong>✕</strong> to remove the message. Flags such as <code>bold</code> are check boxes.</li>
         <li><strong>Add property</strong> lists the styling, sizing, layout, typography, and content selectors that the widget class and its superclasses accept and that the cascade does not set yet.</li>
-        <li><strong>Values are Smalltalk code</strong>, with two conveniences. A hex color typed into a color property (<code>#3ECC64</code>) becomes the string <code>'#3ECC64'</code>. Plain words in <code>text:</code>, <code>placeholder:</code>, <code>title:</code>, <code>fontFamily:</code>, and <code>source:</code> are quoted. Start a value with <code>(</code> to keep it an expression there. A value computed in code, such as a helper parameter (<code>cornerRadius: radius</code>), is shown in purple; typing over it replaces the expression with a fixed value.</li>
-        <li><strong>Only the selected widget changes.</strong> A helper method that the view calls more than once draws one copy per call. A click selects only the copy you clicked, and the sheet shows <strong>Change: Only this one / All N</strong>, with <strong>Only this one</strong> selected.
-          <ul>
-            <li>When the helper's caller is drawn once and the clicked widget is what the helper returns (a card that <code>view:dispatch:</code> adds), the value is saved where that card is added. <code>add: (self counterCard: …)</code> becomes <code>add: ((self counterCard: …) cornerRadius: 8; yourself)</code>. Values set this way are marked <strong>●</strong>. Their <strong>✕</strong> removes the override, and clearing the last one restores the plain <code>add: (self counterCard: …)</code>.</li>
-            <li>Otherwise, for example the <strong>+</strong> button in one card or the count label inside it, the first change gives this widget its own methods, like detaching an instance in Figma. Each shared helper on the way down is copied under a new name (<code>counterCard:</code> becomes <code>counterCard2:</code> and <code>counterButton:</code> becomes <code>counterButton2:</code>). The one call that draws this widget is pointed at the copy, and the edit is saved in it. The other cards keep the original methods, and later edits go straight to the copy.</li>
-            <li><strong>All N</strong> edits the shared method, and every copy changes. Only the clicked one is outlined; the note under the switch says the others change too.</li>
-            <li>Widgets drawn in a loop (<code>collect:</code>, <code>do:</code>) can't be singled out, so only <strong>All N</strong> is offered.</li>
-          </ul>
-        </li>
+        <li><strong>Values are Smalltalk code</strong>, with two conveniences. A hex color typed into a color property (<code>#3ECC64</code>) becomes the string <code>'#3ECC64'</code>. Plain words in <code>text:</code>, <code>placeholder:</code>, <code>title:</code>, <code>fontFamily:</code>, and <code>source:</code> are quoted. Start a value with <code>(</code> to keep it an expression there. Named colors are symbols without quotes (<code>#yellow</code>, <code>#white</code>); <code>'#yellow'</code> is read as a hex string and ignored.</li>
         <li><strong>What the sheet does not edit:</strong> children (<code>add:</code>), event blocks, multi-keyword messages, and methods that build widgets inside loops or conditionals outside the returned tree. Those show a message pointing to the browser.</li>
       </ul>
+
+      <h4 id="live-edit-where">Where an edit is saved</h4>
+      <p>
+        Each value is edited <strong>where it is written</strong>. When a widget gets a property from a helper parameter,
+        the sheet follows the parameter back through the callers until it reaches the literal, shows that value, and saves
+        the change there. Method signatures are not rewritten. A note under each row says where the value lives and how
+        many on-screen copies the change reaches.
+      </p>
+      <table>
+        <tr><th>How the value is written</th><th>Example</th><th>The sheet shows / saves</th></tr>
+        <tr><td>Literal in the widget's method</td><td><code>width: 60</code> in <code>counterButton:</code></td><td><code>60</code>, saved in <code>counterButton:</code> · "changes 4 copies"</td></tr>
+        <tr><td>Helper parameter</td><td><code>backgroundColor: face</code></td><td>The caller's argument, <code>face: '#FBC02D'</code> in <code>counterCard:</code> · "set in counterCard: as face:"</td></tr>
+        <tr><td>Parameter of a parameter</td><td><code>Card backgroundColor: cardColor</code></td><td><code>face: '#E1C3C3'</code> in <code>view:dispatch:</code>, so only that card changes</td></tr>
+        <tr><td>Override where the helper is called</td><td><code>((self counterCard: …) margin: '0,4,0,0'; yourself)</code></td><td>Edited at that call</td></tr>
+        <tr><td>Computed in code</td><td><code>text: count asString</code>, or a parameter fed by <code>(model at: #n)</code></td><td>Purple; an edit is refused with "open the method"</td></tr>
+        <tr><td>Set by a <code>styles</code> rule</td><td><code>rule: 'Card RaisedButton' set: #{ #fontSize -&gt; 22 }</code></td><td>Under <strong>From styles</strong>; editing changes the rule (see <a href="#live-styles">Styles</a>)</td></tr>
+      </table>
+      <p>
+        A value passed in by a caller is changed, not removed, so its <strong>✕</strong> is hidden.
+        When several copies are on screen, the sheet also offers <strong>Change: Where it's written / Only this one</strong>.
+        <strong>Where it's written</strong> is the default. <strong>Only this one</strong> is the explicit escape hatch:
+      </p>
+      <ul>
+        <li>If the clicked widget is what its helper returns and that helper's caller is drawn once (a card added by <code>view:dispatch:</code>), the value is saved as an override at that call: <code>add: ((self counterCard: …) cornerRadius: 8; yourself)</code>. Such values are marked <strong>●</strong>; their <strong>✕</strong> removes the override.</li>
+        <li>Otherwise it threads a new argument named after the property through each helper on the way down, so only this copy gets the value. This <em>does</em> change those method signatures; the tooltip says which. Prefer <a href="#live-flatten">Flatten</a> when you want a copy you can edit freely.</li>
+        <li>Widgets drawn in a loop (<code>collect:</code>, <code>do:</code>) cannot be singled out.</li>
+      </ul>
+
+      <h4 id="live-flatten">Flatten a helper call into the page</h4>
+      <p>
+        Helpers such as <code>counterCard:</code> act like functions: the page sees one call, not the widgets inside it.
+        That is usually what you want, but sometimes one copy should become independent. When the clicked widget is drawn
+        by a helper, the sheet shows <strong>Flatten into view:</strong> (or whichever method makes the call).
+        It replaces that one <code>self counterCard: …</code> call with the helper's widget expression, arguments substituted
+        for parameters:
+      </p>
+      <pre>add: (self counterCard: (model at: #nativeCount) increment: #nativeIncrement …
+        face: '#3ECC64' radius: 60 rowRadius: 15 countSize: 22);
+
+"becomes"
+
+add: (Card new
+        padding: 16;
+        cornerRadius: 60;
+        backgroundColor: '#3ECC64';
+        add: (HorizontalStack new
+            add: (Label new text: (model at: #nativeCount) asString; fontSize: 22; …);
+            add: (self counterButton: '+' face: '#FBC02D' … msg: #nativeIncrement …);
+            yourself);
+        …
+        yourself);</pre>
+      <ul>
+        <li>The screen draws the same tree before and after. The other calls keep using the helper, and the helper is not deleted. Overrides sent at the call (<code>margin: …; yourself</code>) stay.</li>
+        <li>It flattens one level. Nested helpers (<code>counterButton:</code> above) are still calls; click one of those buttons and flatten again to go a level deeper.</li>
+        <li>Only helpers whose body is a single <code>^ expression</code> on the same class are flattened. A helper with temporaries or several statements, or a block parameter with the same name as a helper parameter, is refused with a message.</li>
+        <li>After flattening, a change to the helper no longer reaches the flattened copy. Shared looks can stay in <a href="#live-styles"><code>styles</code></a>, which match flattened widgets the same way.</li>
+      </ul>
+
+      <h4 id="live-styles">Styles: properties by parent, kind, and class (CSS-like)</h4>
+      <p>
+        An app can return a style sheet from <code>styles</code>. After <code>view:dispatch:</code> builds the tree, each rule
+        sets its properties on the widgets its selector matches, so a widget's look can depend on where it sits, like CSS in HTML.
+      </p>
+      <pre>MyawsomeappApp &gt;&gt; styles [
+    &lt;protocol: 'ui-styles'&gt;
+    ^ StyleSheet new
+        rule: 'Card RaisedButton' set: #{ #depth -&gt; 6. #fontSize -&gt; 22. #bold -&gt; true };
+        rule: 'HorizontalStack &gt; RaisedButton' set: #{ #width -&gt; 60 };
+        rule: 'counterCard: Label' set: #{ #alignment -&gt; #end };
+        rule: 'RaisedButton.danger' set: #{ #foregroundColor -&gt; #white };
+        rule: 'VerticalStack &gt; Card:first' set: #{ #margin -&gt; '0,4,0,0' };
+        yourself
+]</pre>
+      <table>
+        <tr><th>Selector</th><th>Matches</th></tr>
+        <tr><td><code>RaisedButton</code>, <code>*</code></td><td>Every widget of that kind (exact kind, no subclasses), or every widget</td></tr>
+        <tr><td><code>Card RaisedButton</code></td><td>A button anywhere inside a card</td></tr>
+        <tr><td><code>HorizontalStack &gt; RaisedButton</code></td><td>A button that is a direct child of a stack</td></tr>
+        <tr><td><code>.danger</code></td><td>Widgets with <code>styleClass: #danger</code> (several names: <code>styleClass: 'danger big'</code>)</td></tr>
+        <tr><td><code>counterCard: Label</code></td><td>Labels drawn by <code>counterCard:</code> or inside a widget it drew. A lowercase name is a method; a unary method is written without the colon</td></tr>
+        <tr><td><code>:first</code>, <code>:last</code>, <code>:nth(2)</code></td><td>Position among the parent's children (1-based for <code>nth</code>)</td></tr>
+        <tr><td><code>A, B</code></td><td>Either selector</td></tr>
+      </table>
+      <p>Which value wins, highest first:</p>
+      <ol>
+        <li>A value written on the widget, or added where its helper is called. A rule never overrides it.</li>
+        <li>The more specific rule: classes, positions, and method names count before widget kinds.</li>
+        <li>The later rule, when two are equally specific.</li>
+      </ol>
+      <ul>
+        <li>In the property sheet, values from rules are listed under <strong>From styles</strong> with "from style 'Card RaisedButton'". Editing one rewrites that entry in <code>styles</code>, so every widget the rule matches changes. To change only the selected widget, add the property to it with <strong>Add property</strong>; written values win.</li>
+        <li>A selector that cannot be read stops the render with "Cannot read style selector … at …".</li>
+        <li><code>styles</code> must be pure, like <code>view:dispatch:</code>.</li>
+        <li><strong>Live only for now.</strong> The Live window applies styles. Methods in the <code>ui-styles</code> protocol are left out of native extraction, so Swift, Kotlin, and C# builds use only the values written in view code. The visual designer preview does not apply styles yet.</li>
+      </ul>
+
+      <h4 id="live-edit-safety">Saves never splice methods</h4>
+      <p>
+        Every edit (browser, visual designer, property sheet) replaces a method by the position it had when the file was
+        parsed. If the file changed on disk since then, for example saved from another editor, the save first finds the same
+        method in the current file. If that method's own text changed too, the save is refused with
+        "it changed since it was opened. Reload it and try again." instead of writing into the wrong place.
+      </p>
       <h3>Devices</h3>
       <p>
         Deploy emits the project, builds it, and installs that build (Android via Gradle/<code>adb</code>, iOS via the generated Xcode host, plus Mac and Windows desktop targets). The installed app is Swift, Kotlin, or C#. It does not run <code>SmalltalkInterpreter</code>, and a <code>.st</code> save does not update it. Deploy again after the sources change.
@@ -324,6 +420,19 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
 
     <section id="debugging">
       <h2>3. Interactive Debugging, <code>Transcript</code> &amp; Execution Trace</h2>
+      <h3 id="not-understood">Messages no class understands</h3>
+      <p>
+        Sending a message to an instance or class from your workspace when no class in its inheritance chain defines it
+        is an error, not a silent <code>nil</code>. A typo such as <code>self counterButon: '+' …</code> stops with
+        <code>MyawsomeappApp does not understand #counterButon:face:edge:ink:msg:dispatch:nativePress:</code>. In the Live
+        window it shows as <strong>Runtime error: …</strong> in the status bar; during <code>view:dispatch:</code> the canvas
+        shows the error instead of a blank page.
+      </p>
+      <ul>
+        <li>Built-in values (strings, numbers, collections, dictionaries) still answer <code>nil</code> to selectors they do not know.</li>
+        <li>An app class without <code>init</code> starts with an empty model, as <code>super init</code> does.</li>
+        <li>The check happens when the send runs; it is not reported at save time.</li>
+      </ul>
       <p>
         You can debug both Workspace snippets and live MVU desktop app interactions (including async
         <code>Task</code> and <code>Cmd</code> callbacks) right inside <code>TalkDSL.Studio</code>:

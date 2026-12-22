@@ -2024,6 +2024,8 @@ public class LiveDesktopAppWindow : Window
             msg => EnqueueMvuWork(() => DispatchMessage(msg)));
 
         var rootWidget = _workspace.Interpreter.SendMessage(_instance, "view:dispatch:", _model, dispatchBlock);
+        if (rootWidget is StWidgetNode styledRoot)
+            _workspace.Interpreter.ApplyStyles(_instance, styledRoot);
         var stateText = FormatStateBarText();
 
         void Apply()
@@ -4759,7 +4761,7 @@ public class LiveDesktopAppWindow : Window
             var liveNode = ResolveLiveTreeNode(node, _editOccurrence) ?? node;
             LiveEditMark.SetNode(control, liveNode);
             var chain = CallChainToUniqueCaller(liveNode);
-            _editCopyOnly = copies.Count > 1 && chain is not null;
+            _editCopyOnly = false;
             ApplyLiveSelectionHighlight();
             _editTarget.Text = $"{liveNode.Kind} in {liveNode.OriginSelector}";
             OpenPropertySheet(e.GetPosition(this), copies.Count, chain, IsReturnedWidget(liveNode));
@@ -4838,6 +4840,48 @@ public class LiveDesktopAppWindow : Window
         return chain;
     }
 
+    /// <summary>Values that <c>styles</c> rules gave the selected copy in the last render.</summary>
+    private IReadOnlyList<LiveStyledValue> StyledValuesOfSelection()
+    {
+        if (_editSelection is not { } sel || _liveRootNode is null)
+            return [];
+        var matches = new List<StWidgetNode>();
+        void Walk(StWidgetNode n)
+        {
+            if (OriginOf(n) == (sel.ClassName, sel.Selector, sel.Index))
+                matches.Add(n);
+            foreach (var c in n.Children)
+                Walk(c);
+        }
+        Walk(_liveRootNode);
+        if (matches.Count == 0)
+            return [];
+        var node = matches[Math.Min(_editOccurrence, matches.Count - 1)];
+        return node.StyleSources
+            .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => new LiveStyledValue(kv.Key, LiveWidgetSource.FormatLiteral(node.Props.GetValueOrDefault(kv.Key)), kv.Value))
+            .ToList();
+    }
+
+    /// <summary>How many times the rendered screen calls <paramref name="selector"/> (each call draws one copy of its widgets).</summary>
+    private int CopiesOfMethod(string className, string selector)
+    {
+        if (_liveRootNode is null)
+            return 1;
+        var count = 0;
+        void Walk(StWidgetNode n, bool parentInMethod)
+        {
+            var (cls, sel, _) = OriginOf(n);
+            var inMethod = cls == className && sel == selector;
+            if (inMethod && !parentInMethod)
+                count++;
+            foreach (var c in n.Children)
+                Walk(c, inMethod);
+        }
+        Walk(_liveRootNode, false);
+        return Math.Max(1, count);
+    }
+
     /// <summary>True when <paramref name="node"/> is the widget its method returns, so the caller can send it overrides.</summary>
     private bool IsReturnedWidget(StWidgetNode node)
     {
@@ -4867,7 +4911,13 @@ public class LiveDesktopAppWindow : Window
         var isNew = _propertySheet is null;
         if (_propertySheet is null)
         {
-            _propertySheet = new LivePropertySheetWindow(_workspace) { OpenMethod = OpenMethod };
+            _propertySheet = new LivePropertySheetWindow(_workspace)
+            {
+                OpenMethod = OpenMethod,
+                CopiesOf = CopiesOfMethod,
+                StyledValues = StyledValuesOfSelection,
+                AppClassName = _appClass.Name
+            };
             _propertySheet.ScopeChanged += copyOnly =>
             {
                 _editCopyOnly = copyOnly;
@@ -4887,6 +4937,7 @@ public class LiveDesktopAppWindow : Window
                 _propertySheet = null;
                 ClearLiveSelection();
             };
+            _propertySheet.Flattened += message => Dispatcher.UIThread.Post(() => _editTarget.Text = message);
         }
         _propertySheet.Load(sel.ClassName, sel.Selector, sel.Index, sharedCount, chain, isReturnedWidget, _editCopyOnly);
         if (isNew)
@@ -4959,7 +5010,7 @@ public class LiveDesktopAppWindow : Window
         if (_editSelection is null)
             return;
         ApplyLiveSelectionHighlight();
-        if (_propertySheet is { IsActive: false } sheet)
+        if (_propertySheet is { IsEditingText: false } sheet)
             sheet.Reload();
     }
 

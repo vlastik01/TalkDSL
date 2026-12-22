@@ -522,6 +522,158 @@ MyawsomeappApp >> counterButton: caption face: face edge: edge ink: ink msg: msg
         Assert.Equal("#112233", b.Props.GetValueOrDefault("backgroundColor")?.ToString());
     }
 
+    private const string CounterCardSel = "counterCard:increment:decrement:dispatch:nativePress:face:radius:rowRadius:countSize:";
+    private const string CounterButtonSel = "counterButton:face:edge:ink:msg:dispatch:nativePress:";
+
+    /// <summary>The second card in view: and the + button inside it.</summary>
+    private static LiveWidgetInvocation[] PlusButtonChain(int card) =>
+    [
+        new LiveWidgetInvocation("MyawsomeappApp", CounterCardSel, new LiveWidgetCallSite("MyawsomeappApp", "view:dispatch:", 0, card, 2)),
+        new LiveWidgetInvocation("MyawsomeappApp", CounterButtonSel, new LiveWidgetCallSite("MyawsomeappApp", CounterCardSel, 1, 1, 2))
+    ];
+
+    [Fact]
+    public void Traced_sheet_shows_a_parameter_value_where_the_caller_writes_it()
+    {
+        using var dir = new TempWorkspace(MyAwesomeApp);
+        var chain = PlusButtonChain(1);
+        Assert.True(LiveWidgetSource.TryReadTraced(dir.Workspace, "MyawsomeappApp", CounterButtonSel, 0, chain, null, out var sheet, out var error), error);
+
+        var bg = sheet.Properties.Single(p => p.Key == "backgroundColor");
+        Assert.Equal("'#FBC02D'", bg.Value);
+        Assert.Equal(CounterCardSel, bg.WrittenIn);
+        Assert.Equal("face:", bg.Via);
+        var width = sheet.Properties.Single(p => p.Key == "width");
+        Assert.Equal("60", width.Value);
+        Assert.Null(width.WrittenIn);
+    }
+
+    [Fact]
+    public void Traced_edit_of_a_parameter_changes_the_callers_argument_and_keeps_signatures()
+    {
+        using var dir = new TempWorkspace(MyAwesomeApp);
+        Assert.True(LiveWidgetSource.TrySetTraced(dir.Workspace, "MyawsomeappApp", CounterButtonSel, 0, PlusButtonChain(1), null,
+            "backgroundColor", "#112233", out var error), error);
+
+        var text = File.ReadAllText(dir.File);
+        Assert.Contains("self counterButton: '+' face: '#112233' edge: '#C49000'", text);
+        Assert.Contains("backgroundColor: face;", text);
+        Assert.Contains("MyawsomeappApp >> counterButton: caption face: face edge: edge ink: ink msg: msg dispatch: dispatch nativePress: native [", text);
+        Assert.Contains("nativePress: native face: cardColor radius: radius rowRadius: rowRadius countSize: countSize [", text);
+    }
+
+    [Fact]
+    public void Traced_card_color_is_edited_in_view_for_that_card_only()
+    {
+        using var dir = new TempWorkspace(MyAwesomeApp);
+        var chain = new[] { new LiveWidgetInvocation("MyawsomeappApp", CounterCardSel, new LiveWidgetCallSite("MyawsomeappApp", "view:dispatch:", 0, 1, 2)) };
+        Assert.True(LiveWidgetSource.TryReadTraced(dir.Workspace, "MyawsomeappApp", CounterCardSel, 0, chain, chain[0].Site, out var sheet, out var error), error);
+        var bg = sheet.Properties.Single(p => p.Key == "backgroundColor");
+        Assert.Equal("'#3ECC64'", bg.Value);
+        Assert.Equal("view:dispatch:", bg.WrittenIn);
+
+        Assert.True(LiveWidgetSource.TrySetTraced(dir.Workspace, "MyawsomeappApp", CounterCardSel, 0, chain, chain[0].Site,
+            "backgroundColor", "#ABCDEF", out error), error);
+        var text = File.ReadAllText(dir.File);
+        Assert.Contains("face: '#E1C3C3' radius: 12", text);
+        Assert.Contains("face: '#ABCDEF' radius: 60", text);
+    }
+
+    [Fact]
+    public void Traced_call_site_override_is_shown_and_edited_there()
+    {
+        using var dir = new TempWorkspace(MyAwesomeApp);
+        var chain = new[] { new LiveWidgetInvocation("MyawsomeappApp", CounterCardSel, new LiveWidgetCallSite("MyawsomeappApp", "view:dispatch:", 0, 0, 2)) };
+        Assert.True(LiveWidgetSource.TryReadTraced(dir.Workspace, "MyawsomeappApp", CounterCardSel, 0, chain, chain[0].Site, out var sheet, out var error), error);
+        var margin = sheet.Properties.Single(p => p.Key == "margin");
+        Assert.True(margin.IsOverride);
+        Assert.Equal("view:dispatch:", margin.WrittenIn);
+
+        Assert.True(LiveWidgetSource.TrySetTraced(dir.Workspace, "MyawsomeappApp", CounterCardSel, 0, chain, chain[0].Site,
+            "margin", "'0,8,0,0'", out error), error);
+        Assert.Contains("countSize: 40) margin: '0,8,0,0'; yourself)", File.ReadAllText(dir.File));
+    }
+
+    [Fact]
+    public void Traced_value_follows_a_parameter_through_two_callers()
+    {
+        using var dir = new TempWorkspace(MyAwesomeApp);
+        Assert.True(LiveWidgetSource.TrySetTraced(dir.Workspace, "MyawsomeappApp", CounterButtonSel, 0, PlusButtonChain(1), null,
+            "nativePress", "false", out var error), error);
+        var text = File.ReadAllText(dir.File);
+        Assert.Contains("dispatch: dispatch nativePress: false\n            face: '#3ECC64'", text);
+        Assert.Contains("nativePress: native;", text);
+    }
+
+    [Fact]
+    public void Traced_edit_of_a_computed_value_is_refused_with_a_reason()
+    {
+        using var dir = new TempWorkspace(MyAwesomeApp.Replace("countSize: 22)", "countSize: (model at: #nativeCount))"));
+        var chain = new[] { new LiveWidgetInvocation("MyawsomeappApp", CounterCardSel, new LiveWidgetCallSite("MyawsomeappApp", "view:dispatch:", 0, 1, 2)) };
+        Assert.True(LiveWidgetSource.TryReadTraced(dir.Workspace, "MyawsomeappApp", CounterCardSel, 2, chain, null, out var sheet, out var error), error);
+        Assert.False(sheet.Properties.Single(p => p.Key == "fontSize").IsLiteral);
+
+        var before = File.ReadAllText(dir.File);
+        Assert.False(LiveWidgetSource.TrySetTraced(dir.Workspace, "MyawsomeappApp", CounterCardSel, 2, chain, null,
+            "fontSize", "30", out error));
+        Assert.Contains("computes", error);
+        Assert.Equal(before, File.ReadAllText(dir.File));
+    }
+
+    private static StWidgetNode RenderView(SmalltalkWorkspace ws, string appClass)
+    {
+        var interp = ws.Interpreter;
+        var app = interp.Evaluate(appClass + " new");
+        var model = interp.SendMessage(app, "init");
+        return (StWidgetNode)interp.SendMessage(app, "view:dispatch:", model, interp.Evaluate("[:m | m]"))!;
+    }
+
+    private static string Shape(StWidgetNode n)
+        => n.Kind + "(" + string.Join(",", n.Props.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value)) + ")["
+           + string.Join(";", n.Children.Select(Shape)) + "]";
+
+    [Fact]
+    public void Flattening_a_card_puts_its_widgets_in_view_and_draws_the_same_tree()
+    {
+        using var dir = new TempWorkspace(MyAwesomeApp);
+        var before = Shape(RenderView(dir.Workspace, "MyawsomeappApp"));
+        var step = new LiveWidgetInvocation("MyawsomeappApp", CounterCardSel, new LiveWidgetCallSite("MyawsomeappApp", "view:dispatch:", 0, 0, 2));
+
+        Assert.True(LiveWidgetSource.TryInlineCall(dir.Workspace, step, out var error), error);
+
+        var ws = new SmalltalkWorkspace(dir.Workspace.ProjectRoot);
+        var view = ws.AllMethods.Single(m => m.Selector == "view:dispatch:").RawSource;
+        Assert.Contains("add: ((Card new\n            padding: 16;", view);
+        Assert.Contains("cornerRadius: 12;\n            backgroundColor: '#E1C3C3';", view);
+        Assert.Contains("text: (model at: #customCount) asString;", view);
+        Assert.Contains("fontSize: 40;", view);
+        Assert.Contains("(self counterButton: '+' face: '#FBC02D' edge: '#C49000' ink: #black msg: #customIncrement dispatch: dispatch nativePress: false)", view);
+        Assert.Contains("yourself) margin: '0,4,0,0'; yourself);", view);
+        Assert.Contains("add: (self counterCard: (model at: #nativeCount)", view);
+        Assert.Contains(ws.AllMethods, m => m.Selector == CounterCardSel);
+
+        Assert.Equal(before, Shape(RenderView(ws, "MyawsomeappApp")));
+    }
+
+    [Fact]
+    public void Flattening_a_button_inside_a_flattened_card_inlines_the_next_level()
+    {
+        using var dir = new TempWorkspace(MyAwesomeApp);
+        var before = Shape(RenderView(dir.Workspace, "MyawsomeappApp"));
+        Assert.True(LiveWidgetSource.TryInlineCall(dir.Workspace,
+            new LiveWidgetInvocation("MyawsomeappApp", CounterCardSel, new LiveWidgetCallSite("MyawsomeappApp", "view:dispatch:", 0, 1, 2)), out var error), error);
+        // The second card's Card is now widget #1 in view:, its HorizontalStack #2, the + button its 2nd child.
+        Assert.True(LiveWidgetSource.TryInlineCall(dir.Workspace,
+            new LiveWidgetInvocation("MyawsomeappApp", CounterButtonSel, new LiveWidgetCallSite("MyawsomeappApp", "view:dispatch:", 2, 1, 2)), out error), error);
+
+        var ws = new SmalltalkWorkspace(dir.Workspace.ProjectRoot);
+        var view = ws.AllMethods.Single(m => m.Selector == "view:dispatch:").RawSource;
+        Assert.Contains("add: (RaisedButton new\n", view);
+        Assert.Contains("backgroundColor: '#FBC02D';", view);
+        Assert.Contains("onTap: [ dispatch value: #nativeIncrement ];", view);
+        Assert.Equal(before, Shape(RenderView(ws, "MyawsomeappApp")));
+    }
+
     [Fact]
     public void Live_edit_after_an_external_save_does_not_splice_methods()
     {
@@ -574,6 +726,21 @@ MyawsomeappApp >> counterButton: caption face: face edge: edge ink: ink msg: msg
         Assert.Equal(2, Convert.ToInt32(dict.First(kv => kv.Key.ToString()!.Contains("customCount")).Value));
         Assert.Equal(-1, Convert.ToInt32(dict.First(kv => kv.Key.ToString()!.Contains("nativeCount")).Value));
         Assert.NotNull(interp.SendMessage(app, "view:dispatch:", model, interp.Evaluate("[:m | m]")));
+    }
+
+    [Fact]
+    public void Sending_a_message_no_class_in_the_chain_defines_is_reported()
+    {
+        using var dir = new TempWorkspace(MyAwesomeApp.Replace(
+            "add: (self counterButton: '+' face:", "add: (self counterButon: '+' face:"));
+        var interp = dir.Workspace.Interpreter;
+        var app = interp.Evaluate("MyawsomeappApp new");
+        var model = interp.SendMessage(app, "init");
+
+        var ex = Assert.Throws<St2Native.Core.Interpreter.MessageNotUnderstoodException>(() =>
+            interp.SendMessage(app, "view:dispatch:", model, interp.Evaluate("[:m | m]")));
+        Assert.Equal("MyawsomeappApp does not understand #counterButon:face:edge:ink:msg:dispatch:nativePress:", ex.Message);
+        Assert.Throws<St2Native.Core.Interpreter.MessageNotUnderstoodException>(() => interp.Evaluate("MyawsomeappApp frobnicate"));
     }
 
     [Fact]

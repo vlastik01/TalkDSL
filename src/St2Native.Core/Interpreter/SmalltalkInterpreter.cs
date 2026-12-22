@@ -122,6 +122,8 @@ public class StWidgetNode
     public string? OriginSelector { get; set; }
     /// <summary>Depth-first creation index inside <see cref="OriginSelector"/>.</summary>
     public int OriginIndex { get; set; } = -1;
+    /// <summary>Property → selector text of the <c>styles</c> rule that set it (not written on the widget).</summary>
+    public Dictionary<string, string> StyleSources { get; } = new();
 }
 
 public class SmalltalkInterpreter
@@ -438,6 +440,8 @@ public class SmalltalkInterpreter
 
             if (selector == "subscriptions:" && InheritsFrom(inst.ClassName, "SmalltalkMVUApp"))
                 return StSub.None;
+            if (selector == "init" && InheritsFrom(inst.ClassName, "SmalltalkMVUApp"))
+                return new Dictionary<object, object?>();
 
             var monadBase = FindInheritedMonadBuilderBase(inst.ClassName);
             if (monadBase is not null)
@@ -484,6 +488,17 @@ public class SmalltalkInterpreter
         {
             if (selector == "yourself") return sub;
             if (selector == "asString") return sub.ToString();
+        }
+
+        if (receiver is StStyleSheet styleSheet)
+        {
+            if (selector == "rule:set:" && args.Length == 2 && args[1] is Dictionary<object, object?> ruleProps)
+            {
+                var selectorText = args[0] is StSymbol ruleSym ? ruleSym.Name : args[0]?.ToString() ?? "";
+                styleSheet.AddRule(selectorText, ruleProps);
+                return styleSheet;
+            }
+            if (selector == "yourself") return styleSheet;
         }
 
         if (receiver is StWidgetNode widget)
@@ -1100,8 +1115,17 @@ public class SmalltalkInterpreter
         if (selector == "asString") return receiver is StSymbol sym ? sym.Name : receiver.ToString();
         if (selector == "yourself") return receiver;
 
+        // A send to a workspace class that no class in its chain defines is a bug in the .st code
+        // (usually a typo); returning nil would make it silently do nothing.
+        if (receiver is StInstance unknownInst && IsWorkspaceClass(unknownInst.ClassName))
+            throw new MessageNotUnderstoodException(unknownInst.ClassName, selector, isClassSide: false);
+        if (receiver is ClassRef unknownCls && IsWorkspaceClass(unknownCls.ClassName))
+            throw new MessageNotUnderstoodException(unknownCls.ClassName, selector, isClassSide: true);
+
         return null;
     }
+
+    private bool IsWorkspaceClass(string className) => _classes.Any(c => c.Name == className);
 
     private object? EvalTaskMessage(StTask task, string selector, object?[] args)
     {
@@ -1601,8 +1625,22 @@ public class SmalltalkInterpreter
         return Equals(left, right);
     }
 
+    /// <summary>
+    /// Apply the rules <paramref name="app"/> returns from <c>styles</c> (when it defines one) to a tree
+    /// that <c>view:dispatch:</c> just built.
+    /// </summary>
+    public void ApplyStyles(object? app, StWidgetNode root)
+    {
+        if (app is not StInstance inst || FindMethod(inst.ClassName, "styles", isClassSide: false) is null)
+            return;
+        if (SendMessage(app, "styles") is StStyleSheet sheet)
+            sheet.Apply(root);
+    }
+
     private object? EvalPrimitive(string name, string selector, object?[] args)
     {
+        if (name == "StyleSheet" && selector == "new")
+            return new StStyleSheet();
         if (selector == "new" && SmalltalkParser.IsUiWidgetClass(name))
         {
             var widget = new StWidgetNode { Kind = name };

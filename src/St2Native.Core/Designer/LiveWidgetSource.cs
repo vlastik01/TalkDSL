@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
+using St2Native.Core.Interpreter;
 using St2Native.Core.Workspace;
 
 namespace St2Native.Core.Designer;
@@ -9,7 +10,19 @@ namespace St2Native.Core.Designer;
 /// One <c>key: value</c> or unary flag in a widget cascade.
 /// <paramref name="IsOverride"/> marks a value set at the call site for one copy only.
 /// </summary>
-public sealed record LiveWidgetProperty(string Key, string Value, bool IsFlag, bool IsLiteral, bool IsOverride = false);
+/// <param name="WrittenIn">Selector of the method whose source holds <paramref name="Value"/> when it is not the widget's own method.</param>
+/// <param name="Via">The argument keyword (e.g. <c>face:</c>) that carries the value from <paramref name="WrittenIn"/> down to the widget.</param>
+public sealed record LiveWidgetProperty(
+    string Key,
+    string Value,
+    bool IsFlag,
+    bool IsLiteral,
+    bool IsOverride = false,
+    string? WrittenIn = null,
+    string? Via = null);
+
+/// <summary>A value a <c>styles</c> rule gave a widget: <paramref name="Value"/> as source text, <paramref name="Rule"/> its selector.</summary>
+public sealed record LiveStyledValue(string Key, string Value, string Rule);
 
 /// <summary>
 /// Where one copy of a helper-built widget is added: the parent widget (by origin) and the copy's
@@ -204,6 +217,362 @@ public static class LiveWidgetSource
         if (enabled == (seg is not null))
             return Done(out error);
         return EditCopy(workspace, call, seg, enabled ? flag : null, null, out error);
+    }
+
+    /// <summary>
+    /// Read the widget with every value shown where it is written: a property set from a method parameter
+    /// (<c>backgroundColor: face</c>) shows the caller's argument (<c>face: '#FBC02D'</c>), following
+    /// <paramref name="chain"/> outward until it reaches a literal. Values computed in code stay as written.
+    /// <paramref name="site"/> is where the caller adds this widget when it is the one its method returns,
+    /// so overrides sent there (<c>(self counterButton: …) margin: …</c>) show too.
+    /// </summary>
+    public static bool TryReadTraced(
+        SmalltalkWorkspace workspace,
+        string className,
+        string selector,
+        int originIndex,
+        IReadOnlyList<LiveWidgetInvocation>? chain,
+        LiveWidgetCallSite? site,
+        out LiveWidgetSheet sheet,
+        out string? error)
+    {
+        var read = site is not null
+            ? TryReadCopy(workspace, className, selector, originIndex, site, out sheet, out error)
+            : TryRead(workspace, className, selector, originIndex, out sheet, out error);
+        if (!read)
+            return false;
+
+        var props = sheet.Properties.Select(p =>
+        {
+            if (p.IsOverride)
+                return p with { WrittenIn = site!.ParentSelector };
+            if (p.IsFlag || p.IsLiteral || !IsIdentifier(p.Value))
+                return p;
+            return TryTrace(workspace, className, selector, p.Value, chain, out var traced)
+                ? p with { Value = traced.Value, IsLiteral = true, WrittenIn = traced.Call.Site.ParentSelector, Via = traced.Keyword }
+                : p;
+        }).ToList();
+        sheet = sheet with { Properties = props };
+        return true;
+    }
+
+    /// <summary>
+    /// Set <paramref name="key"/> where its value is written (see <see cref="TryReadTraced"/>): the caller's
+    /// argument for a parameter, the call-site override when there is one, otherwise the widget's own method.
+    /// </summary>
+    public static bool TrySetTraced(
+        SmalltalkWorkspace workspace,
+        string className,
+        string selector,
+        int originIndex,
+        IReadOnlyList<LiveWidgetInvocation>? chain,
+        LiveWidgetCallSite? site,
+        string key,
+        string? value,
+        out string? error)
+    {
+        key = key.Trim().TrimEnd(':');
+        if (!IsIdentifier(key))
+        {
+            error = $"'{key}' is not a property name.";
+            return false;
+        }
+        if (site is not null && TryLocateCallSite(workspace, site, out var call, out _)
+            && call.Overrides?.Segments.Any(s => s.Key == key && !s.IsFlag && !s.IsComplex) == true)
+            return TrySetCopy(workspace, site, key, value, out error);
+
+        if (!TryLocate(workspace, className, selector, originIndex, out var leaf, out error))
+            return false;
+        var seg = leaf.Cascade.Segments.FirstOrDefault(s => s.Key == key && !s.IsFlag && !s.IsComplex);
+        var current = seg is null ? "" : leaf.Source[seg.ValueStart..seg.ValueEnd].Trim();
+        if (seg is null || LiteralValue.IsMatch(current) || !IsIdentifier(current)
+            || !leaf.Method.Parameters.Contains(current, StringComparer.Ordinal))
+            return TrySet(workspace, className, selector, originIndex, key, value, out error);
+
+        var expr = NormalizeValue(key, value);
+        if (!TryTrace(workspace, className, selector, current, chain, out var traced))
+        {
+            error = $"{key} comes from the argument {current}, which the caller computes. Open the method to change it.";
+            return false;
+        }
+        if (expr.Length == 0)
+        {
+            error = $"{key} is passed in as {traced.Keyword} by {traced.Call.Site.ParentSelector}; set a value instead of removing it.";
+            return false;
+        }
+        var s = traced.Call.Located.Source;
+        var updated = s[..traced.ArgStart] + expr + s[traced.ArgEnd..];
+        return Save(workspace, traced.Call.Located, updated, out error);
+    }
+
+    /// <summary>
+    /// Replace one <c>self helper: …</c> call where <paramref name="step"/>'s caller adds it with the helper's
+    /// widget expression, arguments substituted for parameters. The caller then owns that subtree and its
+    /// widgets can be edited on their own; other calls to the helper are untouched. Overrides sent at the call
+    /// (<c>(self helper: …) margin: …; yourself</c>) stay. Only helpers whose body is a single <c>^ expression</c>
+    /// on the same class are inlined.
+    /// </summary>
+    public static bool TryInlineCall(SmalltalkWorkspace workspace, LiveWidgetInvocation step, out string? error)
+    {
+        if (step.MethodClass != step.Site.ParentClass)
+        {
+            error = $"{step.MethodSelector} is on {step.MethodClass}, not {step.Site.ParentClass}; it cannot be flattened into {step.Site.ParentSelector}.";
+            return false;
+        }
+        if (!TryLocateCallSite(workspace, step.Site, out var call, out error))
+            return false;
+        var callee = ViewTreeParser.FindInstanceMethod(workspace, step.MethodClass, step.MethodSelector);
+        if (callee is null)
+        {
+            error = $"{step.MethodClass}>>{step.MethodSelector} was not found.";
+            return false;
+        }
+        if (callee.Temporaries.Count > 0 || !TryReturnedExpression(callee.BodySource, out var expression))
+        {
+            error = $"{step.MethodSelector} does more than return one widget expression; open it to flatten by hand.";
+            return false;
+        }
+
+        var s = call.Parent.Source;
+        int start = call.ReceiverStart, end = call.ReceiverEnd;
+        var wrapped = s[start] == '(' && FindClose(s, start) == end - 1;
+        var send = wrapped ? s[(start + 1)..(end - 1)] : s[start..end];
+        if (!TrySplitSelfSend(send, step.MethodSelector, out var args))
+        {
+            error = $"{step.Site.ParentSelector} does not call {step.MethodSelector} on self here.";
+            return false;
+        }
+        if (!TrySubstitute(expression, callee.Parameters, args, out var body, out error))
+            return false;
+
+        var lineStart = s.LastIndexOf('\n', start) + 1;
+        var siteIndent = new string(s[lineStart..start].TakeWhile(char.IsWhiteSpace).ToArray());
+        var calleeIndent = callee.RawSource.Contains("\n    ^") ? "    " : "";
+        var lines = body.Split('\n');
+        for (var i = 1; i < lines.Length; i++)
+        {
+            var line = lines[i].StartsWith(calleeIndent, StringComparison.Ordinal) ? lines[i][calleeIndent.Length..] : lines[i].TrimStart();
+            lines[i] = siteIndent + line;
+        }
+        var updated = s[..start] + "(" + string.Join("\n", lines) + ")" + s[end..];
+        return Save(workspace, call.Parent, updated, out error);
+    }
+
+    /// <summary>The expression of a body that is pragmas plus one <c>^ expression</c> statement.</summary>
+    private static bool TryReturnedExpression(string body, out string expression)
+    {
+        expression = "";
+        var text = Regex.Replace(body, @"^\s*(<[^>]*>\s*)*", "");
+        if (!text.StartsWith('^'))
+            return false;
+        text = text[1..].Trim();
+        if (text.EndsWith('.'))
+            text = text[..^1].TrimEnd();
+        var depth = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var before = i;
+            if (SkipLiteral(text, ref i)) continue;
+            var c = text[before];
+            if (c is '(' or '[' or '{') depth++;
+            else if (c is ')' or ']' or '}') depth--;
+            else if (c == '.' && depth == 0 && !(before > 0 && char.IsDigit(text[before - 1]) && before + 1 < text.Length && char.IsDigit(text[before + 1])))
+                return false;
+        }
+        expression = text;
+        return expression.Length > 0;
+    }
+
+    /// <summary>Split <c>self a: x b: y</c> into the arguments of <paramref name="selector"/>, in order.</summary>
+    private static bool TrySplitSelfSend(string send, string selector, out List<string> args)
+    {
+        args = new List<string>();
+        var m = Regex.Match(send, @"^\s*self\s+");
+        if (!m.Success)
+            return false;
+        var keywords = Regex.Matches(selector, @"[A-Za-z_][A-Za-z0-9_]*:").Select(k => k.Value).ToList();
+        if (keywords.Count == 0)
+            return send[m.Length..].Trim() == selector;
+
+        var positions = new List<(int KeywordStart, int ArgStart)>();
+        var depth = 0;
+        for (var i = m.Length; i < send.Length && positions.Count < keywords.Count; i++)
+        {
+            var before = i;
+            if (SkipLiteral(send, ref i)) continue;
+            var c = send[before];
+            if (c is '(' or '[' or '{') { depth++; continue; }
+            if (c is ')' or ']' or '}') { depth--; continue; }
+            if (depth != 0 || !(char.IsLetter(c) || c == '_') || (before > 0 && (char.IsLetterOrDigit(send[before - 1]) || send[before - 1] is '_' or '#')))
+                continue;
+            var kw = keywords[positions.Count];
+            if (string.CompareOrdinal(send, before, kw, 0, kw.Length) == 0 && (before + kw.Length >= send.Length || send[before + kw.Length] != '='))
+            {
+                positions.Add((before, before + kw.Length));
+                i = before + kw.Length - 1;
+            }
+        }
+        if (positions.Count != keywords.Count || send[m.Length..positions[0].KeywordStart].Trim().Length > 0)
+            return false;
+        for (var k = 0; k < positions.Count; k++)
+        {
+            var argEnd = k + 1 < positions.Count ? positions[k + 1].KeywordStart : send.Length;
+            args.Add(send[positions[k].ArgStart..argEnd].Trim());
+        }
+        return true;
+    }
+
+    /// <summary>Replace parameter names in <paramref name="expression"/> with argument expressions.</summary>
+    private static bool TrySubstitute(string expression, IReadOnlyList<string> parameters, IReadOnlyList<string> args, out string result, out string? error)
+    {
+        result = expression;
+        error = null;
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i < parameters.Count && i < args.Count; i++)
+            map[parameters[i]] = IsAtomic(args[i]) ? args[i] : "(" + args[i] + ")";
+        var sb = new StringBuilder();
+        for (var i = 0; i < expression.Length; i++)
+        {
+            var before = i;
+            if (SkipLiteral(expression, ref i))
+            {
+                sb.Append(expression, before, i - before + 1);
+                continue;
+            }
+            var c = expression[before];
+            if (!(char.IsLetter(c) || c == '_'))
+            {
+                sb.Append(c);
+                continue;
+            }
+            var j = before;
+            while (j < expression.Length && (char.IsLetterOrDigit(expression[j]) || expression[j] == '_')) j++;
+            var word = expression[before..j];
+            var prev = before > 0 ? expression[before - 1] : ' ';
+            var isKeyword = j < expression.Length && expression[j] == ':' && (j + 1 >= expression.Length || expression[j + 1] != '=');
+            if (prev == ':' && map.ContainsKey(word))
+            {
+                error = $"A block parameter :{word} has the same name as a parameter; rename it before flattening.";
+                return false;
+            }
+            sb.Append(prev != '#' && !isKeyword && map.TryGetValue(word, out var arg) ? arg : word);
+            i = j - 1;
+        }
+        result = sb.ToString();
+        return true;
+    }
+
+    private static bool IsAtomic(string expr)
+        => LiteralValue.IsMatch(expr) || IsIdentifier(expr) || (expr.StartsWith('(') && FindClose(expr, 0) == expr.Length - 1);
+
+    /// <summary>Source text for a runtime value: <c>'text'</c>, <c>#symbol</c>, <c>12</c>, <c>true</c>.</summary>
+    public static string FormatLiteral(object? value) => value switch
+    {
+        null => "nil",
+        bool b => b ? "true" : "false",
+        StSymbol sym => "#" + sym.Name,
+        string s => DesignerWidgetCatalog.FormatSmalltalkString(s),
+        IFormattable f => f.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+        _ => value.ToString() ?? ""
+    };
+
+    /// <summary>
+    /// Change <paramref name="key"/> in the <c>styles</c> rule whose selector is <paramref name="rule"/>
+    /// (<c>rule: 'Card RaisedButton' set: #{ #fontSize -&gt; 22 }</c>). Every widget the rule matches changes.
+    /// </summary>
+    public static bool TrySetStyleRule(SmalltalkWorkspace workspace, string className, string rule, string key, string? value, out string? error)
+    {
+        var expr = NormalizeValue(key, value);
+        if (expr.Length == 0)
+        {
+            error = $"{key} comes from the style '{rule}'. Remove it there, or set a value.";
+            return false;
+        }
+        workspace.TryReloadIfSourcesChanged();
+        var method = ViewTreeParser.FindInstanceMethod(workspace, className, "styles");
+        if (method is null || string.IsNullOrEmpty(method.FilePath) || !File.Exists(method.FilePath))
+        {
+            error = $"{className}>>styles was not found in a saved .st file.";
+            return false;
+        }
+        var s = method.RawSource;
+        foreach (Match m in Regex.Matches(s, @"rule:\s*'((?:[^']|'')*)'\s*set:\s*#\{"))
+        {
+            var selectors = m.Groups[1].Value.Replace("''", "'").Split(',', StringSplitOptions.TrimEntries);
+            if (!selectors.Contains(rule.Trim(), StringComparer.Ordinal))
+                continue;
+            var open = m.Index + m.Length - 1;
+            var close = FindClose(s, open);
+            if (close < 0)
+                break;
+            var entry = new Regex(@"#" + Regex.Escape(key) + @"\s*->\s*").Match(s, open, close - open);
+            if (!entry.Success)
+                break;
+            var valueStart = entry.Index + entry.Length;
+            var valueEnd = FindArgumentEnd(s, valueStart);
+            if (valueEnd < 0 || valueEnd > close)
+                break;
+            var updated = s[..valueStart] + expr + s[valueEnd..];
+            return TryWrite(() => workspace.SaveMethodSource(method, updated, rebuildTargets: false), out error);
+        }
+        error = $"Could not find #{key} in the style '{rule}' in {className}>>styles.";
+        return false;
+    }
+
+    /// <summary>The caller's literal argument that a parameter of a widget-building method came from.</summary>
+    private sealed record TracedValue(string Value, string Keyword, TracedCall Call, int ArgStart, int ArgEnd);
+
+    private sealed record TracedCall(LiveWidgetCallSite Site, Located Located);
+
+    /// <summary>
+    /// Follow <paramref name="parameter"/> of <paramref name="selector"/> to the argument its caller passes,
+    /// repeating while that argument is itself a parameter, until a literal. False for computed values or
+    /// when <paramref name="chain"/> does not say which caller drew this copy.
+    /// </summary>
+    private static bool TryTrace(
+        SmalltalkWorkspace workspace,
+        string className,
+        string selector,
+        string parameter,
+        IReadOnlyList<LiveWidgetInvocation>? chain,
+        out TracedValue traced)
+    {
+        traced = null!;
+        if (chain is null)
+            return false;
+        var currentClass = className;
+        var currentSelector = selector;
+        var currentParameter = parameter;
+        for (var k = chain.Count - 1; k >= 0; k--)
+        {
+            var step = chain[k];
+            if (step.MethodClass != currentClass || step.MethodSelector != currentSelector)
+                return false;
+            var method = ViewTreeParser.FindInstanceMethod(workspace, currentClass, currentSelector);
+            if (method is null || KeywordForParameter(method, currentParameter) is not { } keyword)
+                return false;
+            if (!TryLocateCallSite(workspace, step.Site, out var call, out _))
+                return false;
+
+            var s = call.Parent.Source;
+            var send = s[call.ReceiverStart..call.ReceiverEnd];
+            if (!Regex.IsMatch(send, @"\bself\s+" + Regex.Escape(FirstKeyword(currentSelector)) + @"(?![A-Za-z0-9_])")
+                || !TryFindKeywordArg(send, keyword, out var argStart, out var argEnd))
+                return false;
+            var arg = send[argStart..argEnd].Trim();
+            if (LiteralValue.IsMatch(arg))
+            {
+                traced = new TracedValue(arg, keyword, new TracedCall(step.Site, call.Parent),
+                    call.ReceiverStart + argStart, call.ReceiverStart + argEnd);
+                return true;
+            }
+            if (!IsIdentifier(arg) || !call.Parent.Method.Parameters.Contains(arg, StringComparer.Ordinal))
+                return false;
+            currentClass = step.Site.ParentClass;
+            currentSelector = step.Site.ParentSelector;
+            currentParameter = arg;
+        }
+        return false;
     }
 
     /// <summary>

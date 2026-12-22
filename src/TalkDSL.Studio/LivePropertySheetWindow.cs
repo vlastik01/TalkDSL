@@ -40,8 +40,23 @@ public sealed class LivePropertySheetWindow : Window
     private bool _copyOnly;
     private bool _settingScope;
     private int _sharedCount;
-    private readonly RadioButton _scopeOne = new() { Content = "This one", GroupName = "LiveSheetScope", FontSize = 12 };
-    private readonly RadioButton _scopeAll = new() { Content = "All copies", GroupName = "LiveSheetScope", FontSize = 12 };
+    /// <summary>Call path used to follow parameter values to the caller that writes them (any copy count).</summary>
+    private IReadOnlyList<LiveWidgetInvocation>? _traceChain;
+    private LiveWidgetCallSite? _traceSite;
+    private readonly RadioButton _scopeOne = new() { Content = "Only this one", GroupName = "LiveSheetScope", FontSize = 12 };
+    private readonly RadioButton _scopeAll = new() { Content = "Where it's written", GroupName = "LiveSheetScope", FontSize = 12 };
+
+    /// <summary>How many on-screen copies a method (class, selector) draws, so each row can say how far an edit reaches.</summary>
+    public Func<string, string, int>? CopiesOf { get; set; }
+
+    /// <summary>Values the app's <c>styles</c> rules give the selected widget, read from the last render.</summary>
+    public Func<IReadOnlyList<LiveStyledValue>>? StyledValues { get; set; }
+
+    /// <summary>The app class whose <c>styles</c> method holds the rules.</summary>
+    public string? AppClassName { get; set; }
+
+    /// <summary>True while a value box has focus, so a redraw does not rebuild the row being typed in.</summary>
+    public bool IsEditingText => FocusManager?.GetFocusedElement() is TextBox;
     private readonly StackPanel _scopeBar = new() { Orientation = Orientation.Horizontal, Spacing = 12, IsVisible = false };
 
     /// <summary>Opens the method that builds the selected widget in the class browser.</summary>
@@ -52,6 +67,11 @@ public sealed class LivePropertySheetWindow : Window
 
     /// <summary>Raised after the selected widget got its own method copy; the argument is the new selector.</summary>
     public event Action<string>? Detached;
+
+    /// <summary>Raised after a helper call was replaced by its widgets; the argument says what moved where.</summary>
+    public event Action<string>? Flattened;
+
+    private readonly Button _flatten = new() { FontSize = 11, Padding = new Thickness(8, 2), IsVisible = false };
 
     public LivePropertySheetWindow(SmalltalkWorkspace workspace)
     {
@@ -71,6 +91,9 @@ public sealed class LivePropertySheetWindow : Window
                 OpenMethod?.Invoke(_className, _selector);
         };
 
+        _flatten.Margin = new Thickness(0, 0, 6, 0);
+        _flatten.Click += (_, _) => FlattenOutermostCall();
+
         var header = new StackPanel
         {
             Spacing = 2,
@@ -80,7 +103,7 @@ public sealed class LivePropertySheetWindow : Window
                 new DockPanel
                 {
                     LastChildFill = true,
-                    Children = { WithDock(openMethod, Dock.Right), _title }
+                    Children = { WithDock(openMethod, Dock.Right), WithDock(_flatten, Dock.Right), _title }
                 },
                 _origin,
                 _scopeBar,
@@ -144,18 +167,33 @@ public sealed class LivePropertySheetWindow : Window
         _selector = selector;
         _originIndex = originIndex;
         _sharedCount = sharedCount;
+        _traceChain = chain;
+        _traceSite = isReturnedWidget && chain is { Count: > 0 } && chain[^1].MethodSelector == selector ? chain[^1].Site : null;
         _chain = sharedCount > 1 ? chain : null;
+        if (chain is { Count: > 0 })
+        {
+            var outer = chain[0];
+            _flatten.Content = $"Flatten into {FirstKeyword(outer.Site.ParentSelector)}";
+            ToolTip.SetTip(_flatten,
+                $"Replace this call of {FirstKeyword(outer.MethodSelector)} in {FirstKeyword(outer.Site.ParentSelector)} with its widgets, " +
+                "so they can be edited on their own. Other calls keep using the method.");
+            _flatten.IsVisible = true;
+        }
+        else
+        {
+            _flatten.IsVisible = false;
+        }
         // One step from a caller drawn once: an override at that call is enough, no copied method needed.
         _site = _chain is { Count: 1 } && isReturnedWidget ? _chain[0].Site : null;
         _copyOnly = copyOnly && _chain is not null;
 
         _scopeBar.IsVisible = sharedCount > 1;
-        _scopeAll.Content = $"All {sharedCount}";
         _scopeOne.IsEnabled = _chain is not null;
+        ToolTip.SetTip(_scopeAll, "Change the value in the code that writes it. The note under each property says how many copies share it.");
         ToolTip.SetTip(_scopeOne, _chain is null
             ? $"{selector} draws these in a loop, so one cannot be changed alone."
-            : _site is not null ? $"Saved where {_site.ParentSelector} adds this one"
-            : $"The first change adds an argument through {string.Join(" → ", _chain.Select(c => c.MethodSelector))} so only this one changes");
+            : _site is not null ? $"Saved as an override where {_site.ParentSelector} adds this one"
+            : $"Adds a new argument to {string.Join(" → ", _chain.Select(c => c.MethodSelector))} so only this one changes. This changes those method signatures.");
         _settingScope = true;
         _scopeOne.IsChecked = _copyOnly;
         _scopeAll.IsChecked = !_copyOnly;
@@ -171,9 +209,8 @@ public sealed class LivePropertySheetWindow : Window
         _shared.IsVisible = _sharedCount > 1;
         _shared.Text = _sharedCount <= 1 ? ""
             : CopyOnly && _site is not null ? $"Changes only this one (saved where {_site.ParentSelector} adds it). ● marks values set just here."
-            : CopyOnly || _chain is not null
-                ? $"Property edits change only this one (via {_chain![^1].MethodSelector}). Switch to All copies only affects the highlight — values still apply to this instance."
-                : $"These {_sharedCount} are drawn in a loop; property edits need the shared method.";
+            : CopyOnly ? $"The first change adds an argument through {string.Join(" → ", _chain!.Select(c => c.MethodSelector))} so only this one changes."
+            : $"{_sharedCount} copies on screen. Each value is changed where it is written; the note under it says how many copies that reaches.";
     }
 
     private void SetScope(bool copyOnly)
@@ -204,7 +241,7 @@ public sealed class LivePropertySheetWindow : Window
         _rows.Children.Clear();
         var read = Overriding
             ? LiveWidgetSource.TryReadCopy(_workspace, _className, _selector, _originIndex, _site!, out var sheet, out var error)
-            : LiveWidgetSource.TryRead(_workspace, _className, _selector, _originIndex, out sheet, out error);
+            : LiveWidgetSource.TryReadTraced(_workspace, _className, _selector, _originIndex, _traceChain, _traceSite, out sheet, out error);
         if (!read)
         {
             _title.Text = "Not editable";
@@ -219,10 +256,24 @@ public sealed class LivePropertySheetWindow : Window
         _title.Text = sheet.Kind;
         _origin.Text = $"{sheet.ClassName} >> {sheet.Selector}   widget #{sheet.OriginIndex}";
 
-        if (sheet.Properties.Count == 0)
+        var styled = CopyOnly ? [] : StyledValues?.Invoke() ?? [];
+        if (sheet.Properties.Count == 0 && styled.Count == 0)
             _rows.Children.Add(new TextBlock { Text = "No properties set. Add one below.", Foreground = Muted, FontSize = 12 });
         foreach (var p in sheet.Properties)
             _rows.Children.Add(p.IsFlag ? FlagRow(p) : ValueRow(p));
+        if (styled.Count > 0)
+        {
+            _rows.Children.Add(new TextBlock
+            {
+                Text = "From styles",
+                FontSize = 11,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = Muted,
+                Margin = new Thickness(0, 8, 0, 0)
+            });
+            foreach (var v in styled)
+                _rows.Children.Add(StyledRow(v));
+        }
 
         _options = sheet.Options;
         _addKey.ItemsSource = _options.Select(o => o.IsFlag ? o.Key : o.Key + ":").ToList();
@@ -268,7 +319,8 @@ public sealed class LivePropertySheetWindow : Window
         var remove = RemoveButton(() =>
             Apply(() => SetValue(p.Key, ""), Overriding ? $"{p.Key} now follows the other copies" : $"Removed {p.Key}"));
         // A call-site override can be dropped; the shared method's own value cannot be removed for one copy there.
-        remove.IsVisible = !Overriding || p.IsOverride;
+        // A value passed in by a caller is part of that call, so it is changed, not removed.
+        remove.IsVisible = (!Overriding || p.IsOverride) && (p.Via is null || CopyOnly);
 
         var row = new DockPanel { LastChildFill = true };
         row.Children.Add(WithDock(label, Dock.Left));
@@ -280,7 +332,126 @@ public sealed class LivePropertySheetWindow : Window
             row.Children.Add(WithDock(swatch, Dock.Right));
         }
         row.Children.Add(box);
-        return row;
+
+        if (CopyOnly || WhereNote(p) is not { } note)
+            return row;
+        return new StackPanel
+        {
+            Spacing = 1,
+            Children =
+            {
+                row,
+                new TextBlock
+                {
+                    Text = note,
+                    FontSize = 10,
+                    Foreground = Muted,
+                    Margin = new Thickness(124, 0, 0, 2),
+                    TextWrapping = TextWrapping.Wrap
+                }
+            }
+        };
+    }
+
+    private void FlattenOutermostCall()
+    {
+        if (_traceChain is not { Count: > 0 } chain)
+            return;
+        var outer = chain[0];
+        string? err;
+        bool ok;
+        try { ok = LiveWidgetSource.TryInlineCall(_workspace, outer, out err); }
+        catch (Exception ex) { ok = false; err = ex.Message; }
+        if (!ok)
+        {
+            SetStatus(err ?? "Could not flatten.", true);
+            return;
+        }
+        Flattened?.Invoke($"Flattened {FirstKeyword(outer.MethodSelector)} into {FirstKeyword(outer.Site.ParentSelector)}. Click a widget to edit it on its own.");
+        Close();
+    }
+
+    /// <summary>A value set by a <c>styles</c> rule. Editing changes the rule; adding the property on the widget overrides it.</summary>
+    private Control StyledRow(LiveStyledValue v)
+    {
+        var label = new TextBlock
+        {
+            Text = v.Key,
+            Width = 120,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            FontSize = 12,
+            FontStyle = FontStyle.Italic
+        };
+        var box = new TextBox { Text = v.Value, FontSize = 12, MinHeight = 26, Padding = new Thickness(6, 3) };
+        var committed = false;
+        void Commit(string text)
+        {
+            if (_rebuilding || committed || text.Trim() == v.Value)
+                return;
+            committed = true;
+            Apply(() => SetStyleValue(v, text), $"Changed {v.Key} in the style '{v.Rule}'");
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { Commit(box.Text ?? ""); e.Handled = true; }
+            else if (e.Key == Key.Escape) { box.Text = v.Value; e.Handled = true; }
+        };
+        box.LostFocus += (_, _) => Commit(box.Text ?? "");
+
+        var row = new DockPanel { LastChildFill = true };
+        row.Children.Add(WithDock(label, Dock.Left));
+        if (LiveWidgetSource.IsColorKey(v.Key))
+            row.Children.Add(WithDock(ColorSwatch(LiveWidgetSource.LiteralColorText(v.Value), hex => Commit(hex)), Dock.Right));
+        row.Children.Add(box);
+        return new StackPanel
+        {
+            Spacing = 1,
+            Children =
+            {
+                row,
+                new TextBlock
+                {
+                    Text = $"from style '{v.Rule}' · changes every widget it matches. Add {v.Key} below to override just this one.",
+                    FontSize = 10,
+                    Foreground = Muted,
+                    Margin = new Thickness(124, 0, 0, 2),
+                    TextWrapping = TextWrapping.Wrap
+                }
+            }
+        };
+    }
+
+    private string? SetStyleValue(LiveStyledValue v, string value)
+    {
+        if (AppClassName is null)
+            return "No app class for styles.";
+        return LiveWidgetSource.TrySetStyleRule(_workspace, AppClassName, v.Rule, v.Key, value, out var err)
+            ? null
+            : err ?? "Could not save the style.";
+    }
+
+    /// <summary>"set in counterCard: as face: · changes 2 copies" — where a commit lands and how far it reaches.</summary>
+    private string? WhereNote(LiveWidgetProperty p)
+    {
+        if (_className is null || _selector is null)
+            return null;
+        if (!p.IsLiteral && p.Via is null)
+            return "computed in code; open the method to change how";
+        var owner = p.WrittenIn ?? _selector;
+        var copies = CopiesOf?.Invoke(_className, owner) ?? (p.WrittenIn is null ? _sharedCount : 1);
+        var reach = copies > 1 ? $"changes {copies} copies" : "changes only this one";
+        if (p.Via is not null)
+            return $"set in {FirstKeyword(owner)} as {p.Via} · {reach}";
+        if (p.IsOverride)
+            return $"set where {FirstKeyword(owner)} adds it · {reach}";
+        return copies > 1 ? $"in {FirstKeyword(owner)} · {reach}" : null;
+    }
+
+    private static string FirstKeyword(string selector)
+    {
+        var colon = selector.IndexOf(':');
+        return colon < 0 ? selector : selector[..(colon + 1)];
     }
 
     /// <summary>A swatch that opens a palette; <paramref name="pick"/> gets <c>#RRGGBB</c> when the palette closes on a new color.</summary>
@@ -400,17 +571,14 @@ public sealed class LivePropertySheetWindow : Window
 
     private string? SetValue(string key, string value)
     {
-        // Several on-screen copies with a known call path: thread an argument for this instance only.
-        if (_sharedCount > 1 && _chain is not null)
-            return SpecializeValue(key, value);
-        // True loop (no unique caller): refuse single-copy claims; still allow editing the shared method.
-        if (_sharedCount > 1 && _chain is null && _copyOnly)
-            return "This widget is drawn in a loop, so one copy can't be changed alone. Switch to All copies, or open the method.";
         string? err;
-        var ok = Overriding
-            ? LiveWidgetSource.TrySetCopy(_workspace, _site!, key, value, out err)
-            : LiveWidgetSource.TrySet(_workspace, _className!, _selector!, _originIndex, key, value, out err);
-        return ok ? null : err ?? "Could not save.";
+        if (Overriding)
+            return LiveWidgetSource.TrySetCopy(_workspace, _site!, key, value, out err) ? null : err ?? "Could not save.";
+        if (CopyOnly)
+            return SpecializeValue(key, value);
+        return LiveWidgetSource.TrySetTraced(_workspace, _className!, _selector!, _originIndex, _traceChain, _traceSite, key, value, out err)
+            ? null
+            : err ?? "Could not save.";
     }
 
     private string? SetFlag(string flag, bool enabled)
