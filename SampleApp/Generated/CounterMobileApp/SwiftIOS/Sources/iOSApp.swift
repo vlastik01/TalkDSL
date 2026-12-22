@@ -97,7 +97,7 @@ struct TalkDSLLiveNodeView: View {
         switch kind {
         case "HorizontalStack":
             HStack { nodes(children) }
-        case "Button":
+        case "Button", "RaisedButton":
             Button(node["text"] as? String ?? "") {
                 if let msg = node["onTap"] as? String { session.sendDispatch(msg: msg, type: nil, value: nil) }
             }

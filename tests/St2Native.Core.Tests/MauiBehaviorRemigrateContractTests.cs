@@ -7979,7 +7979,7 @@ public class MauiBehaviorRemigrateContractTests
                 .Select(File.ReadAllText).First();
             Assert.Contains("backgroundBrushMid", desktopRt, StringComparison.Ordinal);
             Assert.Contains("ResolveDesktopScrollBarVisibility", desktopRt, StringComparison.Ordinal);
-            Assert.Contains("ResolveDesktopHorizontalAlignment(c, HorizontalAlignment.Stretch)", desktopRt, StringComparison.Ordinal);
+            Assert.Contains("ResolveDesktopHorizontalAlignment(c, HorizontalAlignment.Stretch)", ws.EmitCSharpDesktopRuntime(), StringComparison.Ordinal);
 
             var kotlinRt = Directory.EnumerateFiles(genRoot, "ComposeWidgets.kt", SearchOption.AllDirectories)
                 .Select(File.ReadAllText).First();

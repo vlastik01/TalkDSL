@@ -510,6 +510,8 @@ public class SmalltalkWorkspace
         }
 
         var mainKt = kotlinEmitter.EmitMainKt(targetClasses, resolved);
+        string[] kotlinAppSources = kotlinFiles.Count > 0 ? kotlinFiles.Select(f => f.Contents).ToArray() : [kotlinAppSource];
+        mainKt = WidgetRuntimePruner.PruneKotlin(mainKt, WidgetRuntimePruner.KindsUsed(kotlinAppSources), kotlinAppSources);
         if (EmissionModeHelpers.IsStandalone(EmissionMode))
             mainKt = StandaloneKotlinBrand.Scrub(mainKt, resolved?.Definition.Name);
         File.WriteAllText(Path.Combine(kotlinDir, "Main.kt"), mainKt);
@@ -565,9 +567,14 @@ public class SmalltalkWorkspace
 
         if (emitDesktop)
         {
-            File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.g.cs"), desktopEmitter.Emit(targetClasses, targetMethods, resolved));
+            var desktopApp = desktopEmitter.Emit(targetClasses, targetMethods, resolved);
+            File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.g.cs"), desktopApp);
             File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.csproj"), desktopEmitter.EmitCsproj(resolved));
-            File.WriteAllText(Path.Combine(desktopDir, "TalkDSLDesktopRuntime.cs"), desktopEmitter.EmitDesktopRuntime(targetClasses, resolved));
+            var desktopRuntime = WidgetRuntimePruner.PruneCSharp(
+                desktopEmitter.EmitDesktopRuntime(targetClasses, resolved),
+                WidgetRuntimePruner.KindsUsed([desktopApp]),
+                [desktopApp]);
+            File.WriteAllText(Path.Combine(desktopDir, "TalkDSLDesktopRuntime.cs"), desktopRuntime);
         }
 
         if (resolved is not null && resolved.ResolvedAssets.Count > 0)

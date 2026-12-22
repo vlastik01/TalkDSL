@@ -150,6 +150,10 @@ public class SwiftEmitter
             }
         }
 
+        var used = WidgetRuntimePruner.KindsUsed(files.Select(f => f.Contents));
+        var runtimeIndex = files.FindIndex(f => f.RelativePath == "Runtime.swift");
+        if (runtimeIndex >= 0)
+            files[runtimeIndex] = files[runtimeIndex] with { Contents = WidgetRuntimePruner.PruneSwift(files[runtimeIndex].Contents, used, files.Where((_, i) => i != runtimeIndex).Select(f => f.Contents)) };
         return files;
     }
 
@@ -218,7 +222,8 @@ public class SwiftEmitter
         foreach (var cls in filteredClasses)
             EmitOneClass(sb, classes, methods, cls, workspaceClassNames);
 
-        return sb.ToString();
+        var swift = sb.ToString();
+        return WidgetRuntimePruner.PruneSwift(swift, WidgetRuntimePruner.KindsUsed([swift]));
     }
 
     private void EmitOneClass(
@@ -602,6 +607,14 @@ public class SwiftEmitter
 
     private static string EscapeSwiftIdent(string name)
         => SwiftKeywords.Contains(name) ? $"`{name}`" : name;
+
+    /// <summary>The whole Swift runtime, before unused widget renderers are pruned for a particular app.</summary>
+    public static string FullRuntimeSource()
+    {
+        var sb = new StringBuilder();
+        EmitSwiftRuntime(sb);
+        return sb.ToString();
+    }
 
     private static void EmitSwiftRuntime(StringBuilder sb)
     {
