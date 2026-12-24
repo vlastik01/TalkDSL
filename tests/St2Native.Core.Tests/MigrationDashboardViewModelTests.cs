@@ -151,6 +151,32 @@ public sealed class MigrationDashboardViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Open_existing_reloads_a_migration_without_rewriting_its_files()
+    {
+        _devices.Android.Add(new DeployDevice(DeployTargetOs.Android, "emulator-5554", "Pixel emulator", IsOnline: true));
+        var migrated = CreateMigrated();
+        var marker = Path.Combine(migrated.Result!.OutputDirectory, "edited-after-migrate.txt");
+        File.WriteAllText(marker, "keep me");
+
+        var vm = new MigrationDashboardViewModel(_host, _devices, _processes) { SourceDirectory = _source, OutputDirectory = Path.Combine(_root, "out") };
+        Assert.True(vm.OpenExistingCommand.CanExecute(null));
+        Assert.True(vm.TryOpenExisting());
+
+        Assert.True(File.Exists(marker));
+        Assert.Equal(migrated.Result.OutputDirectory, vm.Result!.OutputDirectory);
+        Assert.Equal(migrated.Result.Layout, vm.Result.Layout);
+        Assert.Equal(migrated.ManifestRows.Count, vm.ManifestRows.Count);
+        Assert.Equal(migrated.Gaps.Count, vm.Gaps.Count);
+        Assert.Equal(DeployTargetOs.Android, vm.SelectedTarget);
+        Assert.Equal("emulator-5554", vm.SelectedDevice!.Id);
+        Assert.True(vm.DeployCommand.CanExecute(null));
+
+        var missing = new MigrationDashboardViewModel(_host, _devices, _processes) { OutputDirectory = Path.Combine(_root, "nothing-here") };
+        Assert.False(missing.TryOpenExisting());
+        Assert.Null(missing.Result);
+    }
+
+    [Fact]
     public async Task Deploy_runs_dotnet_on_the_selected_device_and_logs_output()
     {
         _devices.Android.Add(new DeployDevice(DeployTargetOs.Android, "offline-1", "Offline phone", IsOnline: false));

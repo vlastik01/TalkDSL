@@ -19,6 +19,8 @@ public partial class App : Application
                 SourceDirectory = Program.InitialSourcePath ?? "",
                 OutputDirectory = Program.InitialOutputPath ?? "",
             };
+            if (!string.IsNullOrWhiteSpace(viewModel.OutputDirectory))
+                viewModel.TryOpenExisting();
             window.DataContext = viewModel;
             desktop.MainWindow = window;
         }

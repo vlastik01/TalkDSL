@@ -100,6 +100,14 @@
       overflow-x: auto;
       font-size: 0.86rem;
     }
+    video.promo {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 10px;
+      background: var(--ink);
+      box-shadow: 0 18px 40px rgba(12, 46, 42, 0.22);
+    }
     footer {
       padding: 2.5rem 1.75rem;
       color: var(--muted);
@@ -131,6 +139,15 @@
       </div>
     </div>
   </header>
+
+  <section class="section">
+    <h2>See it in two minutes</h2>
+    <video class="promo" controls preload="metadata" playsinline
+           poster="media/migration-dashboard-promo-poster.jpg">
+      <source src="media/migration-dashboard-promo.mp4" type="video/mp4">
+      <a href="media/migration-dashboard-promo.mp4">Watch the Migration Dashboard video</a>
+    </video>
+  </section>
 
   <section class="section">
     <h2>What you get</h2>

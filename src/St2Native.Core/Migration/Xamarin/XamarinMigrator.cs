@@ -86,6 +86,60 @@ public static class XamarinMigrator
         "AssemblyInformationalVersion"
     ];
 
+    /// <summary>
+    /// Reopens an earlier migration from its <see cref="ReportFileName"/> without touching any files, so work done
+    /// in the output after migrating is kept. <paramref name="outputDir"/> is the output folder or the
+    /// <c>&lt;App&gt;.Maui</c> folder itself. Returns <c>null</c> when no report is found.
+    /// </summary>
+    public static XamarinMigrationResult? LoadExisting(string xamarinSolutionDir, string outputDir)
+    {
+        var output = Path.GetFullPath(outputDir);
+        if (!Directory.Exists(output))
+            return null;
+        var appRoot = File.Exists(Path.Combine(output, ReportFileName))
+            ? output
+            : Directory.GetDirectories(output, "*.Maui")
+                .Where(d => File.Exists(Path.Combine(d, ReportFileName)))
+                .OrderByDescending(d => File.GetLastWriteTimeUtc(Path.Combine(d, ReportFileName)))
+                .FirstOrDefault();
+        if (appRoot is null)
+            return null;
+
+        var lines = File.ReadAllLines(Path.Combine(appRoot, ReportFileName));
+        var title = lines.FirstOrDefault(l => l.StartsWith("# ", StringComparison.Ordinal)) ?? "";
+        var dash = title.LastIndexOf(" — ", StringComparison.Ordinal);
+        var appName = dash >= 0 ? title[(dash + 3)..].Trim() : Path.GetFileName(appRoot).Replace(".Maui", "");
+        var layout = lines.Any(l => l.StartsWith("- **Layout:** multi-project", StringComparison.Ordinal))
+            ? XamarinProjectLayout.MultiProject
+            : XamarinProjectLayout.SingleProject;
+        var solutionLine = lines.FirstOrDefault(l => l.StartsWith("- **Solution:** `", StringComparison.Ordinal));
+        var solution = solutionLine is null ? appName + ".slnx" : solutionLine["- **Solution:** `".Length..].TrimEnd('`');
+
+        var result = new XamarinMigrationResult
+        {
+            AppName = appName,
+            SourceDirectory = Path.GetFullPath(xamarinSolutionDir),
+            OutputDirectory = appRoot,
+            Layout = layout,
+            SolutionPath = Path.Combine(appRoot, solution),
+            ReportPath = Path.Combine(appRoot, ReportFileName),
+        };
+        foreach (var line in lines.SkipWhile(l => l != "## Files"))
+        {
+            if (!line.StartsWith("| ", StringComparison.Ordinal))
+                continue;
+            var cells = line.Trim('|').Split(" | ");
+            if (cells.Length < 4 || !Enum.TryParse<MigrationFileAction>(cells[0].Trim(), out var action))
+                continue;
+            var source = cells[1].Trim();
+            var note = string.Join(" | ", cells.Skip(3)).Trim();
+            result.Files.Add(new MigrationFileEntry(action, source.Length == 0 ? null : source, cells[2].Trim(), note.Length == 0 ? null : note));
+        }
+        if (Directory.Exists(result.GapsDirectory))
+            result.GapFiles.AddRange(Directory.GetFiles(result.GapsDirectory, "*.md").OrderBy(f => f, StringComparer.Ordinal));
+        return result;
+    }
+
     public static XamarinMigrationResult Migrate(string xamarinSolutionDir, string outputDir, XamarinMigrationOptions? options = null)
     {
         options ??= new XamarinMigrationOptions();

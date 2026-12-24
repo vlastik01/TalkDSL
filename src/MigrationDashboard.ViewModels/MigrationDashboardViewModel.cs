@@ -55,7 +55,7 @@ public sealed partial class MigrationDashboardViewModel : ObservableObject
     private string _sourceDirectory = "";
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(MigrateCommand))]
+    [NotifyCanExecuteChangedFor(nameof(MigrateCommand), nameof(OpenExistingCommand))]
     private string _outputDirectory = "";
 
     [ObservableProperty]
@@ -77,24 +77,57 @@ public sealed partial class MigrationDashboardViewModel : ObservableObject
         Log($"Migrating {SourceDirectory} → {OutputDirectory} ({Layout})");
         try
         {
-            var result = XamarinMigrator.Migrate(SourceDirectory, OutputDirectory, new XamarinMigrationOptions(Layout));
-            Result = result;
-            ManifestRows.Clear();
-            foreach (var f in result.Files)
-                ManifestRows.Add(new ManifestRow(f.Action, f.SourcePath, f.OutputPath, f.Note));
-            Summary = $"{result.AppName}: {result.Files.Count(f => f.Action == MigrationFileAction.Converted)} converted, "
-                      + $"{result.Files.Count(f => f.Action == MigrationFileAction.Copied)} copied, "
-                      + $"{result.Files.Count(f => f.Action == MigrationFileAction.ExcludedFromBuild)} excluded from build, "
-                      + $"{result.Gaps.Count} gap(s). Output: {result.OutputDirectory}";
-            Log(Summary);
-            ReloadGaps();
-            RefreshDeployTargets();
+            ApplyResult(XamarinMigrator.Migrate(SourceDirectory, OutputDirectory, new XamarinMigrationOptions(Layout)));
         }
         catch (Exception ex) when (ex is InvalidOperationException or DirectoryNotFoundException or IOException or UnauthorizedAccessException)
         {
             Summary = "Migration failed: " + ex.Message;
             Log(Summary);
         }
+    }
+
+    private bool CanOpenExisting() => !string.IsNullOrWhiteSpace(OutputDirectory);
+
+    /// <summary>Reopens an earlier migration in the output folder without re-migrating (keeps fixes made since).</summary>
+    [RelayCommand(CanExecute = nameof(CanOpenExisting))]
+    private void OpenExisting() => TryOpenExisting();
+
+    public bool TryOpenExisting()
+    {
+        try
+        {
+            var result = XamarinMigrator.LoadExisting(SourceDirectory, OutputDirectory);
+            if (result is null)
+            {
+                Summary = $"No earlier migration ({XamarinMigrator.ReportFileName}) found in {OutputDirectory}.";
+                Log(Summary);
+                return false;
+            }
+            Log($"Opened existing migration {result.OutputDirectory}");
+            ApplyResult(result);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Summary = "Could not open the existing migration: " + ex.Message;
+            Log(Summary);
+            return false;
+        }
+    }
+
+    private void ApplyResult(XamarinMigrationResult result)
+    {
+        Result = result;
+        ManifestRows.Clear();
+        foreach (var f in result.Files)
+            ManifestRows.Add(new ManifestRow(f.Action, f.SourcePath, f.OutputPath, f.Note));
+        ReloadGaps();
+        Summary = $"{result.AppName}: {result.Files.Count(f => f.Action == MigrationFileAction.Converted)} converted, "
+                  + $"{result.Files.Count(f => f.Action == MigrationFileAction.Copied)} copied, "
+                  + $"{result.Files.Count(f => f.Action == MigrationFileAction.ExcludedFromBuild)} excluded from build, "
+                  + $"{GapSummary} gap(s). Output: {result.OutputDirectory}";
+        Log(Summary);
+        RefreshDeployTargets();
     }
 
     // Manifest & diff

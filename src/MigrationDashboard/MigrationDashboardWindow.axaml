@@ -29,11 +29,14 @@
             <RadioButton Content="Shared library + one project per platform" IsChecked="{Binding IsMultiProject}"/>
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="10">
-            <Button Content="Migrate" Command="{Binding MigrateCommand}" Padding="24,6"/>
+            <Button Content="Migrate" Command="{Binding MigrateCommand}" Padding="24,6"
+                    ToolTip.Tip="Re-creates &lt;output&gt;/&lt;App&gt;.Maui from scratch. Changes made in that folder since the last migration are lost."/>
+            <Button Content="Open existing output" Command="{Binding OpenExistingCommand}" Padding="16,6"
+                    ToolTip.Tip="Load the earlier migration in the output folder (manifest, gaps, build &amp; deploy) without changing any files."/>
             <Button Content="Optional: continue in AppIr →" Command="{Binding ContinueInAppIrCommand}" Padding="16,6"
                     ToolTip.Tip="Optional next step: take the migrated MAUI app into AppIr / TalkDSL. The MAUI app is complete without this."/>
           </StackPanel>
-          <TextBlock Text="The Xamarin folder is never modified. Re-running replaces only a folder this tool created."
+          <TextBlock Text="The Xamarin folder is never modified. Migrate replaces &lt;App&gt;.Maui (only a folder this tool created), including any edits made there; use Open existing output to keep them."
                      Foreground="{StaticResource DashboardMuted}" TextWrapping="Wrap"/>
         </StackPanel>
       </TabItem>
