@@ -48,8 +48,6 @@ public static class BuiltInClassCatalog
     public static bool TryGet(string name, out BuiltInClassSpec spec)
         => ByName.TryGetValue(name, out spec!);
 
-    public static bool IsBuiltIn(string name) => ByName.ContainsKey(name);
-
     public static bool IsBuiltInPackage(string? packageName)
         => packageName is UiPackage or AsyncPackage or MonadsPackage or KernelPackage;
 

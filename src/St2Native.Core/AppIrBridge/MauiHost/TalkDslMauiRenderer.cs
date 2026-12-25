@@ -57,7 +57,7 @@ public static class TalkDslMauiRenderer
         if (Brush(node, "color") is Color fg) button.TextColor = fg;
         if (node.Props.TryGetValue("enabled", out var enabled) && enabled is false)
             button.IsEnabled = false;
-        button.Clicked += (_, _) => Fire(node, "onTap", dispatch, node.OnTap);
+        button.Clicked += (_, _) => Fire(node, "onTap", dispatch);
         return button;
     }
 
@@ -70,7 +70,7 @@ public static class TalkDslMauiRenderer
             IsPassword = Flag(node, "isPassword")
         };
         entry.TextChanged += (_, e) => FireValue(node, "onChange", dispatch, e.NewTextValue);
-        entry.Completed += (_, _) => Fire(node, "onSubmit", dispatch, null);
+        entry.Completed += (_, _) => Fire(node, "onSubmit", dispatch);
         return entry;
     }
 
@@ -226,16 +226,16 @@ public static class TalkDslMauiRenderer
     private static void WireTap(View view, StWidgetNode node, Action<object?> dispatch)
     {
         if (node.Kind is "Button") return;
-        if (node.OnTap is null && !node.Props.ContainsKey("onTap")) return;
+        if (!node.Props.ContainsKey("onTap")) return;
         view.GestureRecognizers.Add(new TapGestureRecognizer
         {
-            Command = new Command(() => Fire(node, "onTap", dispatch, node.OnTap))
+            Command = new Command(() => Fire(node, "onTap", dispatch))
         });
     }
 
-    private static void Fire(StWidgetNode node, string key, Action<object?> dispatch, StBlock? fallback)
+    private static void Fire(StWidgetNode node, string key, Action<object?> dispatch)
     {
-        var block = fallback ?? node.Props.GetValueOrDefault(key) as StBlock ?? node.OnTap;
+        var block = node.Props.GetValueOrDefault(key) as StBlock;
         if (block is null) return;
         var result = block.Parameters.Count == 0 ? block.Value() : block.Value((object?)null);
         if (result is not null && block.Body.Length == 0)

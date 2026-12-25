@@ -2385,8 +2385,7 @@ public class LiveDesktopAppWindow : Window
             return false;
         // ignoreBlockEnv: skip fresh dispatch/self each paint (#absTick) but still compare
         // route/item captures so catalog Cards rebuild when the openControl target changes.
-        if (!DiffValuesEqual(a.OnTap, b.OnTap, ignoreBlockEnv: true)
-            || !DiffValuesEqual(a.OnDismiss, b.OnDismiss, ignoreBlockEnv: true))
+        if (!DiffValuesEqual(a.OnDismiss, b.OnDismiss, ignoreBlockEnv: true))
             return false;
         foreach (var kv in a.Props)
         {
@@ -2725,7 +2724,7 @@ public class LiveDesktopAppWindow : Window
     {
         if (a.Props.Count != b.Props.Count)
             return false;
-        if (!DiffValuesEqual(a.OnTap, b.OnTap, ignoreBlockEnv: true) || !DiffValuesEqual(a.OnDismiss, b.OnDismiss, ignoreBlockEnv: true))
+        if (!DiffValuesEqual(a.OnDismiss, b.OnDismiss, ignoreBlockEnv: true))
             return false;
         foreach (var kv in a.Props)
         {
@@ -3384,7 +3383,7 @@ public class LiveDesktopAppWindow : Window
                 }
                 if (TryParseThickness(GetProp(node, "margin"), out var cardMargin))
                     card.Margin = cardMargin;
-                var cardTap = GetProp(node, "onTap") ?? node.OnTap;
+                var cardTap = GetProp(node, "onTap");
                 var cardLongPress = GetProp(node, "onLongPress");
                 var cardAnim = GetProp(node, "animateOnTap");
                 if (cardTap is not null || cardLongPress is not null || cardAnim is not null)
@@ -3578,7 +3577,7 @@ public class LiveDesktopAppWindow : Window
                 Control labelBody = centerAlign
                     ? new Grid { Children = { tb } }
                     : tb;
-                var labelTap = GetProp(node, "onTap") ?? node.OnTap;
+                var labelTap = GetProp(node, "onTap");
                 var labelAnim = GetProp(node, "animateOnTap");
                 if (labelAnim is not null)
                 {
@@ -3788,7 +3787,7 @@ public class LiveDesktopAppWindow : Window
                 }
                 else
                 {
-                    var onTap = GetProp(node, "onTap") ?? node.OnTap;
+                    var onTap = GetProp(node, "onTap");
                     var animateOnTap = GetProp(node, "animateOnTap");
                     btn.Click += (_, _) =>
                     {
@@ -4196,7 +4195,7 @@ public class LiveDesktopAppWindow : Window
                     Child = bars,
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
                 };
-                if ((GetProp(node, "onTap") ?? node.OnTap) is StBlock hamburgerTap)
+                if ((GetProp(node, "onTap")) is StBlock hamburgerTap)
                 {
                     // Open on release. Press opens the pane under the pointer, and the
                     // same click's release is the light-dismiss that closes it again.
@@ -4638,7 +4637,7 @@ public class LiveDesktopAppWindow : Window
 
         // Layout containers build no tap target of their own (ListView row Grid, Overlay tile).
         if (node.Kind is "Grid" or "Overlay" or "DockPanel"
-            && (GetProp(node, "onTap") ?? node.OnTap ?? GetProp(node, "onLongPress")) is not null)
+            && (GetProp(node, "onTap") ?? GetProp(node, "onLongPress")) is not null)
         {
             var tapTarget = new Border
             {
@@ -4654,7 +4653,7 @@ public class LiveDesktopAppWindow : Window
                 tapTarget,
                 idleBackground: Brushes.Transparent,
                 hoverBackground: Brushes.Transparent,
-                onTap: GetProp(node, "onTap") ?? node.OnTap,
+                onTap: GetProp(node, "onTap"),
                 animateOnTap: GetProp(node, "animateOnTap"),
                 onLongPress: GetProp(node, "onLongPress"));
             control = tapTarget;
@@ -5758,15 +5757,6 @@ public class LiveDesktopAppWindow : Window
         {
             var eased = ApplyEasing(easingName, t);
             control.Opacity = from + (to - from) * eased;
-        }).ConfigureAwait(true);
-    }
-
-    private static async Task AnimateTranslateYAsync(Control control, double from, double to, int ms)
-    {
-        var tt = EnsureTranslateTransform(control);
-        await AnimateDoubleAsync(ms, t =>
-        {
-            tt.Y = from + (to - from) * t;
         }).ConfigureAwait(true);
     }
 
@@ -9114,7 +9104,7 @@ public class LiveDesktopAppWindow : Window
         }
 
         var selectedColor = ParseColor(GetProp(node, "selectedColor")) ?? Color.Parse("#512BD4");
-        var unselectedColor = ParseColor(GetProp(node, "unselectedColor")) ?? Color.Parse("#6B6682");
+        var unselectedColor = ParseColor(GetProp(node, "unselectedColor")) ?? Color.Parse("#17151F");
         var onSelect = GetProp(node, "onSelect") as StBlock;
         // MAUI TabbedPageDemo IconImageSource: MaterialIcons Circle.
         const string circleGlyph = "\uef4a";
@@ -9158,7 +9148,7 @@ public class LiveDesktopAppWindow : Window
         }
 
         var selectedColor = ParseColor(GetProp(next, "selectedColor")) ?? Color.Parse("#512BD4");
-        var unselectedColor = ParseColor(GetProp(next, "unselectedColor")) ?? Color.Parse("#6B6682");
+        var unselectedColor = ParseColor(GetProp(next, "unselectedColor")) ?? Color.Parse("#17151F");
         var onSelect = GetProp(next, "onSelect") as StBlock;
         const string circleGlyph = "\uef4a";
         var iconFont = ResolveWorkspaceFontFamily("MaterialIcons");
@@ -10030,7 +10020,7 @@ public class LiveDesktopAppWindow : Window
             : VerticalAlignment.Center;
         ApplyRotation(visual, node);
         StartRotateCycle(visual, node);
-        var tap = GetProp(node, "onTap") ?? node.OnTap;
+        var tap = GetProp(node, "onTap");
         var longPress = GetProp(node, "onLongPress");
         if (tap is null && longPress is null && string.IsNullOrWhiteSpace(pressedSrc))
             return visual;
@@ -10125,7 +10115,7 @@ public class LiveDesktopAppWindow : Window
     /// </summary>
     private Control MaybeWrapStackWithTouchChrome(StWidgetNode node, StackPanel sp, bool isVertical)
     {
-        var tap = GetProp(node, "onTap") ?? node.OnTap;
+        var tap = GetProp(node, "onTap");
         var longPress = GetProp(node, "onLongPress");
         var anim = GetProp(node, "animateOnTap");
         var bg = ParseBrush(GetProp(node, "backgroundColor"));
@@ -11327,7 +11317,7 @@ public class LiveDesktopAppWindow : Window
         }
         Apply(0);
 
-        var onTap = GetProp(node, "onTap") ?? node.OnTap;
+        var onTap = GetProp(node, "onTap");
         var held = false;
         var pressTask = Task.CompletedTask;
         face.PointerPressed += (_, e) =>
@@ -11458,7 +11448,7 @@ public class LiveDesktopAppWindow : Window
             });
         }
 
-        var onTap = GetProp(node, "onTap") ?? node.OnTap;
+        var onTap = GetProp(node, "onTap");
         btn.Click += async (_, _) =>
         {
             await Task.Delay(pressMs);

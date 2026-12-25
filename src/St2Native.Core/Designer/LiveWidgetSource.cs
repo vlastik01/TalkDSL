@@ -844,27 +844,6 @@ public static class LiveWidgetSource
         return true;
     }
 
-    /// <summary>Existing argument for <paramref name="keyword"/> at a non-specialized caller, or <paramref name="fallback"/>.</summary>
-    private static string DefaultArgumentAtCallers(
-        SmalltalkWorkspace workspace,
-        IReadOnlyList<LiveWidgetInvocation> chain,
-        string keyword,
-        string fallback)
-    {
-        var site = chain[^1].Site;
-        if (!TryLocateCallSite(workspace, site, out var call, out _))
-            return fallback;
-        var s = call.Parent.Source;
-        var receiver = s[call.ReceiverStart..call.ReceiverEnd];
-        if (TryFindKeywordArg(receiver, keyword, out var start, out var end))
-        {
-            var value = receiver[start..end].Trim();
-            if (value.Length > 0)
-                return value;
-        }
-        return fallback;
-    }
-
     private static bool TryLocateCallSiteOnSource(MethodNode method, string source, LiveWidgetCallSite site, out CallSite call, out string? error)
     {
         call = null!;

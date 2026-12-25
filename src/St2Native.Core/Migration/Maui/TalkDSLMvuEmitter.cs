@@ -9486,10 +9486,6 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return weights;
     }
 
-    /// <summary>Legacy helper — star weights only (non-Auto). Prefer <see cref="ParseGridRowWeights"/>.</summary>
-    private static List<double> ParseStarRowWeights(MauiXamlNode grid)
-        => ParseGridRowWeights(grid).Where(w => w > 0).ToList();
-
     private static string InjectRowWeight(string widgetExpr, double weight)
     {
         var w = weight.ToString(System.Globalization.CultureInfo.InvariantCulture);

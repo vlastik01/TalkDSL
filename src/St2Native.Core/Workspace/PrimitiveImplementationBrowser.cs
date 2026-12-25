@@ -350,6 +350,7 @@ public static class PrimitiveImplementationBrowser
                 needles.Add("selector == \"detail:\"");
                 break;
             case "widgetProp":
+            case "widgetOnTap":
                 needles.Add("ssWidgetProp");
                 needles.Add("WidgetProp(");
                 needles.Add("widget.Props[selector.TrimEnd(':')]");
@@ -358,10 +359,6 @@ public static class PrimitiveImplementationBrowser
                 needles.Add("ssWidgetFlag");
                 needles.Add("WidgetFlag(");
                 needles.Add("BuiltInClassCatalog.IsWidgetFlag(selector)");
-                break;
-            case "widgetOnTap":
-                needles.Add("selector == \"onTap:\"");
-                needles.Add("widget.OnTap");
                 break;
             case "widgetNew":
                 needles.Add("SmalltalkParser.IsUiWidgetClass(name)");

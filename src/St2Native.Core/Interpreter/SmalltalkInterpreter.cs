@@ -114,7 +114,6 @@ public class StWidgetNode
     public string Kind { get; set; } = string.Empty;
     public Dictionary<string, object?> Props { get; } = new();
     public List<StWidgetNode> Children { get; } = new();
-    public StBlock? OnTap { get; set; }
     public StBlock? OnDismiss { get; set; }
     /// <summary>Class that ran the method which evaluated <c>Widget new</c>.</summary>
     public string? OriginClass { get; set; }
@@ -128,7 +127,6 @@ public class StWidgetNode
 
 public class SmalltalkInterpreter
 {
-    private readonly string _projectRoot;
     private volatile IReadOnlyList<ClassNode> _classes;
     private volatile IReadOnlyList<MethodNode> _methods;
 
@@ -136,7 +134,6 @@ public class SmalltalkInterpreter
 
     public SmalltalkInterpreter(string projectRoot, List<ClassNode> classes, List<MethodNode> methods)
     {
-        _projectRoot = projectRoot;
         _classes = classes.ToArray();
         _methods = methods.ToArray();
     }
@@ -546,11 +543,6 @@ public class SmalltalkInterpreter
             if (selector.EndsWith(':') && args.Length > 0)
             {
                 widget.Props[selector.TrimEnd(':')] = args[0];
-                return widget;
-            }
-            if (selector == "onTap:" && args.Length > 0 && args[0] is StBlock tapBlock)
-            {
-                widget.OnTap = tapBlock;
                 return widget;
             }
         }
