@@ -114,10 +114,14 @@ ErrandsApp >> screen: model dispatch: dispatch [
 
 ErrandsApp >> listScreen: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ VerticalStack new
+    ^ Grid new
+        columns: 1;
+        rows: 4;
+        columnWidths: '*';
+        rowHeights: 'auto,auto,auto,*';
         spacing: 14;
         padding: 20;
-        backgroundColor: '#FAFAFA';
+       
         add: (Button new
             text: 'Menu';
             padding: 10;
@@ -125,9 +129,11 @@ ErrandsApp >> listScreen: model dispatch: dispatch [
             backgroundColor: '#00897B';
             foregroundColor: #white;
             onTap: [ dispatch value: #toggleMenu ];
+            row: 0;
             yourself);
-        add: (Label new text: 'Today'; fontSize: 28; bold; color: '#102027'; yourself);
+        add: (Label new text: 'Today'; fontSize: 28; bold; color: '#102027'; row: 1; yourself);
         add: (HorizontalStack new
+            row: 2;
             spacing: 10;
             add: (TextField new
                 text: (model at: #draft) asString;
@@ -136,35 +142,33 @@ ErrandsApp >> listScreen: model dispatch: dispatch [
                 onSubmit: [ dispatch value: #addItem ];
                 yourself);
             add: (Button new
-                text: 'Add';
-                padding: 12;
                 cornerRadius: 8;
+                text: 'Add Errand';
+                padding: 12;
                 backgroundColor: '#00897B';
                 foregroundColor: #white;
                 onTap: [ dispatch value: #addItem ];
                 yourself);
             yourself);
         add: (ScrollView new
-            add: (self itemRows: (model at: #items) dispatch: dispatch);
+            row: 3;
+            add: (self collectionView: (model at: #items)
+                itemTemplate: [ :item | self itemRow: item dispatch: dispatch ]);
             yourself);
         yourself
-]
-
-"MAUI CollectionView: one itemRow: per errand, stacked."
-ErrandsApp >> itemRows: items dispatch: dispatch [
-    <protocol: 'ui-views'>
-    ^ items inject: (VerticalStack new spacing: 8; yourself) into: [ :col :item |
-        col add: (self itemRow: item dispatch: dispatch)
-    ]
 ]
 
 "MAUI DataTemplate: how one errand looks."
 ErrandsApp >> itemRow: item dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ Card new
-        padding: 12;
+    | card highlighted |
+    highlighted := item asString beginsWith: 'p'.
+    card := Card new.
+    highlighted
+        ifTrue: [ card alignment: #start; width: Screen width / 2; backgroundColor: 'yellow' ]
+        ifFalse: [ card alignment: #stretch; backgroundColor: 'white' ].
+    ^ card padding: 12;
         cornerRadius: 10;
-        backgroundColor: #white;
         add: (HorizontalStack new
             spacing: 12;
             add: (Label new text: item asString; fontSize: 17; color: '#102027'; verticalAlignment: #center; yourself);
@@ -227,4 +231,16 @@ ErrandsApp >> aboutScreen: model dispatch: dispatch [
             color: '#37474F';
             yourself);
         yourself
+]
+
+"MAUI CollectionView: one itemTemplate row per errand, stacked."
+ErrandsApp >> collectionView: items itemTemplate: template [
+    <protocol: 'ui-views'>
+    ^ items inject: (VerticalStack new
+            spacing: 8;
+            padding: 8;
+            backgroundColor: 'blue';
+            cornerRadius: 10;
+            yourself)
+        into: [ :col :item | col add: (template value: item) ]
 ]

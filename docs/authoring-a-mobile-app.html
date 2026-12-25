@@ -391,13 +391,19 @@ onTap: [ dispatch value: #{ #type -&gt; #openItem. #value -&gt; item asString } 
         #_ -&gt; [ self listScreen: model dispatch: dispatch ]
     }
 ]</pre>
-      <p>The list page is the one people spend time on. It is still just widgets:</p>
+      <p>
+        The list page is the one people spend time on. It is a one-column <code>Grid</code>: the menu button, the title, and the input row
+        take their natural height (<code>auto</code>), and the list gets the rest of the page (<code>*</code>), so it scrolls instead of pushing the page down.
+      </p>
       <pre>ErrandsApp &gt;&gt; listScreen: model dispatch: dispatch [
     &lt;protocol: 'ui-views'&gt;
-    ^ VerticalStack new
+    ^ Grid new
+        columns: 1;
+        rows: 4;
+        columnWidths: '*';
+        rowHeights: 'auto,auto,auto,*';
         spacing: 14;
         padding: 20;
-        backgroundColor: '#FAFAFA';
         add: (Button new
             text: 'Menu';
             padding: 10;
@@ -405,9 +411,11 @@ onTap: [ dispatch value: #{ #type -&gt; #openItem. #value -&gt; item asString } 
             backgroundColor: '#00897B';
             foregroundColor: #white;
             onTap: [ dispatch value: #toggleMenu ];
+            row: 0;
             yourself);
-        add: (Label new text: 'Today'; fontSize: 28; bold; color: '#102027'; yourself);
+        add: (Label new text: 'Today'; fontSize: 28; bold; color: '#102027'; row: 1; yourself);
         add: (HorizontalStack new
+            row: 2;
             spacing: 10;
             add: (TextField new
                 text: (model at: #draft) asString;
@@ -416,39 +424,53 @@ onTap: [ dispatch value: #{ #type -&gt; #openItem. #value -&gt; item asString } 
                 onSubmit: [ dispatch value: #addItem ];
                 yourself);
             add: (Button new
-                text: 'Add';
-                padding: 12;
                 cornerRadius: 8;
+                text: 'Add Errand';
+                padding: 12;
                 backgroundColor: '#00897B';
                 foregroundColor: #white;
                 onTap: [ dispatch value: #addItem ];
                 yourself);
             yourself);
         add: (ScrollView new
-            add: (self itemRows: (model at: #items) dispatch: dispatch);
+            row: 3;
+            add: (self collectionView: (model at: #items)
+                itemTemplate: [ :item | self itemRow: item dispatch: dispatch ]);
             yourself);
         yourself
 ]</pre>
       <p>
-        The errands are drawn the way a MAUI <code>CollectionView</code> with a <code>DataTemplate</code> draws them,
-        and the way <code>migrate-maui</code> writes one. <code>itemRows:dispatch:</code> is the collection: it walks the array and stacks one row per item.
-        <code>itemRow:dispatch:</code> is the template: it gets one <code>item</code> and returns the widgets for it.
+        The errands are drawn the way a MAUI <code>CollectionView</code> with a <code>DataTemplate</code> draws them.
+        <code>collectionView:itemTemplate:</code> is the collection: it walks the array and stacks one row per item.
+        The block passed as <code>itemTemplate:</code> is the template. Here it calls <code>itemRow:dispatch:</code>, which gets one <code>item</code> and returns the widgets for it.
       </p>
-      <pre>"MAUI CollectionView: one itemRow: per errand, stacked."
-ErrandsApp &gt;&gt; itemRows: items dispatch: dispatch [
+      <pre>"MAUI CollectionView: one itemTemplate row per errand, stacked."
+ErrandsApp &gt;&gt; collectionView: items itemTemplate: template [
     &lt;protocol: 'ui-views'&gt;
-    ^ items inject: (VerticalStack new spacing: 8; yourself) into: [ :col :item |
-        col add: (self itemRow: item dispatch: dispatch)
-    ]
-]
-
-"MAUI DataTemplate: how one errand looks."
+    ^ items inject: (VerticalStack new
+            spacing: 8;
+            padding: 8;
+            backgroundColor: 'blue';
+            cornerRadius: 10;
+            yourself)
+        into: [ :col :item | col add: (template value: item) ]
+]</pre>
+      <p>
+        A row can change with its item. Errands that start with <em>p</em> get a yellow card docked to the left at half the screen width
+        (<code>Screen width / 2</code>). Every other errand gets a white card stretched across the list.
+        The method works out the condition once, sets the properties that differ in each branch, and then sets the shared ones.
+      </p>
+      <pre>"MAUI DataTemplate: how one errand looks."
 ErrandsApp &gt;&gt; itemRow: item dispatch: dispatch [
     &lt;protocol: 'ui-views'&gt;
-    ^ Card new
-        padding: 12;
+    | card highlighted |
+    highlighted := item asString beginsWith: 'p'.
+    card := Card new.
+    highlighted
+        ifTrue: [ card alignment: #start; width: Screen width / 2; backgroundColor: 'yellow' ]
+        ifFalse: [ card alignment: #stretch; backgroundColor: 'white' ].
+    ^ card padding: 12;
         cornerRadius: 10;
-        backgroundColor: #white;
         add: (HorizontalStack new
             spacing: 12;
             add: (Label new text: item asString; fontSize: 17; color: '#102027'; verticalAlignment: #center; yourself);
@@ -468,8 +490,9 @@ ErrandsApp &gt;&gt; itemRow: item dispatch: dispatch [
           <tr><th>MAUI</th><th>TalkDSL</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>&lt;CollectionView ItemsSource="{Binding Items}"&gt;</code></td><td><code>self itemRows: (model at: #items) dispatch: dispatch</code> inside a <code>ScrollView</code></td></tr>
-          <tr><td><code>&lt;DataTemplate&gt;</code></td><td><code>itemRow: item dispatch: dispatch</code></td></tr>
+          <tr><td><code>&lt;CollectionView ItemsSource="{Binding Items}"&gt;</code></td><td><code>self collectionView: (model at: #items) itemTemplate: [ :item | … ]</code> inside a <code>ScrollView</code></td></tr>
+          <tr><td><code>&lt;DataTemplate&gt;</code></td><td>the <code>itemTemplate:</code> block, here <code>itemRow: item dispatch: dispatch</code></td></tr>
+          <tr><td><code>DataTrigger</code> / converter on a row property</td><td><code>ifTrue:ifFalse:</code> in <code>itemRow:dispatch:</code> that sets different properties</td></tr>
           <tr><td><code>{Binding Name}</code> inside the template</td><td><code>item</code>, or <code>(item at: #name)</code> when items are dictionaries</td></tr>
           <tr><td><code>SelectionChanged</code> / <code>ItemTapped</code></td><td>a <code>Button</code> in the row whose <code>onTap:</code> dispatches the item</td></tr>
         </tbody>
@@ -532,7 +555,7 @@ ErrandsApp &gt;&gt; itemRow: item dispatch: dispatch [
 ]</pre>
       <p>
         <code>Shared/Errands.st</code> now has ten methods: <code>init</code>, <code>update:model:</code>, <code>view:dispatch:</code>,
-        <code>menu:dispatch:</code>, <code>screen:dispatch:</code>, <code>listScreen:dispatch:</code>, <code>itemRows:dispatch:</code>,
+        <code>menu:dispatch:</code>, <code>screen:dispatch:</code>, <code>listScreen:dispatch:</code>, <code>collectionView:itemTemplate:</code>,
         <code>itemRow:dispatch:</code>, <code>detailScreen:dispatch:</code>, and <code>aboutScreen:dispatch:</code>. The finished file is
         <a href="https://github.com/vlastik01/TalkDSL/blob/main/tutorials/Errands/Shared/Errands.st"><code>tutorials/Errands/Shared/Errands.st</code></a>.
       </p>
@@ -591,7 +614,7 @@ ErrandsProject class &gt;&gt; spec [
         <strong>Run Desktop App</strong>. You should see “Buy milk” and “Walk the dog”.
       </p>
       <ol>
-        <li>Type an errand and tap <strong>Add</strong>. The row appears and the field clears.</li>
+        <li>Type an errand and tap <strong>Add Errand</strong>. The row appears and the field clears. An errand that starts with <em>p</em> shows as a half-width yellow card on the left.</li>
         <li>Tap Add with an empty field. The list does not grow.</li>
         <li>Tap a row. The detail page shows that title.</li>
         <li>Tap <strong>Mark done</strong>. The row is gone and you are back on the list.</li>
@@ -671,7 +694,7 @@ gradle :app:installDebug</pre>
       <p>Keep the same three-method shape and add only what the screen needs.</p>
       <ul>
         <li><strong>Another page.</strong> Store a new <code>#screen</code> symbol, handle it in <code>update:model:</code>, and return a widget method from <code>screen:dispatch:</code>.</li>
-        <li><strong>Richer rows.</strong> Errands are strings. Store dictionaries (<code>#{ #title -&gt; 'Buy milk'. #due -&gt; 'Today' }</code>) and read <code>(item at: #title)</code> and <code>(item at: #due)</code> in <code>itemRow:dispatch:</code>. A grid of cards is <code>itemRows:</code> over <code>(items inGroupsOf: 2)</code> with a <code>Grid</code> per pair, as <code>migrate-maui</code> writes for <code>GridItemsLayout</code>.</li>
+        <li><strong>Richer rows.</strong> Errands are strings. Store dictionaries (<code>#{ #title -&gt; 'Buy milk'. #due -&gt; 'Today' }</code>) and read <code>(item at: #title)</code> and <code>(item at: #due)</code> in <code>itemRow:dispatch:</code>. A grid of cards is <code>collectionView:itemTemplate:</code> over <code>(items inGroupsOf: 2)</code> with a <code>Grid</code> per pair, as <code>migrate-maui</code> writes for <code>GridItemsLayout</code>.</li>
         <li><strong>A plain text list.</strong> When a row is only its text, <code>ListView new items: (model at: #items); onSelect: [ :item | … ]; yourself</code> is shorter and highlights the selected row.</li>
         <li><strong>A field that must be an email, a mask, or a number.</strong> Validate in <code>update:model:</code> and store the error string in the model. The label reads that string.</li>
         <li><strong>Something the phone can do and the desktop window cannot</strong> (share sheet, a sensor). Put the shared behavior in <code>Shared/</code>. Put the phone body in <code>Platforms/Android</code> or <code>Platforms/iOS</code>, and describe the native call in <code>talkdsl.interop.json</code>. The user guide’s <a href="user_guide.html#platform-methods">platform methods</a> section is the rule for which body each host keeps.</li>
