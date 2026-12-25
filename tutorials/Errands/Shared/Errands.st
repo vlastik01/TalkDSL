@@ -144,10 +144,38 @@ ErrandsApp >> listScreen: model dispatch: dispatch [
                 onTap: [ dispatch value: #addItem ];
                 yourself);
             yourself);
-        add: (ListView new
-            items: (model at: #items);
-            spacing: 8;
-            onSelect: [ :item | dispatch value: #{ #type -> #openItem. #value -> item asString } ];
+        add: (ScrollView new
+            add: (self itemRows: (model at: #items) dispatch: dispatch);
+            yourself);
+        yourself
+]
+
+"MAUI CollectionView: one itemRow: per errand, stacked."
+ErrandsApp >> itemRows: items dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ items inject: (VerticalStack new spacing: 8; yourself) into: [ :col :item |
+        col add: (self itemRow: item dispatch: dispatch)
+    ]
+]
+
+"MAUI DataTemplate: how one errand looks."
+ErrandsApp >> itemRow: item dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ Card new
+        padding: 12;
+        cornerRadius: 10;
+        backgroundColor: #white;
+        add: (HorizontalStack new
+            spacing: 12;
+            add: (Label new text: item asString; fontSize: 17; color: '#102027'; verticalAlignment: #center; yourself);
+            add: (Button new
+                text: 'Open';
+                padding: 8;
+                cornerRadius: 8;
+                backgroundColor: '#00897B';
+                foregroundColor: #white;
+                onTap: [ dispatch value: #{ #type -> #openItem. #value -> item asString } ];
+                yourself);
             yourself);
         yourself
 ]

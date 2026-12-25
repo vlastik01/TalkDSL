@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using St2Native.Core.Designer;
 using St2Native.Core.Workspace;
 
@@ -34,6 +35,8 @@ public sealed class LivePropertySheetWindow : Window
     private string? _selector;
     private int _originIndex = -1;
     private IReadOnlyList<LiveWidgetOption> _options = [];
+    /// <summary>Editor of each property row, so picking a set property in the dropdown can jump to it.</summary>
+    private readonly Dictionary<string, Control> _rowEditors = new(StringComparer.Ordinal);
     private bool _rebuilding;
     private LiveWidgetCallSite? _site;
     private IReadOnlyList<LiveWidgetInvocation>? _chain;
@@ -117,7 +120,13 @@ public sealed class LivePropertySheetWindow : Window
         _scopeOne.IsCheckedChanged += (_, _) => { if (_scopeOne.IsChecked == true) SetScope(true); };
         _scopeAll.IsCheckedChanged += (_, _) => { if (_scopeAll.IsChecked == true) SetScope(false); };
 
-        _addKey.SelectionChanged += (_, _) => UpdateAddRow();
+        _addKey.SelectionChanged += (_, _) =>
+        {
+            if (SelectedOption() is { } picked && _rowEditors.TryGetValue(picked.Key, out var editor))
+                JumpToRow(picked.Key, editor);
+            else
+                UpdateAddRow();
+        };
         _addButton.Click += (_, _) => CommitAdd();
         _addValue.KeyDown += (_, e) =>
         {
@@ -239,6 +248,7 @@ public sealed class LivePropertySheetWindow : Window
         if (_className is null || _selector is null)
             return;
         _rows.Children.Clear();
+        _rowEditors.Clear();
         var read = Overriding
             ? LiveWidgetSource.TryReadCopy(_workspace, _className, _selector, _originIndex, _site!, out var sheet, out var error)
             : LiveWidgetSource.TryReadTraced(_workspace, _className, _selector, _originIndex, _traceChain, _traceSite, out sheet, out error);
@@ -275,8 +285,16 @@ public sealed class LivePropertySheetWindow : Window
                 _rows.Children.Add(StyledRow(v));
         }
 
-        _options = sheet.Options;
-        _addKey.ItemsSource = _options.Select(o => o.IsFlag ? o.Key : o.Key + ":").ToList();
+        var known = LiveWidgetSource.OptionsFor(sheet.Kind).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
+        _options = LiveWidgetSource.OptionsFor(sheet.Kind)
+            .Concat(sheet.Properties
+                .Where(p => !known.Contains(p.Key))
+                .Select(p => new LiveWidgetOption(p.Key, p.IsFlag, "", "")))
+            .OrderBy(o => o.Key, StringComparer.Ordinal)
+            .ToList();
+        _addKey.ItemsSource = _options
+            .Select(o => (o.IsFlag ? o.Key : o.Key + ":") + (_rowEditors.ContainsKey(o.Key) ? "   (set)" : ""))
+            .ToList();
         _addKey.SelectedIndex = -1;
         _addValue.Text = "";
         UpdateAddRow();
@@ -293,6 +311,7 @@ public sealed class LivePropertySheetWindow : Window
             FontSize = 12
         };
         var box = new TextBox { Text = p.Value, FontSize = 12, MinHeight = 26, Padding = new Thickness(6, 3) };
+        _rowEditors[p.Key] = box;
         if (!p.IsLiteral)
         {
             box.Foreground = ExpressionBrush;
@@ -507,6 +526,7 @@ public sealed class LivePropertySheetWindow : Window
     {
         var flag = p.Key;
         var check = new CheckBox { Content = flag, IsChecked = true, FontSize = 12 };
+        _rowEditors[flag] = check;
         if (Overriding && !p.IsOverride)
         {
             check.IsEnabled = false;
@@ -606,6 +626,21 @@ public sealed class LivePropertySheetWindow : Window
         ToolTip.SetTip(b, "Remove this property");
         b.Click += (_, _) => onClick();
         return b;
+    }
+
+    /// <summary>Scroll to an already-set property and put the cursor in its value.</summary>
+    private void JumpToRow(string key, Control editor)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            _addKey.SelectedIndex = -1;
+            UpdateAddRow();
+            editor.BringIntoView();
+            editor.Focus();
+            if (editor is TextBox box)
+                box.SelectAll();
+            SetStatus($"{key} is already set. Edit it in its row.", false);
+        });
     }
 
     private LiveWidgetOption? SelectedOption()
