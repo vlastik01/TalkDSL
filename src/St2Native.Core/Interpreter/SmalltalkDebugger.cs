@@ -560,18 +560,6 @@ public sealed class SmalltalkDebugger
         TranscriptCleared?.Invoke();
     }
 
-    public string GetTranscriptText()
-    {
-        lock (_lock)
-            return _transcript.ToString();
-    }
-
-    public void LogTrace(string message)
-    {
-        if (!TraceEnabled || IsSuspended) return;
-        TraceLogged?.Invoke(message);
-    }
-
     private List<DebugFrame> GetFrameList() => GetContext().Frames;
 
     internal int CurrentDepth => _execCtx.Value?.Frames.Count ?? 0;

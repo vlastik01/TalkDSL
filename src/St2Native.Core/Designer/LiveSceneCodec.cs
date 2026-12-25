@@ -47,7 +47,7 @@ public static class LiveSceneCodec
         WriteProp(writer, "foregroundColor", node);
         WriteProp(writer, "color", node);
         WriteProp(writer, "isOpen", node);
-        var tap = MessageName(BlockProp(node, "onTap") ?? node.OnTap);
+        var tap = MessageName(BlockProp(node, "onTap"));
         if (tap is not null)
             writer.WriteString("onTap", tap);
         var change = MessageName(node.Props.TryGetValue("onChange", out var onChange) ? onChange as StBlock : null);

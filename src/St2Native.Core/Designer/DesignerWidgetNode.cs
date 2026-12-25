@@ -263,29 +263,4 @@ public static class DesignerWidgetCatalog
     public static string FormatSmalltalkString(string text)
         => "'" + text.Replace("'", "''") + "'";
 
-    public static bool TryUnquoteSmalltalkString(string? expr, out string unquoted)
-    {
-        unquoted = string.Empty;
-        if (string.IsNullOrWhiteSpace(expr)) return false;
-        var trimmed = expr.Trim();
-        if (trimmed.Length < 2 || trimmed[0] != '\'' || trimmed[^1] != '\'')
-            return false;
-
-        // Ensure there is no unescaped quote inside (which would mean `'a', 'b'` concatenation).
-        for (int i = 1; i < trimmed.Length - 1; i++)
-        {
-            if (trimmed[i] == '\'')
-            {
-                if (i + 1 < trimmed.Length - 1 && trimmed[i + 1] == '\'')
-                {
-                    i++;
-                    continue;
-                }
-                return false;
-            }
-        }
-
-        unquoted = trimmed[1..^1].Replace("''", "'");
-        return true;
-    }
 }

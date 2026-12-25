@@ -1123,15 +1123,6 @@ public static class MauiViewModelAnalyzer
             SuccessLabelExpr: successLabelExpr);
     }
 
-    private static bool TryExtractHttpGetUrl(
-        ExpressionSyntax expr,
-        Dictionary<string, MauiStateProperty> propByClr,
-        Dictionary<string, MauiStateProperty> backingFieldToProp,
-        Dictionary<string, string> locals,
-        string? paramName,
-        out string urlStExpr)
-        => TryExtractHttpGet(expr, propByClr, backingFieldToProp, locals, paramName, out urlStExpr, out _);
-
     private static bool TryExtractHttpGet(
         ExpressionSyntax expr,
         Dictionary<string, MauiStateProperty> propByClr,

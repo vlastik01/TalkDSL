@@ -27,18 +27,6 @@ public static class StandaloneArchitectureHelpers
     public static bool UsesViewModelHost(StandaloneArchitecture arch)
         => arch is StandaloneArchitecture.ViewModel or StandaloneArchitecture.UdfReducer;
 
-    public static string ParseCli(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return nameof(StandaloneArchitecture.Mvu);
-        return value.Trim().ToLowerInvariant() switch
-        {
-            "mvu" or "elm" or "tea" => nameof(StandaloneArchitecture.Mvu),
-            "viewmodel" or "vm" or "stateflow" or "compose" => nameof(StandaloneArchitecture.ViewModel),
-            "udf" or "reducer" or "udf-reducer" or "udfreducer" => nameof(StandaloneArchitecture.UdfReducer),
-            _ => value
-        };
-    }
-
     public static bool TryParse(string? value, out StandaloneArchitecture arch)
     {
         arch = StandaloneArchitecture.Mvu;

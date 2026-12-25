@@ -249,7 +249,7 @@
     </section>
 
     <section id="workspace-ast">
-      <h2>2. Workspace, AST, Built-In Catalog &amp; Pharo Import</h2>
+      <h2>2. Workspace, AST &amp; Built-In Catalog</h2>
       <p>
         <code>SmalltalkWorkspace</code> loads <code>*.st</code> files across the project directory (excluding
         <code>Generated/</code>, <code>bin/</code>, and <code>obj/</code>) via <code>SmalltalkParser</code>, producing <code>ClassNode</code> and
@@ -291,11 +291,6 @@
             <td><code>BuiltInClassCatalog.cs</code></td>
             <td>Virtual Core Hierarchy</td>
             <td>Publishes four built-in packages to the System Browser inheritance tree: <code>TalkDSL-Kernel</code> (<code>SmalltalkObject</code>, <code>SmalltalkMVUApp</code>, <code>TalkDSLProject</code>), <code>TalkDSL-Async</code> (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>, <code>Transition</code>, <code>Http</code>), <code>TalkDSL-Monads</code> (<code>Option</code>, <code>Result</code>, <code>ComputationBuilder</code>, <code>OptionBuilder</code>, <code>ResultBuilder</code>, <code>ListBuilder</code>), and <code>TalkDSL-UI</code> (<code>View</code>, <code>Layout</code>, <code>VerticalStack</code>, <code>HorizontalStack</code>, <code>ResponsiveStack</code>, <code>Card</code>, <code>ScrollView</code>, <code>ListView</code>, <code>Label</code>, <code>Button</code>, <code>TextField</code>, <code>Image</code>, <code>Spacer</code>).</td>
-          </tr>
-          <tr>
-            <td><code>PharoImporter.cs</code></td>
-            <td>Pharo Interop Import</td>
-            <td>Auto-detects and converts Pharo <strong>Tonel</strong> (<code>Class { ... }</code>) and <strong>Chunk</strong> (<code>!</code>-delimited <code>methodsFor:</code>) source files into TalkDSL <code>.st</code> syntax, mapping <code>Object</code> to <code>SmalltalkObject</code>.</td>
           </tr>
           <tr>
             <td><code>SmalltalkWorkspace.cs</code></td>
@@ -894,7 +889,7 @@ AsyncTimerProject class &gt;&gt; spec [
             <td>Emits deterministic, indented <code>view: model dispatch: dispatch</code> methods with every cascade terminated by <code>; yourself</code> for full interpreter and native emitter parity.</td>
           </tr>
           <tr>
-            <td><code>VisualDesignerViewModel.cs</code> &amp; <code>DesignerCanvasRenderer.cs</code></td>
+            <td><code>VisualDesignerViewModel.cs</code></td>
             <td>Studio State, Canvas &amp; Live Eval</td>
             <td>Manages Toolbox Palette, Widget Tree Outline (add, move up/down, wrap in VStack/HStack/Card, duplicate, delete, undo/redo), Property Inspector with MVU binding/action helpers, Device Viewport presets, and Design vs. Interactive Preview modes evaluated directly against the app's live <code>init</code> model via <code>SmalltalkInterpreter</code>.</td>
           </tr>

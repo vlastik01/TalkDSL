@@ -165,7 +165,7 @@
         Errands is a small phone app with three screens and one menu:
       </p>
       <ul>
-        <li><strong>List</strong> shows today’s errands. Type one, tap Add (or press Return), then tap a row.</li>
+        <li><strong>List</strong> shows today’s errands, one card per errand. Type one, tap Add (or press Return), then tap Open on a card.</li>
         <li><strong>Detail</strong> shows that errand. Mark done removes it and returns to the list.</li>
         <li><strong>About</strong> is a short page behind the menu.</li>
         <li>The <strong>menu</strong> slides over the page. Dismissing it, or picking a destination, closes it.</li>
@@ -267,7 +267,7 @@
         A control that carries a value dispatches a dictionary with <code>#type</code> and <code>#value</code>:
       </p>
       <pre>onChange: [ :val | dispatch value: #{ #type -&gt; #setDraft. #value -&gt; val } ]
-onSelect: [ :item | dispatch value: #{ #type -&gt; #openItem. #value -&gt; item asString } ]</pre>
+onTap: [ dispatch value: #{ #type -&gt; #openItem. #value -&gt; item asString } ]</pre>
       <p>
         <code>update:model:</code> normalizes both shapes, then <code>match:</code>es. Every match includes a
         <code>#_</code> branch so an unknown message leaves the model alone.
@@ -351,6 +351,36 @@ onSelect: [ :item | dispatch value: #{ #type -&gt; #openItem. #value -&gt; item 
         yourself
 ]</pre>
       <p>
+        <code>view:dispatch:</code> calls two more methods, <code>menu:dispatch:</code> and <code>screen:dispatch:</code>.
+        Every method a view calls must exist, or the window opens empty. Add each one below before you run the app.
+      </p>
+      <p><code>menu:dispatch:</code> is the pane that slides in. Its buttons only dispatch; <code>update:model:</code> changes the screen and closes the menu.</p>
+      <pre>ErrandsApp &gt;&gt; menu: model dispatch: dispatch [
+    &lt;protocol: 'ui-views'&gt;
+    ^ VerticalStack new
+        spacing: 12;
+        padding: 16;
+        backgroundColor: '#102027';
+        add: (Label new text: 'Errands'; fontSize: 22; bold; color: '#E0F2F1'; yourself);
+        add: (Button new
+            text: 'List';
+            padding: 12;
+            cornerRadius: 8;
+            backgroundColor: '#00897B';
+            foregroundColor: #white;
+            onTap: [ dispatch value: #showList ];
+            yourself);
+        add: (Button new
+            text: 'About';
+            padding: 12;
+            cornerRadius: 8;
+            backgroundColor: '#00897B';
+            foregroundColor: #white;
+            onTap: [ dispatch value: #showAbout ];
+            yourself);
+        yourself
+]</pre>
+      <p>
         <code>screen:dispatch:</code> picks a page from <code>#screen</code>. The <code>#_</code> branch is the list, so a bad symbol still draws something.
       </p>
       <pre>ErrandsApp &gt;&gt; screen: model dispatch: dispatch [
@@ -361,8 +391,147 @@ onSelect: [ :item | dispatch value: #{ #type -&gt; #openItem. #value -&gt; item 
         #_ -&gt; [ self listScreen: model dispatch: dispatch ]
     }
 ]</pre>
-      <p>The list page is the one people spend time on. It is still just widgets:</p>
+      <p>
+        The list page is the one people spend time on. It is a one-column <code>Grid</code>: the menu button, the title, and the input row
+        take their natural height (<code>auto</code>), and the list gets the rest of the page (<code>*</code>), so it scrolls instead of pushing the page down.
+      </p>
       <pre>ErrandsApp &gt;&gt; listScreen: model dispatch: dispatch [
+    &lt;protocol: 'ui-views'&gt;
+    ^ Grid new
+        columns: 1;
+        rows: 4;
+        columnWidths: '*';
+        rowHeights: 'auto,auto,auto,*';
+        spacing: 14;
+        padding: 20;
+        add: (Button new
+            text: 'Menu';
+            padding: 10;
+            cornerRadius: 8;
+            backgroundColor: '#00897B';
+            foregroundColor: #white;
+            onTap: [ dispatch value: #toggleMenu ];
+            row: 0;
+            yourself);
+        add: (Label new text: 'Today'; fontSize: 28; bold; color: '#102027'; row: 1; yourself);
+        add: (HorizontalStack new
+            row: 2;
+            spacing: 10;
+            add: (TextField new
+                text: (model at: #draft) asString;
+                placeholder: 'New errand';
+                onChange: [ :val | dispatch value: #{ #type -&gt; #setDraft. #value -&gt; val } ];
+                onSubmit: [ dispatch value: #addItem ];
+                yourself);
+            add: (Button new
+                cornerRadius: 8;
+                text: 'Add Errand';
+                padding: 12;
+                backgroundColor: '#00897B';
+                foregroundColor: #white;
+                onTap: [ dispatch value: #addItem ];
+                yourself);
+            yourself);
+        add: (ScrollView new
+            row: 3;
+            add: (self collectionView: (model at: #items)
+                itemTemplate: [ :item | self itemRow: item dispatch: dispatch ]);
+            yourself);
+        yourself
+]</pre>
+      <p>
+        The errands are drawn the way a MAUI <code>CollectionView</code> with a <code>DataTemplate</code> draws them.
+        <code>collectionView:itemTemplate:</code> is the collection: it walks the array and stacks one row per item.
+        The block passed as <code>itemTemplate:</code> is the template. Here it calls <code>itemRow:dispatch:</code>, which gets one <code>item</code> and returns the widgets for it.
+      </p>
+      <pre>"MAUI CollectionView: one itemTemplate row per errand, stacked."
+ErrandsApp &gt;&gt; collectionView: items itemTemplate: template [
+    &lt;protocol: 'ui-views'&gt;
+    ^ items inject: (VerticalStack new
+            spacing: 8;
+            padding: 8;
+            backgroundColor: 'blue';
+            cornerRadius: 10;
+            yourself)
+        into: [ :col :item | col add: (template value: item) ]
+]</pre>
+      <p>
+        A row can change with its item. Errands that start with <em>p</em> get a yellow card docked to the left at half the screen width
+        (<code>Screen width / 2</code>). Every other errand gets a white card stretched across the list.
+        The method works out the condition once, sets the properties that differ in each branch, and then sets the shared ones.
+      </p>
+      <pre>"MAUI DataTemplate: how one errand looks."
+ErrandsApp &gt;&gt; itemRow: item dispatch: dispatch [
+    &lt;protocol: 'ui-views'&gt;
+    | card highlighted |
+    highlighted := item asString beginsWith: 'p'.
+    card := Card new.
+    highlighted
+        ifTrue: [ card alignment: #start; width: Screen width / 2; backgroundColor: 'yellow' ]
+        ifFalse: [ card alignment: #stretch; backgroundColor: 'white' ].
+    ^ card padding: 12;
+        cornerRadius: 10;
+        add: (HorizontalStack new
+            spacing: 12;
+            add: (Label new text: item asString; fontSize: 17; color: '#102027'; verticalAlignment: #center; yourself);
+            add: (Button new
+                text: 'Open';
+                padding: 8;
+                cornerRadius: 8;
+                backgroundColor: '#00897B';
+                foregroundColor: #white;
+                onTap: [ dispatch value: #{ #type -&gt; #openItem. #value -&gt; item asString } ];
+                yourself);
+            yourself);
+        yourself
+]</pre>
+      <table>
+        <thead>
+          <tr><th>MAUI</th><th>TalkDSL</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>&lt;CollectionView ItemsSource="{Binding Items}"&gt;</code></td><td><code>self collectionView: (model at: #items) itemTemplate: [ :item | … ]</code> inside a <code>ScrollView</code></td></tr>
+          <tr><td><code>&lt;DataTemplate&gt;</code></td><td>the <code>itemTemplate:</code> block, here <code>itemRow: item dispatch: dispatch</code></td></tr>
+          <tr><td><code>DataTrigger</code> / converter on a row property</td><td><code>ifTrue:ifFalse:</code> in <code>itemRow:dispatch:</code> that sets different properties</td></tr>
+          <tr><td><code>{Binding Name}</code> inside the template</td><td><code>item</code>, or <code>(item at: #name)</code> when items are dictionaries</td></tr>
+          <tr><td><code>SelectionChanged</code> / <code>ItemTapped</code></td><td>a <code>Button</code> in the row whose <code>onTap:</code> dispatches the item</td></tr>
+        </tbody>
+      </table>
+      <p>
+        The row is ordinary widgets, so restyling it changes every errand at once, and the Live window’s Properties sheet edits it like any other method.
+        Use a <code>Button</code> for the tap: it dispatches on every target.
+      </p>
+      <p>
+        Detail and About follow the same pattern: a <code>VerticalStack</code>, labels bound to the model, buttons that dispatch.
+        The detail page shows the selected errand. <strong>Back</strong> returns to the list, and <strong>Mark done</strong> removes it.
+      </p>
+      <pre>ErrandsApp &gt;&gt; detailScreen: model dispatch: dispatch [
+    &lt;protocol: 'ui-views'&gt;
+    ^ VerticalStack new
+        spacing: 14;
+        padding: 20;
+        backgroundColor: '#FAFAFA';
+        add: (Button new
+            text: 'Back';
+            padding: 10;
+            cornerRadius: 8;
+            backgroundColor: '#00897B';
+            foregroundColor: #white;
+            onTap: [ dispatch value: #back ];
+            yourself);
+        add: (Label new text: (model at: #selected) asString; fontSize: 26; bold; color: '#102027'; yourself);
+        add: (Button new
+            text: 'Mark done';
+            padding: 12;
+            cornerRadius: 8;
+            backgroundColor: '#00897B';
+            foregroundColor: #white;
+            onTap: [ dispatch value: #markDone ];
+            yourself);
+        yourself
+]</pre>
+      <p>The About page keeps a <strong>Menu</strong> button so you can get back to the list:</p>
+      <pre>ErrandsApp &gt;&gt; aboutScreen: model dispatch: dispatch [
     &lt;protocol: 'ui-views'&gt;
     ^ VerticalStack new
         spacing: 14;
@@ -376,34 +545,19 @@ onSelect: [ :item | dispatch value: #{ #type -&gt; #openItem. #value -&gt; item 
             foregroundColor: #white;
             onTap: [ dispatch value: #toggleMenu ];
             yourself);
-        add: (Label new text: 'Today'; fontSize: 28; bold; color: '#102027'; yourself);
-        add: (HorizontalStack new
-            spacing: 10;
-            add: (TextField new
-                text: (model at: #draft) asString;
-                placeholder: 'New errand';
-                onChange: [ :val | dispatch value: #{ #type -&gt; #setDraft. #value -&gt; val } ];
-                onSubmit: [ dispatch value: #addItem ];
-                yourself);
-            add: (Button new
-                text: 'Add';
-                padding: 12;
-                cornerRadius: 8;
-                backgroundColor: '#00897B';
-                foregroundColor: #white;
-                onTap: [ dispatch value: #addItem ];
-                yourself);
-            yourself);
-        add: (ListView new
-            items: (model at: #items);
-            spacing: 8;
-            onSelect: [ :item | dispatch value: #{ #type -&gt; #openItem. #value -&gt; item asString } ];
+        add: (Label new text: 'About'; fontSize: 28; bold; color: '#102027'; yourself);
+        add: (Label new
+            text: 'One Smalltalk file. Live on the desktop, Swift on iPhone, Kotlin on Android.';
+            fontSize: 16;
+            color: '#37474F';
             yourself);
         yourself
 ]</pre>
       <p>
-        Detail and About follow the same pattern: a <code>VerticalStack</code>, labels bound to the model, buttons that dispatch.
-        They are in <code>tutorials/Errands/Shared/Errands.st</code>.
+        <code>Shared/Errands.st</code> now has ten methods: <code>init</code>, <code>update:model:</code>, <code>view:dispatch:</code>,
+        <code>menu:dispatch:</code>, <code>screen:dispatch:</code>, <code>listScreen:dispatch:</code>, <code>collectionView:itemTemplate:</code>,
+        <code>itemRow:dispatch:</code>, <code>detailScreen:dispatch:</code>, and <code>aboutScreen:dispatch:</code>. The finished file is
+        <a href="https://github.com/vlastik01/TalkDSL/blob/main/tutorials/Errands/Shared/Errands.st"><code>tutorials/Errands/Shared/Errands.st</code></a>.
       </p>
       <h3>Widgets you can use</h3>
       <p>
@@ -453,12 +607,14 @@ ErrandsProject class &gt;&gt; spec [
       <h2>8. Run it live</h2>
       <p>From the TalkDSL repository:</p>
       <pre>dotnet run --project src/TalkDSL.Studio -- tutorials/Errands</pre>
+      <p>If you created <code>Errands/</code> next to the checkout instead, pass that folder:</p>
+      <pre>dotnet run --project src/TalkDSL.Studio -- ../Errands</pre>
       <p>
         In the browser, select <code>ErrandsApp</code> (or the <strong>Errands</strong> project) and click
         <strong>Run Desktop App</strong>. You should see “Buy milk” and “Walk the dog”.
       </p>
       <ol>
-        <li>Type an errand and tap <strong>Add</strong>. The row appears and the field clears.</li>
+        <li>Type an errand and tap <strong>Add Errand</strong>. The row appears and the field clears. An errand that starts with <em>p</em> shows as a half-width yellow card on the left.</li>
         <li>Tap Add with an empty field. The list does not grow.</li>
         <li>Tap a row. The detail page shows that title.</li>
         <li>Tap <strong>Mark done</strong>. The row is gone and you are back on the list.</li>
@@ -475,6 +631,14 @@ ErrandsProject class &gt;&gt; spec [
 dotnet run --project src/St2Native.Cli -- eval tutorials/Errands \
   "(ErrandsApp new) update: #addItem model: (((ErrandsApp new) init) at: #draft putImmutable: 'Call home')"</pre>
       <p>The second expression’s <code>#items</code> array ends with <code>Call home</code>, and <code>#draft</code> is empty.</p>
+      <div class="tip">
+        <strong>Empty window?</strong> The view failed to build, usually because <code>view:dispatch:</code> calls a method that is not in the file.
+        Build the view from the CLI to see the error:
+        <pre>dotnet run --project src/St2Native.Cli -- eval tutorials/Errands \
+  "(ErrandsApp new) view: ((ErrandsApp new) init) dispatch: [ :m | m ]"</pre>
+        A working app prints <code>a Flyout(children: 2)</code>. <code>ErrandsApp does not understand #menu:dispatch:</code>
+        means that method is missing. Add it from <a href="#view">section 6</a> and save.
+      </div>
     </section>
 
     <section id="phone">
@@ -530,7 +694,8 @@ gradle :app:installDebug</pre>
       <p>Keep the same three-method shape and add only what the screen needs.</p>
       <ul>
         <li><strong>Another page.</strong> Store a new <code>#screen</code> symbol, handle it in <code>update:model:</code>, and return a widget method from <code>screen:dispatch:</code>.</li>
-        <li><strong>Richer rows.</strong> <code>ListView</code> shows each item’s text. A custom row is a method that returns a <code>HorizontalStack</code> of <code>Label</code>s and a <code>Button</code>, called while you walk the array in the view. The tap still dispatches a message.</li>
+        <li><strong>Richer rows.</strong> Errands are strings. Store dictionaries (<code>#{ #title -&gt; 'Buy milk'. #due -&gt; 'Today' }</code>) and read <code>(item at: #title)</code> and <code>(item at: #due)</code> in <code>itemRow:dispatch:</code>. A grid of cards is <code>collectionView:itemTemplate:</code> over <code>(items inGroupsOf: 2)</code> with a <code>Grid</code> per pair, as <code>migrate-maui</code> writes for <code>GridItemsLayout</code>.</li>
+        <li><strong>A plain text list.</strong> When a row is only its text, <code>ListView new items: (model at: #items); onSelect: [ :item | … ]; yourself</code> is shorter and highlights the selected row.</li>
         <li><strong>A field that must be an email, a mask, or a number.</strong> Validate in <code>update:model:</code> and store the error string in the model. The label reads that string.</li>
         <li><strong>Something the phone can do and the desktop window cannot</strong> (share sheet, a sensor). Put the shared behavior in <code>Shared/</code>. Put the phone body in <code>Platforms/Android</code> or <code>Platforms/iOS</code>, and describe the native call in <code>talkdsl.interop.json</code>. The user guide’s <a href="user_guide.html#platform-methods">platform methods</a> section is the rule for which body each host keeps.</li>
         <li><strong>Coming from MAUI.</strong> <code>migrate-maui</code> writes a first MVU app and a gap list from XAML pages or C# views. This tutorial is the shape you hand-tune that output toward. See <a href="user_guide.html#maui-migration">Migrating MAUI apps</a>.</li>

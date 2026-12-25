@@ -14,7 +14,6 @@ public sealed class CanonicalPrimitiveCatalog
 
     private readonly IReadOnlyList<AppIrPrimitiveContract> _contracts;
     private readonly Dictionary<(string Receiver, string Selector), AppIrPrimitiveContract> _byCallKey;
-    private readonly Dictionary<string, AppIrPrimitiveContract> _byQualifiedName;
     private readonly HashSet<string> _primitiveReceivers;
 
     public IReadOnlyList<AppIrPrimitiveContract> All => _contracts;
@@ -23,13 +22,11 @@ public sealed class CanonicalPrimitiveCatalog
     {
         _contracts = contracts.ToList();
         _byCallKey = new Dictionary<(string, string), AppIrPrimitiveContract>(new CallKeyComparer());
-        _byQualifiedName = new Dictionary<string, AppIrPrimitiveContract>(StringComparer.Ordinal);
         _primitiveReceivers = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var c in _contracts)
         {
             _byCallKey[(c.ReceiverType, c.Selector)] = c;
-            _byQualifiedName[c.QualifiedName] = c;
             _primitiveReceivers.Add(c.ReceiverType);
         }
     }
@@ -39,9 +36,6 @@ public sealed class CanonicalPrimitiveCatalog
 
     public bool TryGetByCall(string receiverType, string selector, out AppIrPrimitiveContract contract)
         => _byCallKey.TryGetValue((receiverType, selector), out contract!);
-
-    public bool TryGetByQualifiedName(string qualifiedName, out AppIrPrimitiveContract contract)
-        => _byQualifiedName.TryGetValue(qualifiedName, out contract!);
 
     public IReadOnlyList<AppIrPrimitiveContract> ForReceiver(string receiverType)
         => _contracts

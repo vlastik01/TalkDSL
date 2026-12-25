@@ -32,7 +32,6 @@ public sealed class MauiServiceLowering
     ClassDeclarationSyntax? _vmClass;
     ClassDeclarationSyntax? _pageClass;
     readonly HashSet<string> _helpersAdded = new(StringComparer.Ordinal);
-    readonly List<string> _gaps = new();
 
     MauiServiceLowering(MauiProjectInfo project, IEnumerable<string> csFiles)
     {
@@ -951,11 +950,6 @@ public sealed class MauiServiceLowering
         throw new NotLowerable($"member '{Trim(ma)}' has no TalkDSL mapping", ma);
     }
 
-
-    EnumDeclarationSyntax? FindEnum(string name) =>
-        _classes.Values.SelectMany(c => c).Select(c => c.SyntaxTree.GetRoot()).Distinct()
-            .SelectMany(r => r.DescendantNodes().OfType<EnumDeclarationSyntax>())
-            .FirstOrDefault(e => e.Identifier.Text == name);
 
     /// <summary>DTO member on a decoded item: JSON fields read the dictionary; computed members are inlined.</summary>
     string? DtoMember(string type, string member, string itemExpr, Scope s, int depth)

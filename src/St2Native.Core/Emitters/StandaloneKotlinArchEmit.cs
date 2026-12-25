@@ -21,27 +21,6 @@ internal static class StandaloneKotlinArchEmit
         sb.AppendLine("import kotlinx.coroutines.flow.asStateFlow");
     }
 
-    public static void EmitForApps(
-        StringBuilder sb,
-        IReadOnlyDictionary<string, StandaloneMvuAnalyzer.AppShape> shapes,
-        IReadOnlyList<MethodNode> methods,
-        StandaloneArchitecture arch,
-        bool hasMsg = true)
-    {
-        if (!StandaloneArchitectureHelpers.UsesViewModelHost(arch) || shapes.Count == 0)
-            return;
-
-        sb.AppendLine("// -------------------------------------------------------------------------");
-        sb.AppendLine(arch == StandaloneArchitecture.ViewModel
-            ? "// Architecture: ViewModel + StateFlow (team choice)"
-            : "// Architecture: UDF reducer + ViewModel.dispatch (team choice)");
-        sb.AppendLine("// -------------------------------------------------------------------------");
-        sb.AppendLine();
-
-        foreach (var shape in shapes.Values.OrderBy(s => s.ClassName, StringComparer.Ordinal))
-            EmitOneApp(sb, shape, methods, arch, hasMsg);
-    }
-
     /// <summary>Body only (no package/imports) for one app's ViewModel or UDF file.</summary>
     public static void EmitOneApp(
         StringBuilder sb,
