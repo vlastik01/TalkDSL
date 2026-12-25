@@ -351,6 +351,36 @@ onSelect: [ :item | dispatch value: #{ #type -&gt; #openItem. #value -&gt; item 
         yourself
 ]</pre>
       <p>
+        <code>view:dispatch:</code> calls two more methods, <code>menu:dispatch:</code> and <code>screen:dispatch:</code>.
+        Every method a view calls must exist, or the window opens empty. Add each one below before you run the app.
+      </p>
+      <p><code>menu:dispatch:</code> is the pane that slides in. Its buttons only dispatch; <code>update:model:</code> changes the screen and closes the menu.</p>
+      <pre>ErrandsApp &gt;&gt; menu: model dispatch: dispatch [
+    &lt;protocol: 'ui-views'&gt;
+    ^ VerticalStack new
+        spacing: 12;
+        padding: 16;
+        backgroundColor: '#102027';
+        add: (Label new text: 'Errands'; fontSize: 22; bold; color: '#E0F2F1'; yourself);
+        add: (Button new
+            text: 'List';
+            padding: 12;
+            cornerRadius: 8;
+            backgroundColor: '#00897B';
+            foregroundColor: #white;
+            onTap: [ dispatch value: #showList ];
+            yourself);
+        add: (Button new
+            text: 'About';
+            padding: 12;
+            cornerRadius: 8;
+            backgroundColor: '#00897B';
+            foregroundColor: #white;
+            onTap: [ dispatch value: #showAbout ];
+            yourself);
+        yourself
+]</pre>
+      <p>
         <code>screen:dispatch:</code> picks a page from <code>#screen</code>. The <code>#_</code> branch is the list, so a bad symbol still draws something.
       </p>
       <pre>ErrandsApp &gt;&gt; screen: model dispatch: dispatch [
@@ -403,7 +433,61 @@ onSelect: [ :item | dispatch value: #{ #type -&gt; #openItem. #value -&gt; item 
 ]</pre>
       <p>
         Detail and About follow the same pattern: a <code>VerticalStack</code>, labels bound to the model, buttons that dispatch.
-        They are in <code>tutorials/Errands/Shared/Errands.st</code>.
+        The detail page shows the selected errand. <strong>Back</strong> returns to the list, and <strong>Mark done</strong> removes it.
+      </p>
+      <pre>ErrandsApp &gt;&gt; detailScreen: model dispatch: dispatch [
+    &lt;protocol: 'ui-views'&gt;
+    ^ VerticalStack new
+        spacing: 14;
+        padding: 20;
+        backgroundColor: '#FAFAFA';
+        add: (Button new
+            text: 'Back';
+            padding: 10;
+            cornerRadius: 8;
+            backgroundColor: '#00897B';
+            foregroundColor: #white;
+            onTap: [ dispatch value: #back ];
+            yourself);
+        add: (Label new text: (model at: #selected) asString; fontSize: 26; bold; color: '#102027'; yourself);
+        add: (Button new
+            text: 'Mark done';
+            padding: 12;
+            cornerRadius: 8;
+            backgroundColor: '#00897B';
+            foregroundColor: #white;
+            onTap: [ dispatch value: #markDone ];
+            yourself);
+        yourself
+]</pre>
+      <p>The About page keeps a <strong>Menu</strong> button so you can get back to the list:</p>
+      <pre>ErrandsApp &gt;&gt; aboutScreen: model dispatch: dispatch [
+    &lt;protocol: 'ui-views'&gt;
+    ^ VerticalStack new
+        spacing: 14;
+        padding: 20;
+        backgroundColor: '#FAFAFA';
+        add: (Button new
+            text: 'Menu';
+            padding: 10;
+            cornerRadius: 8;
+            backgroundColor: '#00897B';
+            foregroundColor: #white;
+            onTap: [ dispatch value: #toggleMenu ];
+            yourself);
+        add: (Label new text: 'About'; fontSize: 28; bold; color: '#102027'; yourself);
+        add: (Label new
+            text: 'One Smalltalk file. Live on the desktop, Swift on iPhone, Kotlin on Android.';
+            fontSize: 16;
+            color: '#37474F';
+            yourself);
+        yourself
+]</pre>
+      <p>
+        <code>Shared/Errands.st</code> now has eight methods: <code>init</code>, <code>update:model:</code>, <code>view:dispatch:</code>,
+        <code>menu:dispatch:</code>, <code>screen:dispatch:</code>, <code>listScreen:dispatch:</code>, <code>detailScreen:dispatch:</code>,
+        and <code>aboutScreen:dispatch:</code>. The finished file is
+        <a href="https://github.com/vlastik01/TalkDSL/blob/main/tutorials/Errands/Shared/Errands.st"><code>tutorials/Errands/Shared/Errands.st</code></a>.
       </p>
       <h3>Widgets you can use</h3>
       <p>
@@ -453,6 +537,8 @@ ErrandsProject class &gt;&gt; spec [
       <h2>8. Run it live</h2>
       <p>From the TalkDSL repository:</p>
       <pre>dotnet run --project src/TalkDSL.Studio -- tutorials/Errands</pre>
+      <p>If you created <code>Errands/</code> next to the checkout instead, pass that folder:</p>
+      <pre>dotnet run --project src/TalkDSL.Studio -- ../Errands</pre>
       <p>
         In the browser, select <code>ErrandsApp</code> (or the <strong>Errands</strong> project) and click
         <strong>Run Desktop App</strong>. You should see “Buy milk” and “Walk the dog”.
@@ -475,6 +561,14 @@ ErrandsProject class &gt;&gt; spec [
 dotnet run --project src/St2Native.Cli -- eval tutorials/Errands \
   "(ErrandsApp new) update: #addItem model: (((ErrandsApp new) init) at: #draft putImmutable: 'Call home')"</pre>
       <p>The second expression’s <code>#items</code> array ends with <code>Call home</code>, and <code>#draft</code> is empty.</p>
+      <div class="tip">
+        <strong>Empty window?</strong> The view failed to build, usually because <code>view:dispatch:</code> calls a method that is not in the file.
+        Build the view from the CLI to see the error:
+        <pre>dotnet run --project src/St2Native.Cli -- eval tutorials/Errands \
+  "(ErrandsApp new) view: ((ErrandsApp new) init) dispatch: [ :m | m ]"</pre>
+        A working app prints <code>a Flyout(children: 2)</code>. <code>ErrandsApp does not understand #menu:dispatch:</code>
+        means that method is missing. Add it from <a href="#view">section 6</a> and save.
+      </div>
     </section>
 
     <section id="phone">

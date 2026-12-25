@@ -134,7 +134,7 @@ internal sealed class LiveTabBarControl : Border
             var item = items[i];
             var name = TabName(item);
             var selected = i == selectedIdx;
-            var iconColor = selected ? selectedColor : LabelColor;
+            var iconColor = selected ? selectedColor : unselectedColor;
             var cell = BuildTabCell(name, iconColor, LabelColor, circleGlyph, iconFont, labelFont);
             var captured = item;
             cell.PointerPressed += (_, e) =>

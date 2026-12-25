@@ -157,20 +157,6 @@ internal static class MauiDataBindingHoister
         Walk(page.RootContent);
     }
 
-    private static bool LooksLikeExpanderCard(MauiXamlNode node)
-    {
-        // Expanded CardViewExpander templates keep ExpandMore and a tap handler host.
-        return TreeHasText(node, "ExpandMore") || TreeHasMaterial(node, "\ue5cf");
-    }
-
-    private static bool TreeHasText(MauiXamlNode node, string needle)
-    {
-        if (node.Attributes.TryGetValue("Text", out var text) &&
-            text.Contains(needle, StringComparison.OrdinalIgnoreCase))
-            return true;
-        return node.Children.Any(c => TreeHasText(c, needle));
-    }
-
     private static bool TreeHasMaterial(MauiXamlNode node, string glyph)
     {
         if (node.Attributes.TryGetValue("Text", out var text) && text.Contains(glyph, StringComparison.Ordinal))
