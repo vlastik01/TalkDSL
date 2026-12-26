@@ -756,6 +756,7 @@ fun ssDict(pairs: List<Pair<Any?, Any?>>): Map<String, Any?> {
 
 fun ssKeyString(key: Any?): String = when (key) {
     is TalkDSLSymbol -> key.name
+    is TalkDSLMvuMsg -> key.msgTag
     is String -> key
     else -> ssAsString(key)
 }

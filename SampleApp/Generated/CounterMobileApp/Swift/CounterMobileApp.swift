@@ -2005,6 +2005,81 @@ private func ssRaisedShadowDirection(_ raw: Any?) -> (x: CGFloat, y: CGFloat, vi
 /// HOST_PARITY: RaisedButtonPress — animateOnTap: (rotateTo / scalePulse) plays after the
 /// spring-back, then onTap runs, matching Live and Android.
 
+/// HOST_PARITY: CardAnimateOnTap — animateOnTap: (block or dict) plays first, then onTap:.
+private struct SsCardTapHost<Content: View>: View {
+    let spec: Any?
+    let tap: Any?
+    let content: Content
+    @State private var spin: Double = 0
+    @State private var shift: CGFloat = 0
+    @State private var pulse: CGFloat = 1
+    @State private var busy = false
+
+    var body: some View {
+        content
+            .scaleEffect(pulse)
+            .rotationEffect(.degrees(spin))
+            .offset(x: shift)
+            .contentShape(Rectangle())
+            .onTapGesture { fire() }
+    }
+
+    private func fire() {
+        guard !busy else { return }
+        let resolved = ssCallBlock(spec)
+        guard spec != nil, resolved != nil else {
+            _ = ssCallBlock(tap)
+            return
+        }
+        busy = true
+        let kind = ssKeyString(ssAt(resolved, "kind")).trimmingCharacters(in: CharacterSet(charactersIn: "#")).lowercased()
+        let seconds = max(0.016, ssDouble(ssAt(resolved, "ms") ?? 250) / 1000)
+        switch kind {
+        case "rotateto":
+            let from = ssDouble(ssAt(resolved, "from") ?? 0)
+            let to = ssDouble(ssAt(resolved, "to") ?? 360)
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { spin = from }
+            withAnimation(.easeInOut(duration: seconds)) { spin = to }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                withTransaction(instant) { spin = 0 }
+                busy = false
+                _ = ssCallBlock(tap)
+            }
+        case "scalepulse":
+            let to = CGFloat(ssDouble(ssAt(resolved, "to") ?? 1.2))
+            withAnimation(.easeOut(duration: seconds)) { pulse = to }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                withAnimation(.easeIn(duration: seconds)) { pulse = 1 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                    busy = false
+                    _ = ssCallBlock(tap)
+                }
+            }
+        case "vibrate", "shake":
+            let steps = max(1, Int(seconds / 0.016))
+            for i in 0..<steps {
+                let t = Double(i) / Double(steps)
+                let wave = sin(t * 18 * Double.pi * 2) * (1 - t)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.016 * Double(i)) {
+                    spin = wave * 6
+                    shift = wave * 18
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                spin = 0
+                shift = 0
+                busy = false
+                _ = ssCallBlock(tap)
+            }
+        default:
+            busy = false
+            _ = ssCallBlock(tap)
+        }
+    }
+}
+
 /// HOST_PARITY: SwipeViewReveal — swipe left to reveal rightItems:.
 
 /// HOST_PARITY: CarouselIndicatorPosition — carouselPosition:/onCarouselPosition:
@@ -2237,6 +2312,20 @@ private func ssDictGet(_ item: Any?, _ key: String) -> Any? {
 
 
 
+
+private struct SsScrollUnboundedHeightKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var ssScrollUnboundedHeight: Bool {
+        get { self[SsScrollUnboundedHeightKey.self] }
+        set { self[SsScrollUnboundedHeightKey.self] = newValue }
+    }
+}
+
+
+/// Wraps star/auto rows to child height when a vertical ScrollView proposes unbounded height.
 
 
 
@@ -2646,7 +2735,8 @@ public struct TalkDSLWidgetView: View {
         }
         if let tap = node.props["onTap"] ?? nil,
            node.kind != "Button", node.kind != "RaisedButton", node.kind != "Hamburger", node.kind != "CheckBox", node.kind != "RadioButton" {
-            styled = AnyView(styled.contentShape(Rectangle()).onTapGesture { _ = ssCallBlock(tap) })
+            // HOST_PARITY: CardAnimateOnTap
+            styled = AnyView(SsCardTapHost(spec: node.props["animateOnTap"] ?? nil, tap: tap, content: styled))
         }
         // HOST_PARITY: PageFlowDirection — MAUI FlowDirection RightToLeft mirrors the page.
         let flow = ssAsString(node.props["flowDirection"] ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "#"))

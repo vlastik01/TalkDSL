@@ -63,10 +63,10 @@ internal sealed class NativeComposeProgram
         var projectName = spec?.Definition.Name ?? "TalkDSLApp";
         var mvu = classes
             .Where(c => c.SuperclassName == "SmalltalkMVUApp" || c.SuperclassName.EndsWith("MVUApp", StringComparison.Ordinal))
-            .Where(c => c.Platform is not (TargetPlatform.iOS or TargetPlatform.macOS or TargetPlatform.Windows))
+            .Where(c => c.Platform is not (TargetPlatform.macOS or TargetPlatform.Windows))
             .ToList();
         if (mvu.Count == 0)
-            throw new NativeComposeException("Native Compose emit needs at least one SmalltalkMVUApp class.");
+            throw new NativeComposeException("NativeUI emit needs at least one SmalltalkMVUApp class.");
 
         var entry = spec?.Definition.EntryClass;
         if (string.IsNullOrWhiteSpace(entry) || mvu.All(c => c.Name != entry))
@@ -92,7 +92,7 @@ internal sealed class NativeComposeProgram
             foreach (var method in methods.Where(m => m.ClassName == cls.Name && !m.IsClassSide))
             {
                 if (!TryParse(method, out var parsed))
-                    throw new NativeComposeException($"Native Compose could not parse {cls.Name}>>{method.Selector}.");
+                    throw new NativeComposeException($"NativeUI could not parse {cls.Name}>>{method.Selector}.");
                 var lifted = new NativeComposeMethod
                 {
                     Node = method,
@@ -106,7 +106,7 @@ internal sealed class NativeComposeProgram
                 else if (method.Selector is "view:dispatch:" or "render:") app.View = lifted;
             }
             if (app.Init is null)
-                throw new NativeComposeException($"Native Compose needs {cls.Name}>>init.");
+                throw new NativeComposeException($"NativeUI needs {cls.Name}>>init.");
             program.Apps.Add(app);
         }
 
@@ -924,6 +924,10 @@ internal sealed class NativeComposeProgram
                     }
                     return;
                 case StxSend send:
+                    if (send.Selector is "==" or "="
+                        && send.Receiver is StxVariable mv && mv.Name is "msg" or "msgType" or "rawType"
+                        && send.Arguments is [StxLiteral { Kind: StxLiteralKind.Symbol } msgSym])
+                        names.Add(msgSym.Text);
                     Visit(send.Receiver, inMsgMatch);
                     foreach (var a in send.Arguments) Visit(a, inMsgMatch);
                     return;

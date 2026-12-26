@@ -145,13 +145,107 @@ CounterApp >> apiHeaders [
 
         ws.RebuildAllTargets();
         var androidDir = Path.Combine(dir.Path, "Generated", "CounterMobileApp", "KotlinAndroid");
-        var src = Path.Combine(androidDir, "app", "src", "main", "java", "com", "countermobileapp", "compose", "app");
+        var src = Path.Combine(androidDir, "app", "src", "main", "java", "com", "countermobileapp", "nativeui", "app");
         Assert.True(File.Exists(Path.Combine(src, "Screens.kt")), src);
         Assert.True(File.Exists(Path.Combine(src, "AppViewModel.kt")));
         Assert.False(File.Exists(Path.Combine(src, "ComposeWidgets.kt")));
         var gradle = File.ReadAllText(Path.Combine(androidDir, "app", "build.gradle.kts"));
-        Assert.Contains("com.countermobileapp.compose", gradle, StringComparison.Ordinal);
+        Assert.Contains("com.countermobileapp.nativeui", gradle, StringComparison.Ordinal);
         Assert.DoesNotContain("com.talkdsl.countermobileapp", gradle, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NativeUi_mode_emits_swiftui_and_compose_without_widget_ir()
+    {
+        using var dir = TempProject.CreateWithButtons();
+        var ws = new SmalltalkWorkspace(dir.Path)
+        {
+            EmissionMode = NativeEmissionMode.NativeUi,
+            StandaloneArchitecture = StandaloneArchitecture.ViewModel
+        };
+        ws.ActiveProject = ws.DiscoveredProjects.FirstOrDefault();
+        var kotlin = ws.EmitKotlin();
+        var swift = ws.EmitSwift();
+
+        Assert.Contains("@Composable", kotlin, StringComparison.Ordinal);
+        Assert.Contains("fun CounterAppScreen", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("Widget(", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("viewDispatch", kotlin, StringComparison.Ordinal);
+        Assert.Contains("count = 0", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("((0).toString().toIntOrNull()", kotlin, StringComparison.Ordinal);
+        Assert.Contains("fontIdCache", kotlin, StringComparison.Ordinal);
+        Assert.Contains("themeBinding", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("BackHandler", kotlin, StringComparison.Ordinal);
+
+        Assert.Contains("struct CounterAppScreen: View", swift, StringComparison.Ordinal);
+        Assert.Contains("struct CounterAppModel", swift, StringComparison.Ordinal);
+        Assert.Contains("enum Msg", swift, StringComparison.Ordinal);
+        Assert.Contains("case Increment", swift, StringComparison.Ordinal);
+        Assert.Contains("class AppViewModel", swift, StringComparison.Ordinal);
+        Assert.DoesNotContain("TalkDSLWidget", swift, StringComparison.Ordinal);
+        Assert.DoesNotContain("ssWidgetProp", swift, StringComparison.Ordinal);
+        Assert.DoesNotContain("viewDispatch", swift, StringComparison.Ordinal);
+        Assert.DoesNotContain("Mirror(", swift, StringComparison.Ordinal);
+        Assert.DoesNotContain("ssSend", swift, StringComparison.Ordinal);
+
+        ws.RebuildAllTargets();
+        var iosSources = Path.Combine(dir.Path, "Generated", "CounterMobileApp", "SwiftIOS", "Sources");
+        Assert.True(File.Exists(Path.Combine(iosSources, "Screens.swift")), iosSources);
+        Assert.True(File.Exists(Path.Combine(iosSources, "AppViewModel.swift")));
+        Assert.False(File.Exists(Path.Combine(iosSources, "CounterMobileApp.swift")));
+        var pbx = File.ReadAllText(Path.Combine(dir.Path, "Generated", "CounterMobileApp", "SwiftIOS", "CounterMobileApp.xcodeproj", "project.pbxproj"));
+        Assert.Contains("com.countermobileapp.nativeui", pbx, StringComparison.Ordinal);
+        Assert.DoesNotContain("com.talkdsl.countermobileapp", pbx, StringComparison.Ordinal);
+
+        var macSwift = File.ReadAllText(Path.Combine(dir.Path, "Generated", "CounterMobileApp", "Swift", "CounterMobileApp.swift"));
+        Assert.Contains("#sourceLocation", macSwift, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NativeUi_android_pops_stack_on_system_back()
+    {
+        using var dir = TempProject.CreateNamed("Pages", "PagesApp", """
+SmalltalkMVUApp subclass: #PagesApp
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+PagesApp >> init [
+    <protocol: 'mvu-lifecycle'>
+    ^ #{ #stack -> #( 'main' ). #count -> 4 }
+]
+
+PagesApp >> update: msg model: model [
+    <protocol: 'mvu-lifecycle'>
+    | stack |
+    stack := model at: #stack.
+    (msg == #push) ifTrue: [ ^ model at: #stack putImmutable: (stack addImmutable: 'detail') ].
+    (msg == #pop) ifTrue: [
+        (stack size > 1) ifTrue: [ ^ model at: #stack putImmutable: (stack removeAtImmutable: stack size) ].
+        ^ model
+    ].
+    ^ model
+]
+
+PagesApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ VerticalStack new
+        add: (Label new text: ((model at: #stack) at: ((model at: #stack) size)) asString; yourself);
+        add: (Button new text: 'Open'; onTap: [ dispatch value: #push ]; yourself);
+        yourself
+]
+""");
+        var ws = new SmalltalkWorkspace(dir.Path)
+        {
+            EmissionMode = NativeEmissionMode.NativeUi,
+            StandaloneArchitecture = StandaloneArchitecture.ViewModel
+        };
+        ws.ActiveProject = ws.DiscoveredProjects.FirstOrDefault();
+        var kotlin = ws.EmitKotlin();
+        Assert.Contains("BackHandler(enabled = model.stack.size > 1)", kotlin, StringComparison.Ordinal);
+        Assert.Contains("Msg.Pop", kotlin, StringComparison.Ordinal);
+        Assert.Contains("count = 4", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("((4).toString().toIntOrNull()", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"push\".toString()", kotlin, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -174,6 +268,7 @@ CounterApp >> apiHeaders [
         Assert.Contains("viewDispatch", joined, StringComparison.Ordinal);
         Assert.Contains("ComposeWidgets.kt", string.Join("\n", files.Select(Path.GetFileName)), StringComparison.Ordinal);
         Assert.DoesNotContain("package com.countermobileapp.compose.app", joined, StringComparison.Ordinal);
+        Assert.DoesNotContain("package com.countermobileapp.nativeui.app", joined, StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(src, "Screens.kt")));
         Assert.False(File.Exists(Path.Combine(src, "AppUi.kt")));
     }

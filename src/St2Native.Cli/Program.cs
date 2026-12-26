@@ -192,7 +192,7 @@ if (args.Length >= 3 && args[0] == "eval")
 
 var emissionMode = NativeEmissionMode.Existing;
 var standaloneArch = StandaloneArchitecture.Mvu;
-var nativeCompose = false;
+var nativeUi = false;
 var positionalArgs = new List<string>();
 for (var i = 0; i < args.Length; i++)
 {
@@ -203,10 +203,10 @@ for (var i = 0; i < args.Length; i++)
         emissionMode = NativeEmissionMode.Release;
     else if (arg is "--standalone")
         emissionMode = NativeEmissionMode.Standalone;
-    else if (arg is "--native-compose")
+    else if (arg is "--native-ui" or "--native-compose")
     {
-        nativeCompose = true;
-        emissionMode = NativeEmissionMode.NativeCompose;
+        nativeUi = true;
+        emissionMode = NativeEmissionMode.NativeUi;
     }
     else if (arg is "--existing" or "--debug")
         emissionMode = NativeEmissionMode.Existing;
@@ -223,16 +223,16 @@ for (var i = 0; i < args.Length; i++)
             Console.Error.WriteLine($"Unknown architecture '{args[i]}'. Use mvu, viewmodel, or udf.");
             return 1;
         }
-        // Choosing an arch implies Standalone handoff unless Native Compose was requested.
-        if (!nativeCompose)
+        // Choosing an arch implies Standalone handoff unless NativeUI was requested.
+        if (!nativeUi)
             emissionMode = NativeEmissionMode.Standalone;
     }
     else
         positionalArgs.Add(arg);
 }
 
-if (nativeCompose)
-    emissionMode = NativeEmissionMode.NativeCompose;
+if (nativeUi)
+    emissionMode = NativeEmissionMode.NativeUi;
 
 var samplePath = positionalArgs.Count > 0 ? positionalArgs[0] : FindSampleAppDirectory();
 if (!Directory.Exists(samplePath))
@@ -252,10 +252,10 @@ if (emissionMode == NativeEmissionMode.Standalone)
     Console.WriteLine("[st2native] Standalone applies to this whole workspace (any entry project).");
     Console.WriteLine($"[st2native] StandaloneArchitecture = {workspace.StandaloneArchitecture}");
 }
-if (emissionMode == NativeEmissionMode.NativeCompose)
+if (emissionMode is NativeEmissionMode.NativeUi or NativeEmissionMode.NativeCompose)
 {
-    Console.WriteLine("[st2native] Native Compose applies to the Android host.");
-    Console.WriteLine($"[st2native] NativeComposeArchitecture = {workspace.StandaloneArchitecture}");
+    Console.WriteLine("[st2native] NativeUI applies to the Android Compose host and the iOS SwiftUI host.");
+    Console.WriteLine($"[st2native] NativeUiArchitecture = {workspace.StandaloneArchitecture}");
 }
 
 if (positionalArgs.Count >= 2)

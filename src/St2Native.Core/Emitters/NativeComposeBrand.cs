@@ -1,23 +1,26 @@
 namespace St2Native.Core.Emitters;
 
 /// <summary>
-/// Android identity for <see cref="NativeEmissionMode.NativeCompose"/>.
-/// Distinct from Existing (<c>com.talkdsl.*</c>) and Standalone (<c>com.{slug}</c>)
-/// so a Native Compose install does not overwrite those packages.
+/// Android / iOS identity for <see cref="NativeEmissionMode.NativeUi"/>.
+/// Distinct from Existing (<c>com.talkdsl.*</c>), Standalone (<c>com.{slug}</c>),
+/// and the earlier Native Compose package (<c>com.{slug}.compose</c>)
+/// so a NativeUI install does not overwrite those packages.
 /// </summary>
 internal static class NativeComposeBrand
 {
     public static string PackageFor(string? projectName)
     {
         var slug = Sanitize(projectName ?? "app");
-        return $"com.{slug}.compose.app";
+        return $"com.{slug}.nativeui.app";
     }
 
     public static string AppIdFor(string? projectName)
     {
         var slug = Sanitize(projectName ?? "app");
-        return $"com.{slug}.compose";
+        return $"com.{slug}.nativeui";
     }
+
+    public static string BundleIdFor(string? projectName) => AppIdFor(projectName);
 
     public static string JavaSourceRelativePath(string? projectName)
         => Path.Combine(PackageFor(projectName).Split('.'));

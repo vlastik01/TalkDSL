@@ -17,10 +17,10 @@
                 Background="#89B4FA" Foreground="#11111B" FontWeight="Bold"/>
         <TextBlock Text="Emit:" VerticalAlignment="Center" Foreground="#A6ADC8" FontSize="12"/>
         <ComboBox x:Name="EmissionModeSelector"
-                  Width="250"
+                  Width="280"
                   ItemsSource="{Binding EmissionModeOptions}"
                   SelectedItem="{Binding SelectedEmissionModeOption}"
-                  ToolTip.Tip="Existing / Pure Native / Release for debug &amp; shipping. Standalone is disconnectable Kotlin — pick MVU, ViewModel/StateFlow, or UDF reducer."/>
+                  ToolTip.Tip="Existing / Pure Native / Release for debug and shipping. Standalone is disconnectable Kotlin. NativeUI emits SwiftUI and Compose — pick MVU, ViewModel/StateFlow, or UDF reducer."/>
         <Button Content="Save (Ctrl+S)"
                 Command="{Binding SaveMethodCommand}"/>
         <Button Name="RunDesktopAppButton"

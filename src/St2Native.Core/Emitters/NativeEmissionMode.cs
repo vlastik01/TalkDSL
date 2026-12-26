@@ -34,12 +34,16 @@ public enum NativeEmissionMode
     Standalone,
 
     /// <summary>
-    /// Maintainable Jetpack Compose program: typed state, sealed actions, and
-    /// <c>@Composable</c> screens. Architectures:
+    /// Maintainable native UI: Jetpack Compose on Android and SwiftUI on iOS.
+    /// Typed state, sealed/enum actions, and platform screens. Architectures:
     /// <see cref="StandaloneArchitecture"/> (MVU / ViewModel / UDF).
     /// Additive — Existing, Pure Native, Release, and Standalone stay unchanged.
-    /// Select via <c>--native-compose --arch mvu|viewmodel|udf</c>.
+    /// Select via <c>--native-ui --arch mvu|viewmodel|udf</c>
+    /// (<c>--native-compose</c> remains an alias).
     /// <c>--arch</c> alone still means Standalone.
     /// </summary>
-    NativeCompose
+    NativeUi,
+
+    /// <summary>Compatibility alias for <see cref="NativeUi"/>.</summary>
+    NativeCompose = NativeUi
 }

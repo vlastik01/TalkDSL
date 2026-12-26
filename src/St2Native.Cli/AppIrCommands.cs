@@ -13,7 +13,7 @@ internal static class AppIrCommands
           appir-to-st     <doc.appir.json> <outputDir>
           appir-to-maui   <doc.appir.json> <outputDir>
           appir-validate  <doc.appir.json>
-          appir-emit      <doc.appir.json> <outputDir> [--standalone|--native-compose|--pure-native|--release|--arch mvu|viewmodel|udf]
+          appir-emit      <doc.appir.json> <outputDir> [--standalone|--native-ui|--native-compose|--pure-native|--release|--arch mvu|viewmodel|udf]
           appir-schema    [out.schema.json]
         """;
 
@@ -110,16 +110,17 @@ internal static class AppIrCommands
     {
         var mode = NativeEmissionMode.Existing;
         var arch = StandaloneArchitecture.Mvu;
-        var nativeCompose = false;
+        var nativeUi = false;
         var positional = new List<string>();
         for (int i = 1; i < args.Length; i++)
         {
             switch (args[i])
             {
                 case "--standalone": mode = NativeEmissionMode.Standalone; break;
+                case "--native-ui":
                 case "--native-compose":
-                    nativeCompose = true;
-                    mode = NativeEmissionMode.NativeCompose;
+                    nativeUi = true;
+                    mode = NativeEmissionMode.NativeUi;
                     break;
                 case "--pure-native": mode = NativeEmissionMode.PureNative; break;
                 case "--release": mode = NativeEmissionMode.Release; break;
@@ -127,14 +128,14 @@ internal static class AppIrCommands
                 case "--arch" or "--architecture":
                     if (i + 1 >= args.Length || !StandaloneArchitectureHelpers.TryParse(args[++i], out arch))
                         return Fail("Usage: --arch mvu|viewmodel|udf");
-                    if (!nativeCompose)
+                    if (!nativeUi)
                         mode = NativeEmissionMode.Standalone;
                     break;
                 default: positional.Add(args[i]); break;
             }
         }
-        if (nativeCompose)
-            mode = NativeEmissionMode.NativeCompose;
+        if (nativeUi)
+            mode = NativeEmissionMode.NativeUi;
         if (positional.Count < 2) return Fail(Usage);
 
         var docPath = Path.GetFullPath(positional[0]);

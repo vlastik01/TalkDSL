@@ -67,7 +67,7 @@ public static class KotlinAndroidEmitter
         if (nativeCompose)
         {
             if (kotlinFiles is not { Count: > 0 })
-                throw new InvalidOperationException("Native Compose emit produced no Kotlin files.");
+                throw new InvalidOperationException("NativeUI emit produced no Kotlin files.");
             foreach (var file in kotlinFiles)
             {
                 var path = Path.Combine(srcDir, file.RelativePath);

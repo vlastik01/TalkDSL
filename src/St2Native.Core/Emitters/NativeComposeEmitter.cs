@@ -6,7 +6,7 @@ namespace St2Native.Core.Emitters;
 
 /// <summary>
 /// Emits a maintainable Jetpack Compose program from TalkDSL for
-/// <see cref="NativeEmissionMode.NativeCompose"/>.
+/// <see cref="NativeEmissionMode.NativeUi"/>.
 /// </summary>
 public static class NativeComposeEmitter
 {
@@ -48,7 +48,10 @@ public static class NativeComposeEmitter
         sb.AppendLine($"package {program.PackageName}");
         sb.AppendLine();
         foreach (var line in extraImports)
-            sb.AppendLine(line);
+        {
+            if (line.Length > 0)
+                sb.AppendLine(line);
+        }
         if (extraImports.Length > 0) sb.AppendLine();
         return sb.ToString();
     }
@@ -232,9 +235,12 @@ class AppViewModel : ViewModel() {
         var init = "initial" + program.EntryClass + "State";
         var update = "update" + program.EntryClass;
         var vmHost = StandaloneArchitectureHelpers.UsesViewModelHost(architecture);
+        var canPop = program.Entry.Fields.Any(f => f.Name == "stack")
+            && program.Messages.Any(m => m.Name.Equals("pop", StringComparison.OrdinalIgnoreCase));
         var imports = Header(program,
             "import android.os.Bundle",
             "import androidx.activity.ComponentActivity",
+            canPop ? "import androidx.activity.compose.BackHandler" : "",
             "import androidx.activity.compose.setContent",
             "import androidx.activity.enableEdgeToEdge",
             "import androidx.compose.foundation.layout.WindowInsets",
@@ -252,17 +258,23 @@ class AppViewModel : ViewModel() {
             vmHost ? "import androidx.compose.runtime.collectAsState" : "import androidx.compose.runtime.mutableStateOf",
             vmHost ? "import androidx.lifecycle.viewmodel.compose.viewModel" : "import androidx.compose.runtime.remember");
 
+        var backVm = canPop
+            ? "                BackHandler(enabled = model.stack.size > 1) { vm.dispatch(Msg.Pop) }\n"
+            : "";
+        var backMvu = canPop
+            ? $"                BackHandler(enabled = model.stack.size > 1) {{ model = {update}(Msg.Pop, model) }}\n"
+            : "";
         var content = vmHost
             ? $$"""
                 val vm: AppViewModel = viewModel()
                 val model by vm.state.collectAsState()
-                CompositionLocalProvider(LocalDarkTheme provides model.isDarkTheme) {
+{{backVm}}                CompositionLocalProvider(LocalDarkTheme provides model.isDarkTheme) {
                     {{screen}}(model = model, dispatch = vm::dispatch)
                 }
 """
             : $$"""
                 var model by remember { mutableStateOf({{init}}()) }
-                CompositionLocalProvider(LocalDarkTheme provides model.isDarkTheme) {
+{{backMvu}}                CompositionLocalProvider(LocalDarkTheme provides model.isDarkTheme) {
                     {{screen}}(model = model, dispatch = { action -> model = {{update}}(action, model) })
                 }
 """;

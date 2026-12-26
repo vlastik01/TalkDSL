@@ -109,8 +109,8 @@ public static class NativeDeployer
                     _ => "mvu"
                 });
                 break;
-            case NativeEmissionMode.NativeCompose:
-                sb.Append(" --native-compose --arch ");
+            case NativeEmissionMode.NativeUi:
+                sb.Append(" --native-ui --arch ");
                 sb.Append(workspace.StandaloneArchitecture switch
                 {
                     StandaloneArchitecture.ViewModel => "viewmodel",
@@ -521,7 +521,7 @@ public static class NativeDeployer
         if (!installOk)
             return new NativeDeployResult { Succeeded = false, Message = "devicectl install failed.", Log = buildLog + "\n" + installLog };
 
-        var bundleId = $"com.talkdsl.{SanitizeAppId(projectName)}";
+        var bundleId = ReadIosBundleId(iosDir) ?? $"com.talkdsl.{SanitizeAppId(projectName)}";
         progress?.Report("Launching on device…");
         var (launchOk, launchLog) = await RunAsync(
             "xcrun",
@@ -539,6 +539,22 @@ public static class NativeDeployer
                 Message = $"Installed on {device.DisplayName} (launch skipped or failed).",
                 Log = combined
             };
+    }
+
+    private static string? ReadIosBundleId(string iosDir)
+    {
+        var projects = Directory.Exists(iosDir)
+            ? Directory.GetDirectories(iosDir, "*.xcodeproj")
+            : [];
+        foreach (var proj in projects)
+        {
+            var pbx = Path.Combine(proj, "project.pbxproj");
+            if (!File.Exists(pbx)) continue;
+            var match = Regex.Match(File.ReadAllText(pbx), @"PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);");
+            if (match.Success)
+                return match.Groups[1].Value.Trim().Trim('"');
+        }
+        return null;
     }
 
     private static string SanitizeAppId(string projectName)

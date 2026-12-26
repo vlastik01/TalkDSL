@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -174,12 +175,16 @@ fun stRgbGreen(hex: Any?): Double = stParseHexRgb(hex).second
 fun stRgbBlue(hex: Any?): Double = stParseHexRgb(hex).third
 fun stNearestColorName(hex: Any?): String = hex?.toString().orEmpty()
 
-@Composable
-fun parseColor(raw: String): Color {
+private val themeBinding = Regex("Light=([^,}]+),\\s*Dark=([^}]+)")
+private val fontIdCache = mutableMapOf<String, Int>()
+private val fontFamilyCache = mutableMapOf<String, FontFamily>()
+private val drawableIdCache = mutableMapOf<String, Int>()
+
+private fun parseColorValue(raw: String, dark: Boolean): Color {
     var text = raw.trim()
-    val binding = Regex("Light=([^,}]+),\\s*Dark=([^}]+)").find(text)
+    val binding = themeBinding.find(text)
     if (binding != null) {
-        text = if (LocalDarkTheme.current) binding.groupValues[2].trim() else binding.groupValues[1].trim()
+        text = if (dark) binding.groupValues[2].trim() else binding.groupValues[1].trim()
     }
     if (text.equals("white", true) || text == "#white") return Color.White
     if (text.equals("black", true) || text == "#black") return Color.Black
@@ -194,13 +199,22 @@ fun parseColor(raw: String): Color {
 }
 
 @Composable
+fun parseColor(raw: String): Color {
+    val dark = LocalDarkTheme.current
+    return remember(raw, dark) { parseColorValue(raw, dark) }
+}
+
+@Composable
 fun appFont(name: String): FontFamily {
     if (name.isBlank()) return FontFamily.Default
     val context = LocalContext.current
     val key = name.lowercase().filter { it.isLetterOrDigit() }
-    val id = context.resources.getIdentifier(key, "font", context.packageName)
-    if (id == 0) return FontFamily.Default
-    return FontFamily(Font(id))
+    return fontFamilyCache.getOrPut(key) {
+        val id = fontIdCache.getOrPut(key) {
+            context.resources.getIdentifier(key, "font", context.packageName)
+        }
+        if (id == 0) FontFamily.Default else FontFamily(Font(id))
+    }
 }
 
 fun listItemTitle(item: Any?): String = item?.toString().orEmpty()
@@ -212,7 +226,9 @@ fun TalkImage(source: String, modifier: Modifier = Modifier) {
         .lowercase()
         .map { if (it.isLetterOrDigit() || it == '_') it else '_' }
         .joinToString("")
-    val id = context.resources.getIdentifier(leaf, "drawable", context.packageName)
+    val id = drawableIdCache.getOrPut(leaf) {
+        context.resources.getIdentifier(leaf, "drawable", context.packageName)
+    }
     if (id == 0) {
         Box(modifier)
         return
@@ -267,7 +283,7 @@ fun TalkGrid(
 ) {
     val scope = TalkGridScope().apply(content)
     val colCount = max(columns, 1)
-    val tracks = parseTracks(columnWidths, colCount)
+    val tracks = remember(columnWidths, colCount) { parseTracks(columnWidths, colCount) }
     Layout(
         modifier = modifier,
         content = { scope.cells.forEach { it.content() } }

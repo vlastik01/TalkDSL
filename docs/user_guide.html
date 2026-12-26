@@ -163,6 +163,7 @@
       <a href="#platform-methods">Platform methods</a>
       <a href="#desktop-nuget">8. Desktop &amp; NuGet</a>
       <a href="#maui-migration">9. Migrating MAUI Apps</a>
+      <a href="#binding-libraries">Binding libraries</a>
       <a href="#maui-gaps-catalog">9b. Gaps, Catalog &amp; Remigrate</a>
       <a href="#sibling-repos">9c. Sibling App Repositories</a>
       <a href="#two-phase-migration">9d. Two-Phase Migration &amp; Mock APIs</a>
@@ -414,7 +415,7 @@ add: (Card new
         <code>animateOnTap: Anim scalePulse</code> names the effect (kind, scale, duration). The Live Avalonia host plays <code>scalePulse</code>, <code>scaleTo</code>, <code>fadePulse</code>, <code>slideUp</code>, and <code>slideDown</code>, and finishes the pulse before <code>onTap:</code> dispatches. Swift and Kotlin keep the property so the source stays valid, and their widget code does not play it yet. <code>Cmd animate:</code> is an effect command, not this pulse. A Live chrome fix (pulse, focus fill, Flyout shade) is not copied into SwiftUI, Swing, or Compose until that emitter is updated.
       </p>
       <p>
-        A native call that does not draw a new control is a Smalltalk selector plus <code>talkdsl.interop.json</code>. One template per target (<code>swiftTemplate</code>, <code>kotlinTemplate</code>, <code>csharpTemplate</code>, <code>csharpDesktopTemplate</code>) is pasted at the call site. Platform methods live in <code>Platforms/iOS/*.ios.st</code> and <code>Platforms/Android/*.android.st</code>. Those templates call functions. They do not insert a platform view into a <code>VerticalStack</code>. A map, for example, is not a built-in widget. Apple MapKit and the Google Maps SDK are not Avalonia controls. Showing a map in the Live window means a new widget whose Avalonia case hosts a map control (Mapsui is the usual Avalonia 11 choice; the host does not reference it yet). The iOS and Android emitters would draw their own map views for the same <code>.st</code> widget.
+        A native call that does not draw a new control is a Smalltalk selector plus <code>talkdsl.interop.json</code>. One template per target (<code>swiftTemplate</code>, <code>kotlinTemplate</code>, <code>csharpTemplate</code>, <code>csharpDesktopTemplate</code>) is pasted at the call site. Platform methods live in <code>Platforms/iOS/*.ios.st</code> and <code>Platforms/Android/*.android.st</code>. Those templates call functions. They do not insert a platform view into a <code>VerticalStack</code>. A map, for example, is not a built-in widget. Apple MapKit and the Google Maps SDK are not Avalonia controls. Showing a map in the Live window means a new widget whose Avalonia case hosts a map control (Mapsui is the usual Avalonia 11 choice; the host does not reference it yet). The iOS and Android emitters would draw their own map views for the same <code>.st</code> widget. Migrating a MAUI binding library uses this same selector-and-template path; see <a href="#binding-libraries">Binding libraries</a>.
       </p>
     </section>
 
@@ -717,6 +718,8 @@ MyDesktopProject class &gt;&gt; spec [
         Xaminals does this for <code>listHeader:model:dispatch:</code> and <code>bottomChrome:model:dispatch:</code>:
         the shared methods draw the desktop header and footer, and
         <code>Xaminals-TalkDSL/Platforms/Android/Xaminals.android.st</code> keeps the phone header and tab bar.
+        A migrated native SDK uses the same split: Live keeps the shared body, and each phone host keeps its platform file.
+        See <a href="#binding-libraries">Binding libraries</a>.
       </p>
     </section>
 
@@ -744,6 +747,11 @@ MyDesktopProject class &gt;&gt; spec [
           </tr>
         </tbody>
       </table>
+      <p>
+        A managed NuGet library belongs on the C# Desktop project. A MAUI <em>binding</em> package wraps a Java AAR
+        or Apple framework for C#. Swift and Kotlin call that SDK through platform bridges, as described in
+        <a href="#binding-libraries">Binding libraries</a>.
+      </p>
     </section>
 
     <section id="maui-migration">
@@ -834,8 +842,139 @@ dotnet run --project src/TalkDSL.Studio -- MauiSamples/SimpleFlyoutMaui/SimpleFl
             <td>Placeholder <code>Label</code> / safe comment; Flyout pages may escalate to <code>FlyoutAgent</code></td>
             <td>Logged in <code>MIGRATION_REPORT.md</code> / <code>FLYOUT_ROUTE.md</code>; port native services via <code>Platforms/*</code> and static <code>talkdsl.interop.json</code> templates.</td>
           </tr>
+          <tr>
+            <td>External NuGet package, including a native binding library</td>
+            <td>Gap <code>NuGet:&lt;package&gt;</code>, then a TalkDSL selector the app calls from <code>update:model:</code></td>
+            <td><code>Microsoft.Maui*</code>, <code>CommunityToolkit.Mvvm</code>, and <code>Microsoft.Extensions.*</code> are skipped. Known usages such as Refit are lowered. A binding library is re-exposed through <code>Platforms/*</code> and <code>talkdsl.interop.json</code>. See <a href="#binding-libraries">Binding libraries</a>.</td>
+          </tr>
         </tbody>
       </table>
+      <h3 id="binding-libraries">Binding libraries</h3>
+      <p>
+        A MAUI binding library exists so C# can call a Java or Objective-C SDK.
+        <code>migrate-maui</code> keeps the generated C# binding types in the MAUI project.
+        The TalkDSL app reaches the same native SDK through a Smalltalk selector,
+        platform methods, and <code>talkdsl.interop.json</code>.
+      </p>
+      <p>
+        <code>MauiProjectScanner</code> reads every <code>PackageReference</code>.
+        Packages outside <code>Microsoft.Maui*</code>, <code>CommunityToolkit.Mvvm</code>,
+        and <code>Microsoft.Extensions.*</code> start as a gap:
+      </p>
+      <pre>External NuGet package '&lt;name&gt;' is not automatically migrated.
+Expose needed APIs via talkdsl.interop.json / CSharpNativeAotLib or port to TalkDSL.</pre>
+      <p>
+        Some packages are then translated. Refit endpoints become <code>Http get:</code>.
+        <code>CommunityToolkit.Maui.Markup</code> pages become TalkDSL views.
+        Those diagnostics are demoted to info. A native binding stays a native call.
+      </p>
+      <h4>How a binding library is wired</h4>
+      <p>
+        Keep one TalkDSL API. Live and desktop run the shared method.
+        Each phone host runs the matching platform file.
+        <code>update:model:</code> starts the call with <code>Cmd</code> or <code>Task</code>
+        and folds the result back as a message. Emit pastes the interop template at the call site.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>File</th>
+            <th>Role</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>Shared/&lt;Name&gt;Native.st</code></td>
+            <td>Shared selector. Live uses this body. A migrated Live window typically returns a fixture that matches the MAUI test fake.</td>
+          </tr>
+          <tr>
+            <td><code>Platforms/Android/*.android.st</code>, <code>Platforms/iOS/*.ios.st</code>, <code>Platforms/Windows/*.win.st</code></td>
+            <td>Override the same selector and call a small Kotlin, Swift, or C# bridge.</td>
+          </tr>
+          <tr>
+            <td><code>Platforms/Android/libs/*.aar</code> / <code>*.jar</code> and <code>*.kt</code></td>
+            <td>Native payload. Android emit copies these into <code>Generated/&lt;Name&gt;/KotlinAndroid/</code>.</td>
+          </tr>
+          <tr>
+            <td><code>Platforms/iOS/*.swift</code></td>
+            <td>iOS bridge. Existing emit copies it into the Swift project and the SwiftIOS host.</td>
+          </tr>
+          <tr>
+            <td><code>Platforms/Windows/*.cs</code></td>
+            <td>Windows / C# bridge. Emit copies it into the C# and C# Desktop projects.</td>
+          </tr>
+          <tr>
+            <td><code>talkdsl.interop.json</code></td>
+            <td>Maps each bridge selector to <code>kotlinTemplate</code>, <code>swiftTemplate</code>, <code>csharpTemplate</code>, and <code>csharpDesktopTemplate</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        Interop templates call functions. A native view such as a map still needs a TalkDSL widget
+        and host/emitter support. See <a href="#live-and-hosts">Live, widgets &amp; hosts</a>.
+      </p>
+      <h4>Age Signals, the catalog example</h4>
+      <p>
+        <code>MauiSamples/AgeSignals</code> references
+        <code>Xamarin.Google.Android.Play.Age.Signals</code>.
+        When that package or <code>AgeSignalService.*.cs</code> is present,
+        remigrate writes the TalkDSL API, the iOS and Windows bridges, and the interop mappings.
+        The shipped <code>AgeSignals-TalkDSL</code> workspace also keeps
+        <code>AgeSignalsPlayBridge.kt</code> and <code>Platforms/Android/libs/age-signals.aar</code>.
+      </p>
+      <pre>dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/AgeSignals MauiSamples/AgeSignals/AgeSignals-TalkDSL</pre>
+      <table>
+        <thead>
+          <tr>
+            <th>Host</th>
+            <th>What <code>AgeSignalsNative checkAgeSignals</code> runs</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Live / desktop</td>
+            <td>Shared fake: <code>VERIFIED</code>, minimum age 18, matching MAUI <code>UseFakeForTesting</code>.</td>
+          </tr>
+          <tr>
+            <td>Android</td>
+            <td><code>AgeSignalsPlayBridge.checkAgeSignals()</code> against the Play Age Signals AAR.</td>
+          </tr>
+          <tr>
+            <td>iOS</td>
+            <td><code>AgeSignalsAppleBridge.checkAgeSignals()</code> (Declared Age Range).</td>
+          </tr>
+          <tr>
+            <td>Windows / C#</td>
+            <td><code>AgeSignalsMauiServiceAdapter.Check()</code> on the MAUI C# target; C# Desktop keeps the fake dictionary.</td>
+          </tr>
+        </tbody>
+      </table>
+      <pre>AgeSignalsNative class &gt;&gt; checkAgeSignals [
+    &lt;protocol: 'native-android'&gt;
+    ^ AgeSignalsPlayBridge checkAgeSignals
+]</pre>
+      <pre>#checkAgeClicked -&gt; [
+    next withCmd: (Cmd
+        key: #ageSignals
+        run: [ AgeSignalsNative checkAgeSignals ]
+        onSuccess: [ :payload | #{ #type -&gt; #ageSignalsResult. #payload -&gt; payload } ]
+        onError: [ :err | #{ #type -&gt; #ageSignalsResult. #payload -&gt; #{ #ok -&gt; false. #error -&gt; err asString } } ])
+]</pre>
+      <h4>Closing any other binding library</h4>
+      <ol>
+        <li>Keep the native artifact: AAR/JAR, framework, or a short Swift / Kotlin / C# bridge.</li>
+        <li>Put the shared TalkDSL API in <code>Shared/*.st</code>.</li>
+        <li>Override it per platform in <code>Platforms/*</code>.</li>
+        <li>Declare the native call in <code>talkdsl.interop.json</code>.</li>
+        <li>Invoke it from <code>update:model:</code> through <code>Cmd</code> / <code>Task</code>, and store the result from the completion message.</li>
+        <li>Set <code>Status: Resolved</code> on <code>MigrationGaps/NuGet_*.md</code> when the TalkDSL app can perform the same action.</li>
+      </ol>
+      <p>
+        <code>migrate-xamarin</code> is an earlier step. It writes ordinary MAUI and keeps C# binding packages
+        in that MAUI app. TalkDSL migration starts after the app is MAUI.
+        See <a href="#xamarin-migration">9e</a>.
+      </p>
+
       <h3>Generated Output &amp; Validation</h3>
       <ul>
         <li><code>Shared/&lt;ProjectName&gt;.st</code> &mdash; migrated <code>SmalltalkMVUApp</code> classes ready for <code>SmalltalkInterpreter</code> and all native emitters.</li>
@@ -844,6 +983,7 @@ dotnet run --project src/TalkDSL.Studio -- MauiSamples/SimpleFlyoutMaui/SimpleFl
         <li><code>MigrationGaps/*.md</code> &mdash; per-gap notes; set <code>- **Status:** Resolved …</code> when you implement Suggested Smalltalk.</li>
         <li><code>FLYOUT_ROUTE.md</code> (Flyout pages) &mdash; classified vs final mode, promotion status, verification gate results, and human-readable reasons.</li>
         <li><code>Assets/blazor/</code> (when <code>&lt;BlazorWebView&gt;</code> is present) &mdash; standalone Blazor WebAssembly bundle (<code>index.html</code>, CSS, and <code>_framework/*.wasm</code>) packaged into Android <code>app/src/main/assets/blazor/</code>, iOS <code>WebAssets/blazor/</code>, and Desktop <code>Assets/blazor/</code>.</li>
+        <li><code>Platforms/</code> and <code>talkdsl.interop.json</code> (when a native SDK or Flyout chrome is present) &mdash; platform methods, Kotlin / Swift / C# bridges, Android AAR/JAR payloads, and static interop templates. See <a href="#binding-libraries">Binding libraries</a>.</li>
         <li>Every migration runs <code>SmalltalkParser</code> and smoke-evaluates <code>init</code> / <code>view:dispatch:</code>. Flyout pages also require emission markers and <code>dotnet build</code> of generated C# / C# Desktop before promotion.</li>
       </ul>
       <h3>Migrating Blazor (<code>BlazorWebView</code>) to Native Apps via WebAssembly</h3>
@@ -866,7 +1006,8 @@ dotnet run --project src/St2Native.Cli -- publish-blazor-wasm /path/to/MauiApp .
       <div class="tip">
         <strong>Try the samples:</strong> <code>MauiSamples/TaskCounterMaui/</code> (ContentPage MVVM),
         <code>MauiSamples/SimpleFlyoutMaui/</code> (deterministic Flyout),
-        <code>MauiSamples/FlyoutShellMaui/</code> (agent-escalated Flyout), and
+        <code>MauiSamples/FlyoutShellMaui/</code> (agent-escalated Flyout),
+        <code>MauiSamples/AgeSignals/</code> (binding library re-exposed as <code>AgeSignalsNative</code>), and
         <code>MauiSamples/SampleMAUI/</code> (Community Toolkit sample + TalkDSL Live parity work).
       </div>
       <p>
@@ -1102,6 +1243,7 @@ dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./
 dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./out --layout multi</pre>
       <ul>
         <li><strong>What it converts:</strong> project files (SDK-style, <code>net11.0</code> MAUI targets), XAML namespaces and obsolete controls (for example <code>Frame</code> &rarr; <code>Border</code>), obsolete C# APIs (<code>Device.*</code>, <code>MainPage</code>, platform switches), and known packages (Xamarin.CommunityToolkit &rarr; CommunityToolkit.Maui, Prism, FFImageLoading).</li>
+        <li><strong>Binding packages:</strong> C# bindings and <code>DependencyService</code> stay in the MAUI app. TalkDSL re-exposes those native SDKs later, through <a href="#binding-libraries">Binding libraries</a>.</li>
         <li><strong>What it reports:</strong> <code>MIGRATION_REPORT.md</code> lists every file as converted, copied, added, excluded from build, or skipped. Anything that needs a person goes to <code>MigrationGaps/*.md</code>, one file per gap, each with what to do and a ready-made agent prompt. Set <code>Status: Resolved</code> in a gap file when it is done.</li>
       </ul>
       <h3>Migration Dashboard</h3>

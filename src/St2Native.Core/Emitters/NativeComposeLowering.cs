@@ -108,7 +108,7 @@ internal sealed class NativeComposeLowering
                 var field = fields[i];
                 var comma = i < fields.Count - 1 ? "," : "";
                 var init = FindInit(dict, field.Name) ?? field.Initial;
-                var expr = init is null ? field.DefaultKotlin : LowerExpr(init, field.KotlinType);
+                var expr = init is null ? field.DefaultKotlin : Coerce(init, LowerExpr(init, field.KotlinType), field.KotlinType);
                 Line($"{Ident(field.Name)} = {expr}{comma}");
             }
             _indent--;
@@ -974,7 +974,7 @@ internal sealed class NativeComposeLowering
 
         var modifier = WithTap(tree, WidgetModifier(tree));
         if (!string.IsNullOrEmpty(_widgetExtraMod))
-            modifier += _widgetExtraMod;
+            modifier = AppendMod(modifier, _widgetExtraMod);
         switch (tree.Kind)
         {
             case "VerticalStack":
@@ -1047,7 +1047,10 @@ internal sealed class NativeComposeLowering
                 EmitImage(tree, modifier);
                 return;
             case "Ellipse":
-                Line($"Box({modifier}.size({Dp(tree.Prop("width") ?? "8")}, {Dp(tree.Prop("height") ?? "8")}).clip(CircleShape).background(parseColor({LowerProp(tree, "fill", "\"#000000\"")})))");
+                var ellipse = modifier.Contains(".width(", StringComparison.Ordinal) && modifier.Contains(".height(", StringComparison.Ordinal)
+                    ? modifier
+                    : AppendMod(modifier, $".size({Dp(tree.Prop("width") ?? "8")}, {Dp(tree.Prop("height") ?? "8")})");
+                Line($"Box({AppendMod(AppendMod(ellipse, ".clip(CircleShape)"), $".background(parseColor({LowerProp(tree, "fill", "\"#000000\"")}))")})");
                 return;
             case "ListView":
                 EmitListView(tree, modifier);
@@ -1187,10 +1190,10 @@ internal sealed class NativeComposeLowering
         var fillH = tree.Flag("fillHeight") || tree.Prop("fillHeight") is "true" or "True";
         var fillW = tree.Flag("fillWidth") || tree.Prop("fillWidth") is "true" or "True";
         var fill = fillH || fillW ? ".fillMaxSize()" : ".fillMaxWidth()";
-        var bg = tree.PropNodes.TryGetValue("backgroundColor", out var bgNode)
-            ? $".background(parseColor({LowerExpr(bgNode, "String")}))"
-            : "";
-        Line($"Column({modifier}{fill}{bg}) {{");
+        modifier = AppendMod(modifier, fill);
+        if (tree.PropNodes.TryGetValue("backgroundColor", out var bgNode))
+            modifier = AppendMod(modifier, $".background(parseColor({LowerExpr(bgNode, "String")}))");
+        Line($"Column({modifier}) {{");
         _indent++;
         var top = tree.Children.Where(c => (c.Prop("dock") ?? "").Contains("top")).ToList();
         var bottom = tree.Children.Where(c => (c.Prop("dock") ?? "").Contains("bottom")).ToList();
@@ -1274,24 +1277,26 @@ internal sealed class NativeComposeLowering
         var textAlign = align.Contains("center") ? "TextAlign.Center" : align.Contains("end") ? "TextAlign.End" : "TextAlign.Start";
         var spacing = tree.Prop("characterSpacing");
         var letter = spacing is null ? "" : $", letterSpacing = {spacing}.sp";
-        Line($"Text(text = {text}.toString(), color = {color}, fontSize = {size}.sp, fontFamily = appFont({font}), textAlign = {textAlign}{letter}, modifier = {modifier.TrimEnd(',', ' ')})");
+        var textNode = tree.PropNodes.TryGetValue("text", out var textExpr) ? textExpr : null;
+        Line($"Text(text = {AsText(textNode, text)}, color = {color}, fontSize = {size}.sp, fontFamily = appFont({font}), textAlign = {textAlign}{letter}, modifier = {modifier.TrimEnd(',', ' ')})");
     }
 
     private void EmitImage(WidgetTree tree, string modifier)
     {
         var source = LowerProp(tree, "source", "\"\"");
-        Line($"TalkImage(source = {source}.toString(), modifier = {modifier.TrimEnd(',', ' ')})");
+        var sourceNode = tree.PropNodes.TryGetValue("source", out var srcExpr) ? srcExpr : null;
+        Line($"TalkImage(source = {AsText(sourceNode, source)}, modifier = {modifier.TrimEnd(',', ' ')})");
     }
 
     private void EmitListView(WidgetTree tree, string modifier)
     {
         var items = tree.PropNodes.TryGetValue("items", out var node) ? LowerExpr(node, null) : "emptyList<Any?>()";
-        Line($"Column({modifier}.fillMaxWidth()) {{");
+        Line($"Column({AppendMod(modifier, ".fillMaxWidth()")}) {{");
         _indent++;
         var elem = tree.PropNodes.TryGetValue("items", out var itemsNode) ? TypeOf(itemsNode) : null;
         var title = elem is not null && elem.StartsWith("List<", StringComparison.Ordinal)
             && _program.Records.FirstOrDefault(r => r.Name == elem[5..^1])?.Fields.Any(f => f.Name == "name") == true
-            ? "item.name.toString()"
+            ? "item.name"
             : "listItemTitle(item)";
         Line($"({items}).forEachIndexed {{ index, item ->");
         _indent++;
@@ -1314,7 +1319,7 @@ internal sealed class NativeComposeLowering
             || tree.Prop("fillWidth") is "true" or "True"
             || tree.Prop("fillHeight") is "true" or "True"
             || tree.Kind is "Card" or "ListView" or "ScrollView" or "Grid" or "DockPanel" or "Border";
-        if (fills && tree.Prop("width") is null)
+        if (fills && tree.Prop("width") is null && tree.Prop("height") is null)
             mods.Add(".fillMaxWidth()");
         if (tree.Prop("weight") is { } wt) mods.Add($".weight({wt}f)");
         if (tree.Prop("rowWeight") is { } rw && rw != "0") mods.Add($".weight({rw}f)");
@@ -1402,7 +1407,7 @@ internal sealed class NativeComposeLowering
                 else if (key == "type")
                     typeExpr = LowerExpr(value, "String");
                 else
-                    args.Add($"{StandaloneMvuAnalyzer.Camel(key)} = {LowerExpr(value, "String")}.toString()");
+                    args.Add($"{StandaloneMvuAnalyzer.Camel(key)} = {AsText(value, LowerExpr(value, "String"))}");
             }
             if (typeLit is null && typeExpr is null) throw Fail("message", node);
             if (typeLit is null)
@@ -1474,8 +1479,11 @@ internal sealed class NativeComposeLowering
             case StxLiteralKind.True: return "true";
             case StxLiteralKind.False: return "false";
             case StxLiteralKind.Nil: return expected == "Boolean" ? "false" : "null";
-            case StxLiteralKind.Integer: return lit.Text;
-            case StxLiteralKind.Float: return lit.Text.Contains('.') ? lit.Text : lit.Text + ".0";
+            case StxLiteralKind.Integer:
+                return expected == "String" ? "\"" + Escape(lit.Text) + "\"" : lit.Text;
+            case StxLiteralKind.Float:
+                var number = lit.Text.Contains('.') ? lit.Text : lit.Text + ".0";
+                return expected == "String" ? "\"" + Escape(lit.Text) + "\"" : number;
             case StxLiteralKind.String:
                 return "\"" + Escape(lit.Text) + "\"";
             case StxLiteralKind.Symbol:
@@ -1547,7 +1555,7 @@ internal sealed class NativeComposeLowering
         {
             var match = values.FirstOrDefault(v => v.Key == field.Name);
             var expr = match.Value is null ? field.DefaultKotlin : LowerExpr(match.Value, field.KotlinType);
-            args.Add($"{Ident(field.Name)} = {Coerce(expr, field.KotlinType)}");
+            args.Add($"{Ident(field.Name)} = {Coerce(match.Value, expr, field.KotlinType)}");
         }
         return record.Name + "(" + string.Join(", ", args) + ")";
     }
@@ -1559,7 +1567,7 @@ internal sealed class NativeComposeLowering
         foreach (var field in fields)
         {
             var match = values.FirstOrDefault(v => v.Key == field.Name);
-            var expr = match.Value is null ? field.DefaultKotlin : Coerce(LowerExpr(match.Value, field.KotlinType), field.KotlinType);
+            var expr = match.Value is null ? field.DefaultKotlin : Coerce(match.Value, LowerExpr(match.Value, field.KotlinType), field.KotlinType);
             args.Add($"{Ident(field.Name)} = {expr}");
         }
         return modelType + "(" + string.Join(", ", args) + ")";
@@ -1638,13 +1646,13 @@ internal sealed class NativeComposeLowering
         if (sel == "removeAtImmutable:" && send.Arguments.Count == 1)
             return $"{LowerExpr(send.Receiver, null)}.dropLast(1)";
         if (sel == "asString")
-            return $"{LowerExpr(send.Receiver, null)}.toString()";
+            return AsText(send.Receiver, LowerExpr(send.Receiver, "String"));
         if (sel == "asLowercase")
-            return $"{LowerExpr(send.Receiver, "String")}.toString().lowercase()";
+            return $"{AsText(send.Receiver, LowerExpr(send.Receiver, "String"))}.lowercase()";
         if (sel == "asUppercase")
-            return $"{LowerExpr(send.Receiver, "String")}.toString().uppercase()";
+            return $"{AsText(send.Receiver, LowerExpr(send.Receiver, "String"))}.uppercase()";
         if (sel == "trim")
-            return $"{LowerExpr(send.Receiver, "String")}.toString().trim()";
+            return $"{AsText(send.Receiver, LowerExpr(send.Receiver, "String"))}.trim()";
         if (sel == "asNumber")
             return $"({LowerExpr(send.Receiver, null)}.toString().toDoubleOrNull() ?: 0.0)";
         if (sel == "asInteger")
@@ -1662,7 +1670,7 @@ internal sealed class NativeComposeLowering
         if (sel == "tryParseFloat")
             return $"({LowerExpr(send.Receiver, null)}.toString().toDoubleOrNull())";
         if (sel == ",")
-            return $"({LowerExpr(send.Receiver, null)}.toString() + {LowerExpr(send.Arguments[0], null)}.toString())";
+            return $"({AsText(send.Receiver, LowerExpr(send.Receiver, "String"))} + {AsText(send.Arguments[0], LowerExpr(send.Arguments[0], "String"))})";
         if (sel == "indexOfSubstring:" && send.Arguments.Count == 1)
             return $"({LowerExpr(send.Receiver, null)}.toString().indexOf({LowerExpr(send.Arguments[0], "String")}.toString()))";
         if (sel == "indexOf:" && send.Arguments.Count == 1)
@@ -1718,7 +1726,7 @@ internal sealed class NativeComposeLowering
         if (sel is "bugTimerNextSecond")
             return LowerExpr(send.Receiver, expected);
         if (sel == "includesSubstring:" && send.Arguments.Count == 1)
-            return $"{LowerExpr(send.Receiver, "String")}.toString().contains({LowerExpr(send.Arguments[0], "String")}.toString())";
+            return $"{AsText(send.Receiver, LowerExpr(send.Receiver, "String"))}.contains({AsText(send.Arguments[0], LowerExpr(send.Arguments[0], "String"))})";
         if (sel is "~=" or "~~")
             return $"({LowerExpr(send.Receiver, null)} != {LowerExpr(send.Arguments[0], null)})";
         if (sel is "==" or "=")
@@ -1732,7 +1740,11 @@ internal sealed class NativeComposeLowering
             return $"({LowerExpr(send.Receiver, null)} == {LowerExpr(send.Arguments[0], null)})";
         }
         if (sel is "+" or "-" or "*" or "/")
+        {
+            if (sel != "/" && TypeOf(send.Receiver) == "Int" && TypeOf(send.Arguments[0]) == "Int")
+                return $"({LowerExpr(send.Receiver, "Int")} {sel} {LowerExpr(send.Arguments[0], "Int")})";
             return $"(({LowerExpr(send.Receiver, null)}.toString().toDoubleOrNull() ?: 0.0) {sel} ({LowerExpr(send.Arguments[0], null)}.toString().toDoubleOrNull() ?: 0.0))";
+        }
         if (sel == "//")
             return $"(({LowerExpr(send.Receiver, null)}.toString().toDoubleOrNull() ?: 0.0).toInt() / (({LowerExpr(send.Arguments[0], null)}.toString().toDoubleOrNull() ?: 1.0).toInt().coerceAtLeast(1)))";
         if (sel is "\\" or "\\\\")
@@ -1840,7 +1852,7 @@ internal sealed class NativeComposeLowering
         if (sel is "notNil" or "notEmpty")
             return $"({LowerExpr(send.Receiver, null)} != null)";
         if (sel == "beginsWith:" && send.Arguments.Count == 1)
-            return $"({LowerExpr(send.Receiver, "String")}.toString().startsWith({LowerExpr(send.Arguments[0], "String")}.toString()))";
+            return $"({AsText(send.Receiver, LowerExpr(send.Receiver, "String"))}.startsWith({AsText(send.Arguments[0], LowerExpr(send.Arguments[0], "String"))}))";
         if (sel == "jsonField:" && send.Arguments.Count == 1)
             return LowerExpr(send.Receiver, expected);
         if (sel is "sin")
@@ -1921,6 +1933,8 @@ internal sealed class NativeComposeLowering
             receiver = Unwrap(neu.Receiver);
         if (receiver is StxVariable cls && IsAppClass(cls.Name))
             return "\"" + cls.Name + "\"";
+        if (receiver is StxLiteral { Kind: StxLiteralKind.String or StxLiteralKind.Symbol } lit)
+            return "\"" + Escape(lit.Text) + "\"";
         return LowerExpr(receiver, "String");
     }
 
@@ -1943,7 +1957,38 @@ internal sealed class NativeComposeLowering
     }
 
     private static string PageWhen(string page, IEnumerable<string> branches, string fallback)
-        => "when ((" + page + ").toString().trimStart('#')) {\n    " + string.Join("\n    ", branches) + "\n    else -> " + fallback + "\n}";
+    {
+        var list = branches.ToList();
+        if (TryPageLiteral(page, out var key))
+        {
+            foreach (var branch in list)
+            {
+                var arrow = branch.IndexOf(" -> ", StringComparison.Ordinal);
+                if (arrow < 0) continue;
+                var labels = branch[..arrow];
+                var body = branch[(arrow + 4)..];
+                foreach (var label in labels.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var name = label.Trim().Trim('"');
+                    if (string.Equals(name, key, StringComparison.Ordinal))
+                        return body;
+                }
+            }
+            return fallback;
+        }
+        var subject = IsStringExpr(page) ? page + ".trimStart('#')" : "(" + page + ").toString().trimStart('#')";
+        return "when (" + subject + ") {\n    " + string.Join("\n    ", list) + "\n    else -> " + fallback + "\n}";
+    }
+
+    private static bool TryPageLiteral(string page, out string key)
+    {
+        key = "";
+        var text = page.Trim();
+        if (text.Length < 2 || text[0] != '"' || text[^1] != '"')
+            return false;
+        key = text[1..^1].TrimStart('#');
+        return true;
+    }
 
     private bool IsAppClass(string name)
         => _program.Apps.Any(a => a.ClassName == name);
@@ -2016,6 +2061,8 @@ internal sealed class NativeComposeLowering
         var index = LowerExpr(key, "Int");
         if (key is StxSend { Selector: "size" })
             return list + ".last()";
+        if (TypeOf(key) == "Int" || key is StxLiteral { Kind: StxLiteralKind.Integer } || IsIntExpr(index))
+            return list + "[(" + index + ") - 1]";
         return list + "[((" + index + ").toString().toIntOrNull() ?: 1) - 1]";
     }
 
@@ -2036,13 +2083,13 @@ internal sealed class NativeComposeLowering
         if (send.Arguments[0] is StxLiteral { Kind: StxLiteralKind.Symbol } key)
         {
             var fieldType = _program.FieldType(key.Text);
-            var value = Coerce(LowerExpr(send.Arguments[1], fieldType), fieldType);
+            var value = Coerce(send.Arguments[1], LowerExpr(send.Arguments[1], fieldType), fieldType);
             return $"{recv}.copy({Ident(key.Text)} = {value})";
         }
         var dynKey = LowerExpr(send.Arguments[0], "String");
         var dynValue = LowerExpr(send.Arguments[1], null);
         var fields = _program.Entry.Fields.Select(f =>
-            $"\"{f.Name}\" -> {recv}.copy({Ident(f.Name)} = {Coerce(dynValue, f.KotlinType)})");
+            $"\"{f.Name}\" -> {recv}.copy({Ident(f.Name)} = {Coerce(send.Arguments[1], dynValue, f.KotlinType)})");
         return "when (" + dynKey + ".toString()) {\n    " + string.Join("\n    ", fields) + "\n    else -> " + recv + "\n}";
     }
 
@@ -2051,7 +2098,7 @@ internal sealed class NativeComposeLowering
         var sb = new StringBuilder();
         var onExpr = LowerExpr(on, null);
         var msgMatch = Unwrap(on) is StxVariable v && (v.Name == _msgName || v.Name is "msg" or "msgType");
-        sb.Append(msgMatch ? "when (" + Ident(_msgName) + ") { " : "when (" + onExpr + ".toString()) { ");
+        sb.Append(msgMatch ? "when (" + Ident(_msgName) + ") { " : "when (" + AsText(on, onExpr) + ") { ");
         var first = true;
         foreach (var item in cases.Items)
         {
@@ -2301,7 +2348,7 @@ internal sealed class NativeComposeLowering
         {
             var kind = LowerExpr(args[0], "String");
             var model = LowerExpr(args[1], _modelType);
-            return $"{model}.copy(navTransition = {kind}.toString())";
+            return $"{model}.copy(navTransition = {AsText(args[0], kind)})";
         }
         if (className == "NavStackChrome" && selector == "applyToScroll:model:")
             return LowerExpr(args[0], expected);
@@ -2480,18 +2527,65 @@ internal sealed class NativeComposeLowering
     private string? TypeOf(StxNode node)
     {
         node = Unwrap(node);
+        if (node is StxLiteral lit)
+        {
+            return lit.Kind switch
+            {
+                StxLiteralKind.Integer => "Int",
+                StxLiteralKind.Float => "Double",
+                StxLiteralKind.True or StxLiteralKind.False => "Boolean",
+                StxLiteralKind.String or StxLiteralKind.Symbol => "String",
+                _ => null
+            };
+        }
         if (node is StxVariable v)
         {
             if (v.Name == "model") return _modelType;
             if (_locals.TryGetValue(v.Name, out var t) && t != "Any?") return t;
         }
-        if (node is StxSend { Selector: "at:", Arguments: [StxLiteral { Kind: StxLiteralKind.Symbol } key] } send)
+        if (node is StxSend send)
         {
-            if (IsModelReceiver(send.Receiver, out _))
-                return _program.FieldType(key.Text);
-            var parent = TypeOf(send.Receiver);
-            var rec = _program.Records.FirstOrDefault(r => r.Name == parent);
-            return rec?.Fields.FirstOrDefault(f => f.Name == key.Text)?.KotlinType;
+            if (send.Selector is "asString" or "asLowercase" or "asUppercase" or "trim" or ",")
+                return "String";
+            if (send.Selector is "size" or "asInteger" or "truncated" or "rounded")
+                return "Int";
+            if (send.Selector is "+" or "-" or "*" && send.Arguments.Count == 1
+                && TypeOf(send.Receiver) == "Int" && TypeOf(send.Arguments[0]) == "Int")
+                return "Int";
+            if (send.Selector is "at:" && send.Arguments is [StxLiteral { Kind: StxLiteralKind.Symbol } key])
+            {
+                if (IsModelReceiver(send.Receiver, out _))
+                    return _program.FieldType(key.Text);
+                if (Unwrap(send.Receiver) is StxVariable mv && mv.Name is "msg" or "msgType" or "rawType")
+                    return "String";
+                var parent = TypeOf(send.Receiver);
+                var rec = _program.Records.FirstOrDefault(r => r.Name == parent);
+                return rec?.Fields.FirstOrDefault(f => f.Name == key.Text)?.KotlinType;
+            }
+            if (send.Selector is "at:" && send.Arguments.Count == 1)
+            {
+                var parent = TypeOf(send.Receiver);
+                if (parent is not null && parent.StartsWith("List<", StringComparison.Ordinal) && parent.EndsWith('>'))
+                    return parent[5..^1];
+            }
+            if (ReceiverAppClass(send.Receiver) is { } appClass)
+            {
+                var helper = FindHelper(appClass, send.Selector);
+                if (helper is not null && !helper.IsView)
+                {
+                    var rt = ReturnType(helper, _modelType);
+                    if (rt is "String" or "Boolean" or "Int" or "Double") return rt;
+                }
+            }
+            if (IsSelfSend(send, out var selfSel))
+            {
+                var helper = FindHelper(_method?.Node.ClassName ?? "", selfSel);
+                if (helper is not null && !helper.IsView)
+                {
+                    var rt = ReturnType(helper, _modelType);
+                    if (rt is "String" or "Boolean" or "Int" or "Double") return rt;
+                }
+            }
         }
         return null;
     }
@@ -2529,15 +2623,62 @@ internal sealed class NativeComposeLowering
         return expr + ".toString().let { if (" + expr + " is Collection<*>) (" + expr + " as Collection<*>).size else it.length }";
     }
 
-    private string Coerce(string expr, string type)
+    private string Coerce(StxNode? node, string expr, string type)
     {
         if (type.StartsWith("List<", StringComparison.Ordinal) || _program.Records.Any(r => r.Name == type))
             return expr;
-        if (type == "String") return expr.EndsWith(".toString()", StringComparison.Ordinal) ? expr : $"({expr}).toString()";
+        var actual = node is null ? null : TypeOf(Unwrap(node));
         if (type == "Boolean") return expr;
-        if (type == "Int") return $"(({expr}).toString().toIntOrNull() ?: 0)";
-        if (type == "Double") return $"(({expr}).toString().toDoubleOrNull() ?: 0.0)";
+        if (type == "String")
+            return actual == "String" || IsStringExpr(expr) ? expr : $"({expr}).toString()";
+        if (type == "Int")
+            return actual == "Int" || IsIntExpr(expr) ? expr : $"(({expr}).toString().toIntOrNull() ?: 0)";
+        if (type == "Double")
+            return actual == "Double" || IsDoubleExpr(expr) ? expr : $"(({expr}).toString().toDoubleOrNull() ?: 0.0)";
         return expr;
+    }
+
+    private string AsText(StxNode? node, string expr)
+    {
+        if (IsStringExpr(expr)) return expr;
+        if (node is not null && TypeOf(Unwrap(node)) == "String") return expr;
+        return expr.EndsWith(".toString()", StringComparison.Ordinal) ? expr : $"({expr}).toString()";
+    }
+
+    private static string AppendMod(string modifier, string extra)
+    {
+        extra = extra.Trim();
+        if (extra.Length == 0) return modifier;
+        if (!extra.StartsWith('.')) extra = "." + extra;
+        if (modifier.Contains(extra, StringComparison.Ordinal)) return modifier;
+        if (extra == ".fillMaxWidth()" && modifier.Contains(".fillMaxSize()", StringComparison.Ordinal))
+            return modifier;
+        if (extra == ".fillMaxSize()")
+            modifier = modifier.Replace(".fillMaxWidth()", "", StringComparison.Ordinal);
+        return modifier + extra;
+    }
+
+    private static bool IsStringExpr(string expr)
+    {
+        var text = expr.Trim();
+        return text.Length >= 2 && text[0] == '"' && text[^1] == '"'
+            || text.EndsWith(".toString()", StringComparison.Ordinal);
+    }
+
+    private static bool IsIntExpr(string expr)
+    {
+        var text = expr.Trim();
+        if (text.StartsWith('(') && text.EndsWith(')'))
+            text = text[1..^1].Trim();
+        return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out _);
+    }
+
+    private static bool IsDoubleExpr(string expr)
+    {
+        var text = expr.Trim();
+        if (text.StartsWith('(') && text.EndsWith(')'))
+            text = text[1..^1].Trim();
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
     }
 
     private static string Dp(string raw)
