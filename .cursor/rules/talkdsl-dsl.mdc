@@ -33,7 +33,9 @@ CounterApp >> update: msg model: model [
 ```smalltalk
 ^ HorizontalStack new
     spacing: 12;
-    add: (Button new text: '+'; yourself);
+    add: (Button new
+        text: '+';
+        yourself);
     yourself
 ```
 

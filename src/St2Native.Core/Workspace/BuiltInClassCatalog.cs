@@ -670,7 +670,7 @@ public static class BuiltInClassCatalog
                     "\"MAUI FlowDirection (#ltr or #rtl). Hosts mirror the widget when the page is RightToLeft.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "directionSymbol"),
                 M("View", "animateOnTap:", "animation", false,
-                    "\"Host chrome: play Anim spec (or dict) on tap. Prefer Anim scalePulse / slideUpTo:ms:easing: / fadePulse.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "\"Host chrome: play Anim spec, dict, or zero-arg animation block on tap, then run onTap:. Prefer Anim scalePulse / vibrateMs: / fadePulse.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "specDict"),
                 M("View", "onLongPress:", "events", false,
                     "\"Zero-arg block after a sustained press (~500ms). MAUI TouchBehavior LongPressCommand.\"\n    <primitive: #widgetProp>\n    ^ self",

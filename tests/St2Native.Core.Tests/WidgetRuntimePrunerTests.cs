@@ -102,7 +102,13 @@ public class WidgetRuntimePrunerTests
     public void Nothing_is_pruned_when_a_widget_kind_is_computed()
     {
         Assert.Null(WidgetRuntimePruner.KindsUsed(["let w = TalkDSLWidget(kindName)"]));
+        Assert.Null(WidgetRuntimePruner.KindsUsed(["val w = Widget(kindName)"]));
         Assert.NotNull(WidgetRuntimePruner.KindsUsed(["class TalkDSLWidget(val kind: String) {", "public TalkDSLWidget(string kind) => Kind = kind;"]));
+        Assert.NotNull(WidgetRuntimePruner.KindsUsed(["class Widget(val kind: String) {"]));
+        var scrubbed = WidgetRuntimePruner.KindsUsed(["val w = Widget(\"Label\")", "ssWidgetAdd(w, Widget(\"Button\"))"]);
+        Assert.NotNull(scrubbed);
+        Assert.Contains("Label", scrubbed);
+        Assert.Contains("Button", scrubbed);
 
         const string runtime = "switch node.kind {\n        case \"Label\":\n            a()\n        default:\n            b()\n}";
         Assert.Equal(runtime, WidgetRuntimePruner.PruneSwift(runtime, null));

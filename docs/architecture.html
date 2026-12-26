@@ -174,6 +174,7 @@
       <a href="#emitters">8. Emitters &amp; Interop</a>
       <a href="#appir-guardrails">8b. AppIr &amp; Analyzers</a>
       <a href="#maui-migrator">9. MAUI Migrator &amp; Routing</a>
+      <a href="#binding-libraries">Binding libraries</a>
       <a href="#maui-catalog">9b. Resolved Catalog &amp; Remigrate</a>
       <a href="#sibling-repos">9c. Sibling App Repositories</a>
       <a href="#visual-designer">10. Visual Designer</a>
@@ -443,6 +444,10 @@ AsyncTimerProject class &gt;&gt; spec [
         (<code>swift-spm</code>, <code>kmp-gradle</code>, <code>csharp-aot</code>, and <code>nuget</code>).
         Both C# emitters share <code>CSharpTranspiler.cs</code> (<code>CSharpMethodBodyTranspiler</code> and
         <code>CSharpCodegenHelpers</code>).
+        Emit copies platform bridges beside those templates: <code>Platforms/Android/*.kt</code> and
+        <code>libs/*.aar</code>/<code>*.jar</code> into KotlinAndroid, <code>Platforms/iOS/*.swift</code>
+        into the Swift project and the Existing SwiftIOS host, and <code>Platforms/Windows/*.cs</code> into C# and C# Desktop.
+        See <a href="#binding-libraries">Binding libraries</a>.
       </p>
       <p>
         <code>NativeEmissionMode</code> selects what those emitters write.
@@ -711,6 +716,7 @@ AsyncTimerProject class &gt;&gt; spec [
   --&gt; FlyoutMigrationRouter.Classify (Deterministic vs FlyoutAgent + human-readable reasons)
   --&gt; TalkDSLMvuEmitter (Shared/&lt;Name&gt;.st + Projects/Projects.st; MigratedFlyoutApp when applicable; BlazorWebView -&gt; WebView asset://blazor/index.html)
   --&gt; MauiBlazorWasmPublisher (when &lt;BlazorWebView&gt; + *.razor exist: compiles standalone Blazor WASM bundle into Assets/blazor/)
+  --&gt; AgeSignalsPlatformScaffold (when the Play Age Signals package or AgeSignalService.*.cs is present: Platforms/*.st, iOS/Windows bridges, talkdsl.interop.json)
   --&gt; MauiResolvedGapStore (MergePreservedUpdateBranches + ApplyCatalogImplementations from BundledResolvedGaps ∪ ~/.talkdsl)
   --&gt; Verification gate (SmalltalkParser + init/view, St2Native.Cli emission markers, dotnet build)
   --&gt; MIGRATION_REPORT.md + MigrationGaps/*.md + FLYOUT_ROUTE.md (when a FlyoutPage is present)</pre>
@@ -740,7 +746,7 @@ AsyncTimerProject class &gt;&gt; spec [
           <tr>
             <td><code>MauiProjectScanner.cs</code></td>
             <td>Discovery &amp; Page/ViewModel Pairing</td>
-            <td>Resolves entry page from <code>App.xaml.cs</code> / <code>AppShell.xaml</code>, flags non-core NuGet packages and <code>Platforms/</code> files, records dropped <code>ConfigureMauiHandlers</code> registrations, and pairs each page with its ViewModel via <code>x:DataType</code>, <code>&lt;ContentPage.BindingContext&gt;</code>, code-behind <code>BindingContext = new ...</code> / DI constructor parameters, or naming convention. Flyout pages force entry class <code>MigratedFlyoutApp</code>. Also invokes <code>MauiCSharpUiLowering</code> for pages that have no <code>.xaml</code> file.</td>
+            <td>Resolves entry page from <code>App.xaml.cs</code> / <code>AppShell.xaml</code>, flags non-core NuGet packages (including native binding libraries) and <code>Platforms/</code> files, records dropped <code>ConfigureMauiHandlers</code> registrations, and pairs each page with its ViewModel via <code>x:DataType</code>, <code>&lt;ContentPage.BindingContext&gt;</code>, code-behind <code>BindingContext = new ...</code> / DI constructor parameters, or naming convention. Flyout pages force entry class <code>MigratedFlyoutApp</code>. Also invokes <code>MauiCSharpUiLowering</code> for pages that have no <code>.xaml</code> file. Known lowerings such as Refit demote a handled <code>NuGet:</code> gap to info.</td>
           </tr>
           <tr>
             <td><code>MauiCSharpUiLowering.cs</code></td>
@@ -773,6 +779,11 @@ AsyncTimerProject class &gt;&gt; spec [
             <td>Writes generated <code>.st</code> files (and Flyout platform extensions / <code>talkdsl.interop.json</code> when chrome is present), applies resolved-gap catalog fills, validates with <code>SmalltalkParser</code> + live <code>init</code>/<code>view:dispatch:</code>, runs emission + <code>dotnet build</code> gates for Flyout pages, and writes <code>MIGRATION_REPORT.md</code> / <code>MigrationGaps/*.md</code> / <code>FLYOUT_ROUTE.md</code>.</td>
           </tr>
           <tr>
+            <td><code>AgeSignalsPlatformScaffold.cs</code></td>
+            <td>Cataloged binding-library scaffold</td>
+            <td>When the MAUI project references <code>Xamarin.Google.Android.Play.Age.Signals</code> or contains <code>AgeSignalService.*.cs</code>, writes <code>Shared/AgeSignalsNative.st</code>, platform overrides, <code>AgeSignalsAppleBridge.swift</code>, Windows C# bridges, and merges the three <code>talkdsl.interop.json</code> mappings. Android emit then copies <code>AgeSignalsPlayBridge.kt</code> and <code>age-signals.aar</code> from the migrated workspace. See <a href="#binding-libraries">Binding libraries</a>.</td>
+          </tr>
+          <tr>
             <td><code>MauiBlazorWasmPublisher.cs</code></td>
             <td>Blazor Hybrid &rarr; Offline WebAssembly</td>
             <td>When a MAUI project contains <code>&lt;BlazorWebView&gt;</code>, copies <code>wwwroot/</code>, <code>*.razor*</code>, and Razor-referenced portable <code>.cs</code> services, rewrites <code>blazor.webview.js</code> &rarr; <code>blazor.webassembly.js</code>, publishes via <code>Microsoft.NET.Sdk.BlazorWebAssembly</code> into <code>Assets/blazor/</code>, and wires Android (<code>shouldInterceptRequest</code> + <code>application/wasm</code>), iOS (<code>WKURLSchemeHandler</code>), and Live (loopback HTTP) to serve <code>asset://blazor/index.html</code> offline with SPA routing.</td>
@@ -789,6 +800,24 @@ AsyncTimerProject class &gt;&gt; spec [
           </tr>
         </tbody>
       </table>
+      <h3 id="binding-libraries">Binding libraries</h3>
+      <p>
+        MAUI reaches a Java AAR or Apple framework through a C# binding package.
+        TalkDSL emits Swift, Kotlin, and C#, so migrate re-exposes that SDK as a Smalltalk selector.
+        The C# binding types stay in the MAUI source tree. The generated TalkDSL workspace
+        calls a bridge whose body lives in <code>Platforms/</code>.
+      </p>
+      <p>
+        <code>MauiProjectScanner</code> records every non-core <code>PackageReference</code> as
+        <code>NuGet:&lt;package&gt;</code> with the suggestion to expose the needed APIs through
+        <code>talkdsl.interop.json</code> / <code>CSharpNativeAotLib</code> or to port them to TalkDSL.
+        <code>MauiServiceLowering.MarkPackageHandled</code> turns that gap into info when the usage
+        was translated (Refit, Markup, and similar). A native binding stays on the platform path:
+        shared Live body, per-platform override, static interop template, and the native artifact
+        copied at emit time. Age Signals is the bundled example. Any other binding library uses
+        the same files after the gap is closed. The user guide has the file list and the
+        <code>Cmd</code> call shape: <a href="user_guide.html#binding-libraries">Binding libraries</a>.
+      </p>
     </section>
 
     <section id="maui-catalog">

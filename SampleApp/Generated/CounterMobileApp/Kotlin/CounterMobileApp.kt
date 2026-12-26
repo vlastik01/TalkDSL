@@ -756,6 +756,7 @@ fun ssDict(pairs: List<Pair<Any?, Any?>>): Map<String, Any?> {
 
 fun ssKeyString(key: Any?): String = when (key) {
     is TalkDSLSymbol -> key.name
+    is TalkDSLMvuMsg -> key.msgTag
     is String -> key
     else -> ssAsString(key)
 }
@@ -2124,18 +2125,21 @@ open class CounterApp : TalkDSLMVUApp() {
 
     // Source: App.st:5
     override fun init(): Any? {
-        // ST (App.st:6): ^ #{ #count -> 0. #step -> 1 }
+        // ST (App.st:6): ^ #{
+        // ST (App.st:7): #count -> 0.
+        // ST (App.st:8): #step -> 1
+        // ST (App.st:9): }
         // Smalltalk: init
         return ssDict(listOf(TalkDSLSymbol("count") to 0, TalkDSLSymbol("step") to 1))
     }
 
-    // Source: App.st:10
+    // Source: App.st:13
     override fun updateModel(msg: Any?, model: Any?): Any? {
-        // ST (App.st:11): count := model at: #count.
-        // ST (App.st:12): step := model at: #step.
-        // ST (App.st:13): (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: (count + step) ].
-        // ST (App.st:14): (msg == #decrement) ifTrue: [ ^ model at: #count putImmutable: (count - step) ].
-        // ST (App.st:15): ^ model
+        // ST (App.st:14): count := model at: #count.
+        // ST (App.st:15): step := model at: #step.
+        // ST (App.st:16): (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: (count + step) ].
+        // ST (App.st:17): (msg == #decrement) ifTrue: [ ^ model at: #count putImmutable: (count - step) ].
+        // ST (App.st:18): ^ model
         // Smalltalk: update:model:
         var count: Any? = null
         var step: Any? = null
@@ -2150,68 +2154,87 @@ open class CounterApp : TalkDSLMVUApp() {
         return model
     }
 
-    // Source: App.st:20
+    // Source: App.st:23
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
-        // ST (App.st:21): ^ VerticalStack new
-        // ST (App.st:22): text: (model at: #count) asString;
-        // ST (App.st:23): spacing: 16;
-        // ST (App.st:24): padding: 24;
-        // ST (App.st:25): onTap: [ dispatch value: #decrement ];
-        // ST (App.st:26): add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold; yourself);
-        // ST (App.st:27): add: (HorizontalStack new
-        // ST (App.st:28): spacing: 20;
-        // ST (App.st:29): add: (Button new text: '-'; onTap: [ dispatch value: #decrement ]; yourself);
-        // ST (App.st:30): add: (Button new text: '+'; onTap: [ dispatch value: #increment ]; yourself);
-        // ST (App.st:31): yourself);
-        // ST (App.st:32): yourself
+        // ST (App.st:24): ^ VerticalStack new
+        // ST (App.st:25): text: ((model at: #count) asString);
+        // ST (App.st:26): spacing: 16;
+        // ST (App.st:27): padding: 24;
+        // ST (App.st:28): onTap: [ dispatch value: #decrement ];
+        // ST (App.st:29): add: (Label new
+        // ST (App.st:30): text: ('Count: ' , ((model at: #count) asString));
+        // ST (App.st:31): fontSize: 28;
+        // ST (App.st:32): bold;
+        // ST (App.st:33): yourself);
+        // ST (App.st:34): add: (HorizontalStack new
+        // ST (App.st:35): spacing: 20;
+        // ST (App.st:36): add: (Button new
+        // ST (App.st:37): text: '-';
+        // ST (App.st:38): onTap: [ dispatch value: #decrement ];
+        // ST (App.st:39): yourself);
+        // ST (App.st:40): add: (Button new
+        // ST (App.st:41): text: '+';
+        // ST (App.st:42): onTap: [ dispatch value: #increment ];
+        // ST (App.st:43): yourself);
+        // ST (App.st:44): yourself);
+        // ST (App.st:45): yourself
         // Smalltalk: view:dispatch:
         return run { val _r1: Any? = TalkDSLWidget("VerticalStack"); ssWidgetProp(_r1, "text", ssAsString(ssAt(model, TalkDSLSymbol("count")))); ssWidgetProp(_r1, "spacing", 16); ssWidgetProp(_r1, "padding", 24); ssWidgetProp(_r1, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("decrement")) }); ssWidgetAdd(_r1, run { val _r2: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r2, "text", ssConcat("Count: ", ssAsString(ssAt(model, TalkDSLSymbol("count"))))); ssWidgetProp(_r2, "fontSize", 28); ssWidgetFlag(_r2, "bold"); _r2 }); ssWidgetAdd(_r1, run { val _r3: Any? = TalkDSLWidget("HorizontalStack"); ssWidgetProp(_r3, "spacing", 20); ssWidgetAdd(_r3, run { val _r4: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r4, "text", "-"); ssWidgetProp(_r4, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("decrement")) }); _r4 }); ssWidgetAdd(_r3, run { val _r5: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r5, "text", "+"); ssWidgetProp(_r5, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("increment")) }); _r5 }); _r3 }); _r1 }
     }
 }
 
-// Source: App.st:41
+// Source: App.st:54
 open class TodoApp : TalkDSLMVUApp() {
 
-    // Source: App.st:45
+    // Source: App.st:58
     override fun init(): Any? {
-        // ST (App.st:46): ^ #{ #items -> #( 'Design TalkDSL AST' 'Extract Native Project' 'Ship Zero-Bridge App' ) }
+        // ST (App.st:59): ^ #{ #items -> #( 'Design TalkDSL AST' 'Extract Native Project' 'Ship Zero-Bridge App' ) }
         // Smalltalk: init
         return ssDict(listOf(TalkDSLSymbol("items") to listOf<Any?>("Design TalkDSL AST", "Extract Native Project", "Ship Zero-Bridge App")))
     }
 
-    // Source: App.st:50
+    // Source: App.st:63
     override fun updateModel(msg: Any?, model: Any?): Any? {
-        // ST (App.st:51): items := model at: #items.
-        // ST (App.st:52): ^ msg match: #{
-        // ST (App.st:53): #addSample -> [ model at: #items putImmutable: (items addImmutable: 'New Task Item') ].
-        // ST (App.st:54): #removeLast -> [ model at: #items putImmutable: (items removeAtImmutable: (items size)) ].
-        // ST (App.st:55): #_ -> [ model ]
-        // ST (App.st:56): }
+        // ST (App.st:64): items := model at: #items.
+        // ST (App.st:65): ^ msg match: #{
+        // ST (App.st:66): #addSample -> [ model at: #items putImmutable: (items addImmutable: 'New Task Item') ].
+        // ST (App.st:67): #removeLast -> [ model at: #items putImmutable: (items removeAtImmutable: (items size)) ].
+        // ST (App.st:68): #_ -> [ model ]
+        // ST (App.st:69): }
         // Smalltalk: update:model:
         var items: Any? = null
         items = ssAt(model, TalkDSLSymbol("items"))
         return ssMatch(msg, listOf(TalkDSLSymbol("addSample") to { ssAtPutImmutable(model, TalkDSLSymbol("items"), ssAddImmutable(items, "New Task Item")) }, TalkDSLSymbol("removeLast") to { ssAtPutImmutable(model, TalkDSLSymbol("items"), ssRemoveAtImmutable(items, ssSize(items))) }, TalkDSLSymbol("_") to { model }))
     }
 
-    // Source: App.st:61
+    // Source: App.st:74
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
-        // ST (App.st:62): ^ VerticalStack new
-        // ST (App.st:63): spacing: 14;
-        // ST (App.st:64): padding: 20;
-        // ST (App.st:65): add: (Label new text: 'TalkDSL Todo List'; fontSize: 24; bold);
-        // ST (App.st:66): add: (HorizontalStack new
-        // ST (App.st:67): spacing: 10;
-        // ST (App.st:68): add: (Button new text: '+ Add Task'; onTap: [ dispatch value: #addSample ]);
-        // ST (App.st:69): add: (Button new text: 'Remove Last'; onTap: [ dispatch value: #removeLast ]);
-        // ST (App.st:70): yourself);
-        // ST (App.st:71): add: (ListView new items: (model at: #items); spacing: 8);
-        // ST (App.st:72): yourself
+        // ST (App.st:75): ^ VerticalStack new
+        // ST (App.st:76): spacing: 14;
+        // ST (App.st:77): padding: 20;
+        // ST (App.st:78): add: (Label new
+        // ST (App.st:79): text: 'TalkDSL Todo List';
+        // ST (App.st:80): fontSize: 24;
+        // ST (App.st:81): bold);
+        // ST (App.st:82): add: (HorizontalStack new
+        // ST (App.st:83): spacing: 10;
+        // ST (App.st:84): add: (Button new
+        // ST (App.st:85): text: '+ Add Task';
+        // ST (App.st:86): onTap: [ dispatch value: #addSample ]);
+        // ST (App.st:87): add: (Button new
+        // ST (App.st:88): text: 'Remove Last';
+        // ST (App.st:89): onTap: [ dispatch value: #removeLast ]);
+        // ST (App.st:90): yourself);
+        // ST (App.st:91): add: (ListView new
+        // ST (App.st:92): items: (model at: #items);
+        // ST (App.st:93): spacing: 8);
+        // ST (App.st:94): yourself
         // Smalltalk: view:dispatch:
         return run { val _r1: Any? = TalkDSLWidget("VerticalStack"); ssWidgetProp(_r1, "spacing", 14); ssWidgetProp(_r1, "padding", 20); ssWidgetAdd(_r1, run { val _r2: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r2, "text", "TalkDSL Todo List"); ssWidgetProp(_r2, "fontSize", 24); ssWidgetFlag(_r2, "bold") }); ssWidgetAdd(_r1, run { val _r3: Any? = TalkDSLWidget("HorizontalStack"); ssWidgetProp(_r3, "spacing", 10); ssWidgetAdd(_r3, run { val _r4: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r4, "text", "+ Add Task"); ssWidgetProp(_r4, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("addSample")) }) }); ssWidgetAdd(_r3, run { val _r5: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r5, "text", "Remove Last"); ssWidgetProp(_r5, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("removeLast")) }) }); _r3 }); ssWidgetAdd(_r1, run { val _r6: Any? = TalkDSLWidget("ListView"); ssWidgetProp(_r6, "items", ssAt(model, TalkDSLSymbol("items"))); ssWidgetProp(_r6, "spacing", 8) }); _r1 }
     }
 }
 
-// Source: App.st:76
+// Source: App.st:98
 open class CheckoutService : TalkDSLObject() {
     var lastTotal: Any? = null
     var lastSyncReceipt: Any? = null
@@ -2226,13 +2249,13 @@ open class CheckoutService : TalkDSLObject() {
         return (engine as OfflineSyncEngine).enqueueRecord(ssAsString(uid), ssAsString("{\"platform\":\"android\"}"))
     }
 
-    // Source: App.st:80
+    // Source: App.st:102
     open fun processOrderAmountTaxRateUserId(amount: Any?, rate: Any?, uid: Any?): Any? {
-        // ST (App.st:81): total := PricingEngine calculateTotalFor: amount taxRate: rate.
-        // ST (App.st:82): lastTotal := total.
-        // ST (App.st:83): syncEngine := OfflineSyncEngine new.
-        // ST (App.st:84): lastSyncReceipt := syncEngine enqueueId: uid payload: '{"status":"paid"}'.
-        // ST (App.st:85): ^ lastSyncReceipt
+        // ST (App.st:103): total := PricingEngine calculateTotalFor: amount taxRate: rate.
+        // ST (App.st:104): lastTotal := total.
+        // ST (App.st:105): syncEngine := OfflineSyncEngine new.
+        // ST (App.st:106): lastSyncReceipt := syncEngine enqueueId: uid payload: '{"status":"paid"}'.
+        // ST (App.st:107): ^ lastSyncReceipt
         // Smalltalk: processOrderAmount:taxRate:userId:
         var total: Any? = null
         var syncEngine: Any? = null
@@ -2244,61 +2267,68 @@ open class CheckoutService : TalkDSLObject() {
     }
 }
 
-// Source: App.st:99
+// Source: App.st:121
 open class MyCounterApp : CounterApp() {
 
-    // Source: App.st:103
+    // Source: App.st:125
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
-        // ST (App.st:104): ^ (super view: model dispatch: dispatch) backgroundColor: #blue; yourself
+        // ST (App.st:126): ^ (super view: model dispatch: dispatch)
+        // ST (App.st:127): backgroundColor: #blue;
+        // ST (App.st:128): yourself
         // Smalltalk: view:dispatch:
         return run { val _r1: Any? = super.viewDispatch(model, dispatch); ssWidgetProp(_r1, "backgroundColor", TalkDSLSymbol("blue")); _r1 }
     }
 }
 
-// Source: App.st:108
+// Source: App.st:132
 open class AsyncDemoApp : TalkDSLMVUApp() {
 
-    // Source: App.st:112
+    // Source: App.st:136
     override fun init(): Any? {
-        // ST (App.st:113): ^ #{ #status -> 'Idle'. #ticks -> 0. #response -> 'Click Start Timer or Fetch HTTP' }
+        // ST (App.st:137): ^ #{
+        // ST (App.st:138): #status -> 'Idle'.
+        // ST (App.st:139): #ticks -> 0.
+        // ST (App.st:140): #response -> 'Click Start Timer or Fetch HTTP'
+        // ST (App.st:141): }
         // Smalltalk: init
         return ssDict(listOf(TalkDSLSymbol("status") to "Idle", TalkDSLSymbol("ticks") to 0, TalkDSLSymbol("response") to "Click Start Timer or Fetch HTTP"))
     }
 
-    // Source: App.st:117
+    // Source: App.st:145
     override fun updateModel(msg: Any?, model: Any?): Any? {
-        // ST (App.st:118): rawType := msg at: #type.
-        // ST (App.st:119): msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-        // ST (App.st:120): ^ msgType match: #{
-        // ST (App.st:121): #startTimer -> [
-        // ST (App.st:122): (model at: #status putImmutable: 'Timer running (800ms)...')
-        // ST (App.st:123): withCmd: (Cmd delay: 800 key: #timer msg: #timerDone)
-        // ST (App.st:124): ].
-        // ST (App.st:125): #timerDone -> [
-        // ST (App.st:126): ((model at: #status putImmutable: 'Timer completed')
-        // ST (App.st:127): at: #ticks putImmutable: ((model at: #ticks) + 1))
-        // ST (App.st:128): ].
-        // ST (App.st:129): #fetchHttp -> [
-        // ST (App.st:130): (model at: #status putImmutable: 'Fetching https://httpbin.org/uuid ...')
-        // ST (App.st:131): withCmd: ((Http get: 'https://httpbin.org/uuid')
-        // ST (App.st:132): toCmdKey: #fetchHttp
-        // ST (App.st:133): onSuccess: [ :body | #{ #type -> #httpLoaded. #payload -> body } ]
-        // ST (App.st:134): onError: [ :err | #{ #type -> #httpFailed. #error -> err } ])
-        // ST (App.st:135): ].
-        // ST (App.st:136): #httpLoaded -> [
-        // ST (App.st:137): ((model at: #status putImmutable: 'HTTP Loaded')
-        // ST (App.st:138): at: #response putImmutable: (msg at: #payload))
-        // ST (App.st:139): ].
-        // ST (App.st:140): #httpFailed -> [
-        // ST (App.st:141): ((model at: #status putImmutable: 'HTTP Error')
-        // ST (App.st:142): at: #response putImmutable: (msg at: #error))
-        // ST (App.st:143): ].
-        // ST (App.st:144): #cancelAll -> [
-        // ST (App.st:145): (model at: #status putImmutable: 'Cancelled in-flight commands')
-        // ST (App.st:146): withCmd: (Cmd batch: #( (Cmd cancel: #timer) (Cmd cancel: #fetchHttp) ))
-        // ST (App.st:147): ].
-        // ST (App.st:148): #_ -> [ model ]
-        // ST (App.st:149): }
+        // ST (App.st:146): rawType := msg at: #type.
+        // ST (App.st:147): msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
+        // ST (App.st:148): ^ msgType match: #{
+        // ST (App.st:149): #startTimer -> [
+        // ST (App.st:150): (model at: #status putImmutable: 'Timer running (800ms)...') withCmd: (Cmd delay: 800 key: #timer msg: #timerDone)
+        // ST (App.st:151): ].
+        // ST (App.st:152): #timerDone -> [
+        // ST (App.st:153): ((model at: #status putImmutable: 'Timer completed') at: #ticks putImmutable: ((model at: #ticks) + 1))
+        // ST (App.st:154): ].
+        // ST (App.st:155): #fetchHttp -> [
+        // ST (App.st:156): (model at: #status putImmutable: 'Fetching https://httpbin.org/uuid ...') withCmd: ((Http get: 'https://httpbin.org/uuid') toCmdKey: #fetchHttp onSuccess: [ :body |
+        // ST (App.st:157): #{
+        // ST (App.st:158): #type -> #httpLoaded.
+        // ST (App.st:159): #payload -> body
+        // ST (App.st:160): }
+        // ST (App.st:161): ] onError: [ :err |
+        // ST (App.st:162): #{
+        // ST (App.st:163): #type -> #httpFailed.
+        // ST (App.st:164): #error -> err
+        // ST (App.st:165): }
+        // ST (App.st:166): ])
+        // ST (App.st:167): ].
+        // ST (App.st:168): #httpLoaded -> [
+        // ST (App.st:169): ((model at: #status putImmutable: 'HTTP Loaded') at: #response putImmutable: (msg at: #payload))
+        // ST (App.st:170): ].
+        // ST (App.st:171): #httpFailed -> [
+        // ST (App.st:172): ((model at: #status putImmutable: 'HTTP Error') at: #response putImmutable: (msg at: #error))
+        // ST (App.st:173): ].
+        // ST (App.st:174): #cancelAll -> [
+        // ST (App.st:175): (model at: #status putImmutable: 'Cancelled in-flight commands') withCmd: (Cmd batch: #( (Cmd cancel: #timer) (Cmd cancel: #fetchHttp) ))
+        // ST (App.st:176): ].
+        // ST (App.st:177): #_ -> [ model ]
+        // ST (App.st:178): }
         // Smalltalk: update:model:
         var rawType: Any? = null
         var msgType: Any? = null
@@ -2307,43 +2337,61 @@ open class AsyncDemoApp : TalkDSLMVUApp() {
         return ssMatch(msgType, listOf(TalkDSLSymbol("startTimer") to { ssWithCmd(ssAtPutImmutable(model, TalkDSLSymbol("status"), "Timer running (800ms)..."), TalkDSLCmd.delay(800, TalkDSLSymbol("timerDone"), TalkDSLSymbol("timer"))) }, TalkDSLSymbol("timerDone") to { ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("status"), "Timer completed"), TalkDSLSymbol("ticks"), ssAdd(ssAt(model, TalkDSLSymbol("ticks")), 1)) }, TalkDSLSymbol("fetchHttp") to { ssWithCmd(ssAtPutImmutable(model, TalkDSLSymbol("status"), "Fetching https://httpbin.org/uuid ..."), ssTaskToCmd(TalkDSLHttp.get("https://httpbin.org/uuid"), TalkDSLSymbol("fetchHttp"), { body: Any? -> ssDict(listOf(TalkDSLSymbol("type") to TalkDSLSymbol("httpLoaded"), TalkDSLSymbol("payload") to body)) }, { err: Any? -> ssDict(listOf(TalkDSLSymbol("type") to TalkDSLSymbol("httpFailed"), TalkDSLSymbol("error") to err)) })) }, TalkDSLSymbol("httpLoaded") to { ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("status"), "HTTP Loaded"), TalkDSLSymbol("response"), ssAt(msg, TalkDSLSymbol("payload"))) }, TalkDSLSymbol("httpFailed") to { ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("status"), "HTTP Error"), TalkDSLSymbol("response"), ssAt(msg, TalkDSLSymbol("error"))) }, TalkDSLSymbol("cancelAll") to { ssWithCmd(ssAtPutImmutable(model, TalkDSLSymbol("status"), "Cancelled in-flight commands"), TalkDSLCmd.batch(listOf<Any?>(TalkDSLCmd.cancel(TalkDSLSymbol("timer")), TalkDSLCmd.cancel(TalkDSLSymbol("fetchHttp"))))) }, TalkDSLSymbol("_") to { model }))
     }
 
-    // Source: App.st:154
+    // Source: App.st:183
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
-        // ST (App.st:155): ^ VerticalStack new
-        // ST (App.st:156): spacing: 14;
-        // ST (App.st:157): padding: 20;
-        // ST (App.st:158): add: (Label new text: 'TalkDSL Async MVU Demo'; fontSize: 24; bold);
-        // ST (App.st:159): add: (Label new text: ('Status: ', (model at: #status) asString); fontSize: 16);
-        // ST (App.st:160): add: (Label new text: ('Completed Timers: ', (model at: #ticks) asString); fontSize: 16);
-        // ST (App.st:161): add: (Label new text: ('Response: ', (model at: #response) asString); fontSize: 14);
-        // ST (App.st:162): add: (HorizontalStack new
-        // ST (App.st:163): spacing: 10;
-        // ST (App.st:164): add: (Button new text: 'Start Timer (800ms)'; onTap: [ dispatch value: #startTimer ]);
-        // ST (App.st:165): add: (Button new text: 'Fetch HTTP'; onTap: [ dispatch value: #fetchHttp ]);
-        // ST (App.st:166): add: (Button new text: 'Cancel Active'; onTap: [ dispatch value: #cancelAll ]);
-        // ST (App.st:167): yourself);
-        // ST (App.st:168): yourself
+        // ST (App.st:184): ^ VerticalStack new
+        // ST (App.st:185): spacing: 14;
+        // ST (App.st:186): padding: 20;
+        // ST (App.st:187): add: (Label new
+        // ST (App.st:188): text: 'TalkDSL Async MVU Demo';
+        // ST (App.st:189): fontSize: 24;
+        // ST (App.st:190): bold);
+        // ST (App.st:191): add: (Label new
+        // ST (App.st:192): text: ('Status: ' , ((model at: #status) asString));
+        // ST (App.st:193): fontSize: 16);
+        // ST (App.st:194): add: (Label new
+        // ST (App.st:195): text: ('Completed Timers: ' , ((model at: #ticks) asString));
+        // ST (App.st:196): fontSize: 16);
+        // ST (App.st:197): add: (Label new
+        // ST (App.st:198): text: ('Response: ' , ((model at: #response) asString));
+        // ST (App.st:199): fontSize: 14);
+        // ST (App.st:200): add: (HorizontalStack new
+        // ST (App.st:201): spacing: 10;
+        // ST (App.st:202): add: (Button new
+        // ST (App.st:203): text: 'Start Timer (800ms)';
+        // ST (App.st:204): onTap: [ dispatch value: #startTimer ]);
+        // ST (App.st:205): add: (Button new
+        // ST (App.st:206): text: 'Fetch HTTP';
+        // ST (App.st:207): onTap: [ dispatch value: #fetchHttp ]);
+        // ST (App.st:208): add: (Button new
+        // ST (App.st:209): text: 'Cancel Active';
+        // ST (App.st:210): onTap: [ dispatch value: #cancelAll ]);
+        // ST (App.st:211): yourself);
+        // ST (App.st:212): yourself
         // Smalltalk: view:dispatch:
         return run { val _r1: Any? = TalkDSLWidget("VerticalStack"); ssWidgetProp(_r1, "spacing", 14); ssWidgetProp(_r1, "padding", 20); ssWidgetAdd(_r1, run { val _r2: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r2, "text", "TalkDSL Async MVU Demo"); ssWidgetProp(_r2, "fontSize", 24); ssWidgetFlag(_r2, "bold") }); ssWidgetAdd(_r1, run { val _r3: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r3, "text", ssConcat("Status: ", ssAsString(ssAt(model, TalkDSLSymbol("status"))))); ssWidgetProp(_r3, "fontSize", 16) }); ssWidgetAdd(_r1, run { val _r4: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r4, "text", ssConcat("Completed Timers: ", ssAsString(ssAt(model, TalkDSLSymbol("ticks"))))); ssWidgetProp(_r4, "fontSize", 16) }); ssWidgetAdd(_r1, run { val _r5: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r5, "text", ssConcat("Response: ", ssAsString(ssAt(model, TalkDSLSymbol("response"))))); ssWidgetProp(_r5, "fontSize", 14) }); ssWidgetAdd(_r1, run { val _r6: Any? = TalkDSLWidget("HorizontalStack"); ssWidgetProp(_r6, "spacing", 10); ssWidgetAdd(_r6, run { val _r7: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r7, "text", "Start Timer (800ms)"); ssWidgetProp(_r7, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("startTimer")) }) }); ssWidgetAdd(_r6, run { val _r8: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r8, "text", "Fetch HTTP"); ssWidgetProp(_r8, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("fetchHttp")) }) }); ssWidgetAdd(_r6, run { val _r9: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r9, "text", "Cancel Active"); ssWidgetProp(_r9, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("cancelAll")) }) }); _r6 }); _r1 }
     }
 }
 
-// Source: App.st:172
+// Source: App.st:216
 open class AsyncTimerApp : TalkDSLMVUApp() {
 
-    // Source: App.st:176
+    // Source: App.st:220
     override fun init(): Any? {
-        // ST (App.st:177): ^ #{ #running -> false. #seconds -> 0. #banner -> 'Ready'. #result -> 'None' }
+        // ST (App.st:221): ^ #{
+        // ST (App.st:222): #running -> false.
+        // ST (App.st:223): #seconds -> 0.
+        // ST (App.st:224): #banner -> 'Ready'.
+        // ST (App.st:225): #result -> 'None'
+        // ST (App.st:226): }
         // Smalltalk: init
         return ssDict(listOf(TalkDSLSymbol("running") to false, TalkDSLSymbol("seconds") to 0, TalkDSLSymbol("banner") to "Ready", TalkDSLSymbol("result") to "None"))
     }
 
-    // Source: App.st:181
+    // Source: App.st:230
     override fun subscriptions(model: Any?): Any? {
-        // ST (App.st:182): (model at: #running) ifTrue: [
-        // ST (App.st:183): ^ Sub key: #clock every: 1000 dispatch: #tick
-        // ST (App.st:184): ].
-        // ST (App.st:185): ^ Sub none
+        // ST (App.st:231): (model at: #running) ifTrue: [ ^ Sub key: #clock every: 1000 dispatch: #tick ].
+        // ST (App.st:232): ^ Sub none
         // Smalltalk: subscriptions:
         if (ssBool(ssAt(model, TalkDSLSymbol("running")))) {
             return TalkDSLSub.every(TalkDSLSymbol("clock"), 1000, TalkDSLSymbol("tick"))
@@ -2351,46 +2399,42 @@ open class AsyncTimerApp : TalkDSLMVUApp() {
         return TalkDSLSub.None
     }
 
-    // Source: App.st:189
+    // Source: App.st:236
     override fun updateModel(msg: Any?, model: Any?): Any? {
-        // ST (App.st:190): rawType := msg at: #type.
-        // ST (App.st:191): msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-        // ST (App.st:192): ^ msgType match: #{
-        // ST (App.st:193): #toggle -> [
-        // ST (App.st:194): | nextRunning |
-        // ST (App.st:195): nextRunning := (model at: #running) ifTrue: [ false ] ifFalse: [ true ].
-        // ST (App.st:196): (model at: #running putImmutable: nextRunning)
-        // ST (App.st:197): at: #banner putImmutable: (nextRunning ifTrue: [ 'Timer running' ] ifFalse: [ 'Timer paused' ])
-        // ST (App.st:198): ].
-        // ST (App.st:199): #tick -> [
-        // ST (App.st:200): model at: #seconds putImmutable: ((model at: #seconds) + 1)
-        // ST (App.st:201): ].
-        // ST (App.st:202): #runJob -> [
-        // ST (App.st:203): (model at: #banner putImmutable: 'Computing in background...')
-        // ST (App.st:204): withCmd: (Cmd
-        // ST (App.st:205): key: #compute
-        // ST (App.st:206): run: [ (100 + 25) * 4 ]
-        // ST (App.st:207): onSuccess: [ :val | #{ #type -> #jobDone. #value -> val } ]
-        // ST (App.st:208): onError: [ :err | #{ #type -> #jobFailed. #error -> err } ])
-        // ST (App.st:209): ].
-        // ST (App.st:210): #jobDone -> [
-        // ST (App.st:211): ((model at: #result putImmutable: (msg at: #value) asString)
-        // ST (App.st:212): at: #banner putImmutable: 'Background job finished')
-        // ST (App.st:213): withCmd: (Cmd delay: 1200 dispatch: #clearBanner)
-        // ST (App.st:214): ].
-        // ST (App.st:215): #jobFailed -> [
-        // ST (App.st:216): (model at: #result putImmutable: (msg at: #error) asString)
-        // ST (App.st:217): at: #banner putImmutable: 'Background job failed'
-        // ST (App.st:218): ].
-        // ST (App.st:219): #cancelJob -> [
-        // ST (App.st:220): (model at: #banner putImmutable: 'Cancelled background job')
-        // ST (App.st:221): withCmd: (Cmd batch: #( (Cmd cancel: #compute) (Cmd delay: 600 dispatch: #clearBanner) ))
-        // ST (App.st:222): ].
-        // ST (App.st:223): #clearBanner -> [
-        // ST (App.st:224): model at: #banner putImmutable: 'Ready'
-        // ST (App.st:225): ].
-        // ST (App.st:226): #_ -> [ model ]
-        // ST (App.st:227): }
+        // ST (App.st:237): rawType := msg at: #type.
+        // ST (App.st:238): msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
+        // ST (App.st:239): ^ msgType match: #{
+        // ST (App.st:240): #toggle -> [
+        // ST (App.st:241): | nextRunning |
+        // ST (App.st:242): nextRunning := (model at: #running) ifTrue: [ false ] ifFalse: [ true ].
+        // ST (App.st:243): (model at: #running putImmutable: nextRunning) at: #banner putImmutable: (nextRunning ifTrue: [ 'Timer running' ] ifFalse: [ 'Timer paused' ])
+        // ST (App.st:244): ].
+        // ST (App.st:245): #tick -> [ model at: #seconds putImmutable: ((model at: #seconds) + 1) ].
+        // ST (App.st:246): #runJob -> [
+        // ST (App.st:247): (model at: #banner putImmutable: 'Computing in background...') withCmd: (Cmd key: #compute run: [ (100 + 25) * 4 ] onSuccess: [ :val |
+        // ST (App.st:248): #{
+        // ST (App.st:249): #type -> #jobDone.
+        // ST (App.st:250): #value -> val
+        // ST (App.st:251): }
+        // ST (App.st:252): ] onError: [ :err |
+        // ST (App.st:253): #{
+        // ST (App.st:254): #type -> #jobFailed.
+        // ST (App.st:255): #error -> err
+        // ST (App.st:256): }
+        // ST (App.st:257): ])
+        // ST (App.st:258): ].
+        // ST (App.st:259): #jobDone -> [
+        // ST (App.st:260): ((model at: #result putImmutable: ((msg at: #value) asString)) at: #banner putImmutable: 'Background job finished') withCmd: (Cmd delay: 1200 dispatch: #clearBanner)
+        // ST (App.st:261): ].
+        // ST (App.st:262): #jobFailed -> [
+        // ST (App.st:263): (model at: #result putImmutable: ((msg at: #error) asString)) at: #banner putImmutable: 'Background job failed'
+        // ST (App.st:264): ].
+        // ST (App.st:265): #cancelJob -> [
+        // ST (App.st:266): (model at: #banner putImmutable: 'Cancelled background job') withCmd: (Cmd batch: #( (Cmd cancel: #compute) (Cmd delay: 600 dispatch: #clearBanner) ))
+        // ST (App.st:267): ].
+        // ST (App.st:268): #clearBanner -> [ model at: #banner putImmutable: 'Ready' ].
+        // ST (App.st:269): #_ -> [ model ]
+        // ST (App.st:270): }
         // Smalltalk: update:model:
         var rawType: Any? = null
         var msgType: Any? = null
@@ -2399,79 +2443,110 @@ open class AsyncTimerApp : TalkDSLMVUApp() {
         return ssMatch(msgType, listOf(TalkDSLSymbol("toggle") to { var nextRunning: Any? = null; nextRunning = (if (ssBool(ssAt(model, TalkDSLSymbol("running")))) ssCallBlock({ false }) else ssCallBlock({ true })); ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("running"), nextRunning), TalkDSLSymbol("banner"), (if (ssBool(nextRunning)) ssCallBlock({ "Timer running" }) else ssCallBlock({ "Timer paused" }))) }, TalkDSLSymbol("tick") to { ssAtPutImmutable(model, TalkDSLSymbol("seconds"), ssAdd(ssAt(model, TalkDSLSymbol("seconds")), 1)) }, TalkDSLSymbol("runJob") to { ssWithCmd(ssAtPutImmutable(model, TalkDSLSymbol("banner"), "Computing in background..."), TalkDSLCmd.run({ ssMul(ssAdd(100, 25), 4) }, { `val`: Any? -> ssDict(listOf(TalkDSLSymbol("type") to TalkDSLSymbol("jobDone"), TalkDSLSymbol("value") to `val`)) }, { err: Any? -> ssDict(listOf(TalkDSLSymbol("type") to TalkDSLSymbol("jobFailed"), TalkDSLSymbol("error") to err)) }, TalkDSLSymbol("compute"))) }, TalkDSLSymbol("jobDone") to { ssWithCmd(ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("result"), ssAsString(ssAt(msg, TalkDSLSymbol("value")))), TalkDSLSymbol("banner"), "Background job finished"), TalkDSLCmd.delay(1200, TalkDSLSymbol("clearBanner"))) }, TalkDSLSymbol("jobFailed") to { ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("result"), ssAsString(ssAt(msg, TalkDSLSymbol("error")))), TalkDSLSymbol("banner"), "Background job failed") }, TalkDSLSymbol("cancelJob") to { ssWithCmd(ssAtPutImmutable(model, TalkDSLSymbol("banner"), "Cancelled background job"), TalkDSLCmd.batch(listOf<Any?>(TalkDSLCmd.cancel(TalkDSLSymbol("compute")), TalkDSLCmd.delay(600, TalkDSLSymbol("clearBanner"))))) }, TalkDSLSymbol("clearBanner") to { ssAtPutImmutable(model, TalkDSLSymbol("banner"), "Ready") }, TalkDSLSymbol("_") to { model }))
     }
 
-    // Source: App.st:232
+    // Source: App.st:275
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
-        // ST (App.st:233): ^ VerticalStack new
-        // ST (App.st:234): spacing: 14;
-        // ST (App.st:235): padding: 20;
-        // ST (App.st:236): add: (Label new text: 'TalkDSL Multitasking (Cmd + Sub)'; fontSize: 22; bold);
-        // ST (App.st:237): add: (Label new text: ('Elapsed Seconds: ', (model at: #seconds) asString); fontSize: 18);
-        // ST (App.st:238): add: (Label new text: ('Banner: ', (model at: #banner) asString); fontSize: 15);
-        // ST (App.st:239): add: (Label new text: ('Last Job Result: ', (model at: #result) asString); fontSize: 15);
-        // ST (App.st:240): add: (HorizontalStack new
-        // ST (App.st:241): spacing: 10;
-        // ST (App.st:242): add: (Button new text: 'Start / Pause Timer'; onTap: [ dispatch value: #toggle ]);
-        // ST (App.st:243): add: (Button new text: 'Run Background Job'; onTap: [ dispatch value: #runJob ]);
-        // ST (App.st:244): add: (Button new text: 'Cancel Job'; onTap: [ dispatch value: #cancelJob ]);
-        // ST (App.st:245): yourself);
-        // ST (App.st:246): yourself
+        // ST (App.st:276): ^ VerticalStack new
+        // ST (App.st:277): spacing: 14;
+        // ST (App.st:278): padding: 20;
+        // ST (App.st:279): add: (Label new
+        // ST (App.st:280): text: 'TalkDSL Multitasking (Cmd + Sub)';
+        // ST (App.st:281): fontSize: 22;
+        // ST (App.st:282): bold);
+        // ST (App.st:283): add: (Label new
+        // ST (App.st:284): text: ('Elapsed Seconds: ' , ((model at: #seconds) asString));
+        // ST (App.st:285): fontSize: 18);
+        // ST (App.st:286): add: (Label new
+        // ST (App.st:287): text: ('Banner: ' , ((model at: #banner) asString));
+        // ST (App.st:288): fontSize: 15);
+        // ST (App.st:289): add: (Label new
+        // ST (App.st:290): text: ('Last Job Result: ' , ((model at: #result) asString));
+        // ST (App.st:291): fontSize: 15);
+        // ST (App.st:292): add: (HorizontalStack new
+        // ST (App.st:293): spacing: 10;
+        // ST (App.st:294): add: (Button new
+        // ST (App.st:295): text: 'Start / Pause Timer';
+        // ST (App.st:296): onTap: [ dispatch value: #toggle ]);
+        // ST (App.st:297): add: (Button new
+        // ST (App.st:298): text: 'Run Background Job';
+        // ST (App.st:299): onTap: [ dispatch value: #runJob ]);
+        // ST (App.st:300): add: (Button new
+        // ST (App.st:301): text: 'Cancel Job';
+        // ST (App.st:302): onTap: [ dispatch value: #cancelJob ]);
+        // ST (App.st:303): yourself);
+        // ST (App.st:304): yourself
         // Smalltalk: view:dispatch:
         return run { val _r1: Any? = TalkDSLWidget("VerticalStack"); ssWidgetProp(_r1, "spacing", 14); ssWidgetProp(_r1, "padding", 20); ssWidgetAdd(_r1, run { val _r2: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r2, "text", "TalkDSL Multitasking (Cmd + Sub)"); ssWidgetProp(_r2, "fontSize", 22); ssWidgetFlag(_r2, "bold") }); ssWidgetAdd(_r1, run { val _r3: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r3, "text", ssConcat("Elapsed Seconds: ", ssAsString(ssAt(model, TalkDSLSymbol("seconds"))))); ssWidgetProp(_r3, "fontSize", 18) }); ssWidgetAdd(_r1, run { val _r4: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r4, "text", ssConcat("Banner: ", ssAsString(ssAt(model, TalkDSLSymbol("banner"))))); ssWidgetProp(_r4, "fontSize", 15) }); ssWidgetAdd(_r1, run { val _r5: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r5, "text", ssConcat("Last Job Result: ", ssAsString(ssAt(model, TalkDSLSymbol("result"))))); ssWidgetProp(_r5, "fontSize", 15) }); ssWidgetAdd(_r1, run { val _r6: Any? = TalkDSLWidget("HorizontalStack"); ssWidgetProp(_r6, "spacing", 10); ssWidgetAdd(_r6, run { val _r7: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r7, "text", "Start / Pause Timer"); ssWidgetProp(_r7, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("toggle")) }) }); ssWidgetAdd(_r6, run { val _r8: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r8, "text", "Run Background Job"); ssWidgetProp(_r8, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("runJob")) }) }); ssWidgetAdd(_r6, run { val _r9: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r9, "text", "Cancel Job"); ssWidgetProp(_r9, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("cancelJob")) }) }); _r6 }); _r1 }
     }
 }
 
-// Source: App.st:250
+// Source: App.st:308
 open class FlyoutMenuApp : TalkDSLMVUApp() {
 
-    // Source: App.st:254
+    // Source: App.st:312
     override fun init(): Any? {
-        // ST (App.st:255): ^ #{ #menuOpen -> false. #page -> 'Home' }
+        // ST (App.st:313): ^ #{
+        // ST (App.st:314): #menuOpen -> false.
+        // ST (App.st:315): #page -> 'Home'
+        // ST (App.st:316): }
         // Smalltalk: init
         return ssDict(listOf(TalkDSLSymbol("menuOpen") to false, TalkDSLSymbol("page") to "Home"))
     }
 
-    // Source: App.st:259
+    // Source: App.st:320
     override fun updateModel(msg: Any?, model: Any?): Any? {
-        // ST (App.st:260): ^ msg match: #{
-        // ST (App.st:261): #toggleMenu -> [
-        // ST (App.st:262): model at: #menuOpen putImmutable: ((model at: #menuOpen) ifTrue: [ false ] ifFalse: [ true ])
-        // ST (App.st:263): ].
-        // ST (App.st:264): #closeMenu -> [
-        // ST (App.st:265): model at: #menuOpen putImmutable: false
-        // ST (App.st:266): ].
-        // ST (App.st:267): #showHome -> [
-        // ST (App.st:268): (model at: #page putImmutable: 'Home') at: #menuOpen putImmutable: false
-        // ST (App.st:269): ].
-        // ST (App.st:270): #showSettings -> [
-        // ST (App.st:271): (model at: #page putImmutable: 'Settings') at: #menuOpen putImmutable: false
-        // ST (App.st:272): ].
-        // ST (App.st:273): #_ -> [ model ]
-        // ST (App.st:274): }
+        // ST (App.st:321): ^ msg match: #{
+        // ST (App.st:322): #toggleMenu -> [
+        // ST (App.st:323): model at: #menuOpen putImmutable: ((model at: #menuOpen) ifTrue: [ false ] ifFalse: [ true ])
+        // ST (App.st:324): ].
+        // ST (App.st:325): #closeMenu -> [ model at: #menuOpen putImmutable: false ].
+        // ST (App.st:326): #showHome -> [ (model at: #page putImmutable: 'Home') at: #menuOpen putImmutable: false ].
+        // ST (App.st:327): #showSettings -> [
+        // ST (App.st:328): (model at: #page putImmutable: 'Settings') at: #menuOpen putImmutable: false
+        // ST (App.st:329): ].
+        // ST (App.st:330): #_ -> [ model ]
+        // ST (App.st:331): }
         // Smalltalk: update:model:
         return ssMatch(msg, listOf(TalkDSLSymbol("toggleMenu") to { ssAtPutImmutable(model, TalkDSLSymbol("menuOpen"), (if (ssBool(ssAt(model, TalkDSLSymbol("menuOpen")))) ssCallBlock({ false }) else ssCallBlock({ true }))) }, TalkDSLSymbol("closeMenu") to { ssAtPutImmutable(model, TalkDSLSymbol("menuOpen"), false) }, TalkDSLSymbol("showHome") to { ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("page"), "Home"), TalkDSLSymbol("menuOpen"), false) }, TalkDSLSymbol("showSettings") to { ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("page"), "Settings"), TalkDSLSymbol("menuOpen"), false) }, TalkDSLSymbol("_") to { model }))
     }
 
-    // Source: App.st:278
+    // Source: App.st:335
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
-        // ST (App.st:279): ^ Flyout new
-        // ST (App.st:280): isOpen: (model at: #menuOpen);
-        // ST (App.st:281): paneWidth: 250;
-        // ST (App.st:282): onDismiss: [ dispatch value: #closeMenu ];
-        // ST (App.st:283): flyout: (VerticalStack new
-        // ST (App.st:284): spacing: 12;
-        // ST (App.st:285): padding: 16;
-        // ST (App.st:286): backgroundColor: '#1E1E2E';
-        // ST (App.st:287): add: (Label new text: 'Menu'; fontSize: 20; bold; yourself);
-        // ST (App.st:288): add: (Button new text: 'Home'; onTap: [ dispatch value: #showHome ]; yourself);
-        // ST (App.st:289): add: (Button new text: 'Settings'; onTap: [ dispatch value: #showSettings ]; yourself);
-        // ST (App.st:290): yourself);
-        // ST (App.st:291): detail: (VerticalStack new
-        // ST (App.st:292): spacing: 14;
-        // ST (App.st:293): padding: 20;
-        // ST (App.st:294): add: (Button new text: 'Open menu'; onTap: [ dispatch value: #toggleMenu ]; yourself);
-        // ST (App.st:295): add: (Label new text: ('Page: ', (model at: #page) asString); fontSize: 22; bold; yourself);
-        // ST (App.st:296): yourself);
-        // ST (App.st:297): yourself
+        // ST (App.st:336): ^ Flyout new
+        // ST (App.st:337): isOpen: (model at: #menuOpen);
+        // ST (App.st:338): paneWidth: 250;
+        // ST (App.st:339): onDismiss: [ dispatch value: #closeMenu ];
+        // ST (App.st:340): flyout: (VerticalStack new
+        // ST (App.st:341): spacing: 12;
+        // ST (App.st:342): padding: 16;
+        // ST (App.st:343): backgroundColor: '#1E1E2E';
+        // ST (App.st:344): add: (Label new
+        // ST (App.st:345): text: 'Menu';
+        // ST (App.st:346): fontSize: 20;
+        // ST (App.st:347): bold;
+        // ST (App.st:348): yourself);
+        // ST (App.st:349): add: (Button new
+        // ST (App.st:350): text: 'Home';
+        // ST (App.st:351): onTap: [ dispatch value: #showHome ];
+        // ST (App.st:352): yourself);
+        // ST (App.st:353): add: (Button new
+        // ST (App.st:354): text: 'Settings';
+        // ST (App.st:355): onTap: [ dispatch value: #showSettings ];
+        // ST (App.st:356): yourself);
+        // ST (App.st:357): yourself);
+        // ST (App.st:358): detail: (VerticalStack new
+        // ST (App.st:359): spacing: 14;
+        // ST (App.st:360): padding: 20;
+        // ST (App.st:361): add: (Button new
+        // ST (App.st:362): text: 'Open menu';
+        // ST (App.st:363): onTap: [ dispatch value: #toggleMenu ];
+        // ST (App.st:364): yourself);
+        // ST (App.st:365): add: (Label new
+        // ST (App.st:366): text: ('Page: ' , ((model at: #page) asString));
+        // ST (App.st:367): fontSize: 22;
+        // ST (App.st:368): bold;
+        // ST (App.st:369): yourself);
+        // ST (App.st:370): yourself);
+        // ST (App.st:371): yourself
         // Smalltalk: view:dispatch:
         return run { val _r1: Any? = TalkDSLWidget("Flyout"); ssWidgetProp(_r1, "isOpen", ssAt(model, TalkDSLSymbol("menuOpen"))); ssWidgetProp(_r1, "paneWidth", 250); ssWidgetProp(_r1, "onDismiss", { ssCallBlock(dispatch, TalkDSLSymbol("closeMenu")) }); ssWidgetSetChild(_r1, 0, run { val _r2: Any? = TalkDSLWidget("VerticalStack"); ssWidgetProp(_r2, "spacing", 12); ssWidgetProp(_r2, "padding", 16); ssWidgetProp(_r2, "backgroundColor", "#1E1E2E"); ssWidgetAdd(_r2, run { val _r3: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r3, "text", "Menu"); ssWidgetProp(_r3, "fontSize", 20); ssWidgetFlag(_r3, "bold"); _r3 }); ssWidgetAdd(_r2, run { val _r4: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r4, "text", "Home"); ssWidgetProp(_r4, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("showHome")) }); _r4 }); ssWidgetAdd(_r2, run { val _r5: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r5, "text", "Settings"); ssWidgetProp(_r5, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("showSettings")) }); _r5 }); _r2 }); ssWidgetSetChild(_r1, 1, run { val _r6: Any? = TalkDSLWidget("VerticalStack"); ssWidgetProp(_r6, "spacing", 14); ssWidgetProp(_r6, "padding", 20); ssWidgetAdd(_r6, run { val _r7: Any? = TalkDSLWidget("Button"); ssWidgetProp(_r7, "text", "Open menu"); ssWidgetProp(_r7, "onTap", { ssCallBlock(dispatch, TalkDSLSymbol("toggleMenu")) }); _r7 }); ssWidgetAdd(_r6, run { val _r8: Any? = TalkDSLWidget("Label"); ssWidgetProp(_r8, "text", ssConcat("Page: ", ssAsString(ssAt(model, TalkDSLSymbol("page"))))); ssWidgetProp(_r8, "fontSize", 22); ssWidgetFlag(_r8, "bold"); _r8 }); _r6 }); _r1 }
     }

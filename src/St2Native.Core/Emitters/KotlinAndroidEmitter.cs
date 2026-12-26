@@ -24,18 +24,25 @@ public static class KotlinAndroidEmitter
             ?? classes.FirstOrDefault(c => IsMvu(classes, c))?.Name
             ?? "CounterApp";
         var standalone = EmissionModeHelpers.IsStandalone(mode);
-        var viewModelHost = standalone && StandaloneArchitectureHelpers.UsesViewModelHost(standaloneArch);
-        var appId = standalone
-            ? StandaloneKotlinBrand.AppIdFor(projectName)
-            : "com.talkdsl." + Sanitize(projectName);
+        var nativeCompose = EmissionModeHelpers.IsNativeCompose(mode);
+        var viewModelHost = (standalone || nativeCompose) && StandaloneArchitectureHelpers.UsesViewModelHost(standaloneArch);
+        var appId = nativeCompose
+            ? NativeComposeBrand.AppIdFor(projectName)
+            : standalone
+                ? StandaloneKotlinBrand.AppIdFor(projectName)
+                : "com.talkdsl." + Sanitize(projectName);
         // Gradle namespace is the Android component package. `.MainActivity` in the
         // manifest resolves against this value, so it must match the Kotlin package.
-        var androidNamespace = standalone
-            ? StandaloneKotlinBrand.PackageFor(projectName)
-            : "com.talkdsl.generated";
-        var pkgRel = standalone
-            ? StandaloneKotlinBrand.JavaSourceRelativePath(projectName)
-            : Path.Combine("com", "talkdsl", "generated");
+        var androidNamespace = nativeCompose
+            ? NativeComposeBrand.PackageFor(projectName)
+            : standalone
+                ? StandaloneKotlinBrand.PackageFor(projectName)
+                : "com.talkdsl.generated";
+        var pkgRel = nativeCompose
+            ? NativeComposeBrand.JavaSourceRelativePath(projectName)
+            : standalone
+                ? StandaloneKotlinBrand.JavaSourceRelativePath(projectName)
+                : Path.Combine("com", "talkdsl", "generated");
 
         // Drop stale package trees when switching Existing ↔ Standalone (or renaming the app).
         // Otherwise Gradle can pick up an old com.talkdsl.generated MainActivity beside the new one.
@@ -56,6 +63,31 @@ public static class KotlinAndroidEmitter
 
         string MaybeScrub(string text) =>
             standalone ? StandaloneKotlinBrand.Scrub(text, projectName) : text;
+
+        if (nativeCompose)
+        {
+            if (kotlinFiles is not { Count: > 0 })
+                throw new InvalidOperationException("NativeUI emit produced no Kotlin files.");
+            foreach (var file in kotlinFiles)
+            {
+                var path = Path.Combine(srcDir, file.RelativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, file.Contents);
+            }
+            File.WriteAllText(
+                Path.Combine(androidDir, "app", "src", "main", "AndroidManifest.xml"),
+                EmitManifest(androidNamespace));
+            File.WriteAllText(Path.Combine(androidDir, "app", "src", "main", "res", "values", "strings.xml"),
+                $"<resources><string name=\"app_name\">{EscapeXml(projectName)}</string></resources>\n");
+            File.WriteAllText(Path.Combine(androidDir, "settings.gradle.kts"), EmitSettings(projectName));
+            File.WriteAllText(Path.Combine(androidDir, "build.gradle.kts"), EmitRootBuild());
+            File.WriteAllText(Path.Combine(androidDir, "app", "build.gradle.kts"), EmitAppBuild(appId, androidNamespace, viewModelHost: true));
+            File.WriteAllText(Path.Combine(androidDir, "gradle.properties"),
+                "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nkotlin.code.style=official\n");
+            WriteLocalProperties(androidDir, scrubBanner: true);
+            WriteGradleWrapper(androidDir);
+            return;
+        }
 
         if (kotlinFiles is { Count: > 0 })
         {
@@ -1095,6 +1127,8 @@ internal val LocalTalkDSLStatusInset = compositionLocalOf { false }
 private val LocalTalkDSLRootNavHandled = compositionLocalOf { false }
 private val LocalTalkDSLPageKey = compositionLocalOf { """" }
 private val LocalTalkDSLOutgoingPage = compositionLocalOf { false }
+/** Vertical ScrollView measures children with unbounded height. Star-row Grids wrap there. */
+private val LocalTalkDSLUnboundedHeight = compositionLocalOf { false }
 
 /** Preserves vertical ScrollView position per pageKey across MAUI NavigationPage push/pop transitions. */
 private object TalkDSLScrollPositions {
@@ -1194,8 +1228,11 @@ object TalkDSLAnimRetention {
     }
 }
 
+private fun talkdslResolveAnimSpec(spec: Any?): Any? =
+    if (spec == null) null else ssCallBlock(spec)
+
 private fun talkdslAnimKind(spec: Any?): String =
-    ssKeyString(ssAt(spec, ""kind"") ?: ""scalePulse"").trimStart('#').lowercase()
+    ssKeyString(ssAt(talkdslResolveAnimSpec(spec), ""kind"") ?: ""scalePulse"").trimStart('#').lowercase()
 
 private fun talkdslAnimFloat(spec: Any?, name: String, default: Float): Float {
     val raw = ssAt(spec, name) ?: return default
@@ -1301,7 +1338,7 @@ private suspend fun talkdslAnimTo(
 }
 
 private suspend fun talkdslPlayAnim(
-    spec: Any?,
+    specIn: Any?,
     scale: Animatable<Float, *>,
     rotation: Animatable<Float, *>,
     alpha: Animatable<Float, *>,
@@ -1309,7 +1346,7 @@ private suspend fun talkdslPlayAnim(
     pageWidthPx: Float,
     scaleToOverride: Float? = null
 ) {
-    if (spec == null) return
+    val spec = talkdslResolveAnimSpec(specIn) ?: return
     when (talkdslAnimKind(spec)) {
         ""scalepulse"" -> {
             val to = talkdslAnimFloat(spec, ""to"", 1.2f)
@@ -1368,6 +1405,21 @@ private suspend fun talkdslPlayAnim(
             for (kid in talkdslAnimKids(spec)) {
                 talkdslPlayAnim(kid, scale, rotation, alpha, offsetX, pageWidthPx, scaleToOverride)
             }
+        }
+        ""vibrate"", ""shake"" -> {
+            val ms = talkdslAnimMs(spec)
+            val started = android.os.SystemClock.uptimeMillis()
+            while (true) {
+                val t = ((android.os.SystemClock.uptimeMillis() - started).toFloat() / ms).coerceIn(0f, 1f)
+                if (t >= 1f) break
+                val decay = 1f - t
+                val wave = kotlin.math.sin(t * 18f * Math.PI.toFloat() * 2f)
+                offsetX.snapTo(wave * 18f * decay)
+                rotation.snapTo(wave * 6f * decay)
+                kotlinx.coroutines.delay(16)
+            }
+            offsetX.snapTo(0f)
+            rotation.snapTo(0f)
         }
         else -> {
             // Unknown kind: gentle scale pulse so chrome still reacts.
@@ -1710,6 +1762,15 @@ private fun RenderWidgetFlow(node: TalkDSLWidget, onChanged: () -> Unit) {
         }
     } else {
         RenderWidgetBody(node, onChanged)
+    }
+}
+
+// HOST_PARITY: GridCellDescendants — LocalTalkDSLGridCell sizes the direct Grid child.
+// Nested Labels must wrap, or a title Label fillMaxSize hides the description under it.
+@Composable
+private fun RenderGridCellDescendant(node: TalkDSLWidget, onChanged: () -> Unit) {
+    CompositionLocalProvider(LocalTalkDSLGridCell provides false) {
+        RenderWidget(node, onChanged)
     }
 }
 
@@ -2185,7 +2246,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                             .padding(contentPad),
                         horizontalArrangement = Arrangement.spacedBy(spacing)
                     ) {
-                        node.children.forEach { child -> RenderWidget(child, onChanged) }
+                        node.children.forEach { child -> RenderGridCellDescendant(child, onChanged) }
                     }
                 }
             } else {
@@ -2209,7 +2270,11 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         .padding(top = statusTop)
                         .verticalScroll(scrollState)
                 ) {
-                    node.children.forEach { child -> RenderWidget(child, onChanged) }
+                    // HOST_PARITY: GridStarRowInScroll — CollectionView item Grids with rowHeights: *
+                    // must wrap. A weighted fillMaxSize child of this unbounded Column measures to 0.
+                    CompositionLocalProvider(LocalTalkDSLUnboundedHeight provides true) {
+                        node.children.forEach { child -> RenderGridCellDescendant(child, onChanged) }
+                    }
                 }
             }
         }
@@ -2236,6 +2301,13 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val singleImageTile = node.prop(""height"") != null && node.children.size == 1 && node.children[0].kind == ""Image""
             val equal = node.boolProp(""equalChildren"")
             val onTap = node.prop(""onTap"")
+            // HOST_PARITY: CardAnimateOnTap — play animateOnTap: (block or dict) then onTap:.
+            val tapAnim = node.prop(""animateOnTap"")
+            val tapScale = remember { Animatable(1f) }
+            val tapRotation = remember { Animatable(0f) }
+            val tapAlpha = remember { Animatable(1f) }
+            val tapOffsetX = remember { Animatable(0f) }
+            val tapScope = rememberCoroutineScope()
             val wrapPass = LocalTalkDSLMeasureWrap.current
             val insetHere = LocalTalkDSLStatusInset.current
             val headerChild = node.children.firstOrNull()?.colorProp(""backgroundColor"") != null
@@ -2249,7 +2321,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val hasScrollChild = node.children.any {
                 it.kind == ""ScrollView"" && !it.stringProp(""orientation"").lowercase().contains(""horizontal"")
             }
-            val hasFillGridChild = node.children.any {
+            val hasFillGridChild = !LocalTalkDSLUnboundedHeight.current && node.children.any {
                 it.kind == ""Grid"" && it.hasStarRow()
             }
             val inGridCellFill = LocalTalkDSLGridCell.current && !wrapPass &&
@@ -2273,6 +2345,14 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     .then(if (equal || hasScrollChild || hasFillGridChild || inGridCellFill) Modifier.fillMaxSize() else widthMod)
                     .then(node.boxSize())
                     .alpha(opacity)
+                    .graphicsLayer {
+                        scaleX = tapScale.value
+                        scaleY = tapScale.value
+                        rotationZ = tapRotation.value
+                        translationX = tapOffsetX.value
+                        alpha = tapAlpha.value
+                        clip = false
+                    }
                     .clip(shape)
                     .then(
                         if (border != null && borderWidth > 0.0 && dashRaw.isNotEmpty()) {
@@ -2317,12 +2397,26 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     )
                     .padding(top = statusTop)
                     .then(if (onTap != null) Modifier.clickable {
-                        ssCallBlock(onTap)
-                        onChanged()
+                        tapScope.launch {
+                            val spec = talkdslResolveAnimSpec(tapAnim)
+                            if (spec != null) {
+                                tapRotation.snapTo(0f)
+                                talkdslPlayAnim(spec, tapScale, tapRotation, tapAlpha, tapOffsetX, pageWidthPx = 0f)
+                                tapRotation.snapTo(0f)
+                                tapScale.snapTo(1f)
+                                tapAlpha.snapTo(1f)
+                                tapOffsetX.snapTo(0f)
+                            }
+                            ssCallBlock(onTap)
+                            onChanged()
+                        }
                     } else Modifier)
                     .padding(node.paddingValues()),
                 verticalArrangement = if (fixedTile || singleImageTile || ((node.prop(""height"") != null || node.prop(""minHeight"") != null) && node.children.any { it.stringProp(""verticalAlignment"").lowercase().contains(""center"") }))
-                    Arrangement.Center else Arrangement.spacedBy(spacing),
+                    Arrangement.Center
+                else if (inGridCellFill && node.stringProp(""verticalAlignment"").lowercase().let { it.contains(""center"") || it.contains(""middle"") })
+                    Arrangement.spacedBy(spacing, Alignment.CenterVertically)
+                else Arrangement.spacedBy(spacing),
                 horizontalAlignment = if (fixedTile || singleImageTile || node.stringProp(""alignment"").lowercase().contains(""center"") || (node.children.size == 1 && node.children[0].stringProp(""alignment"").lowercase().contains(""center"")))
                     Alignment.CenterHorizontally else Alignment.Start
             ) {
@@ -2346,14 +2440,14 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         }
                         if (weight > 0f) {
                             Box(Modifier.weight(weight).fillMaxSize()) {
-                                RenderWidget(child, onChanged)
+                                RenderGridCellDescendant(child, onChanged)
                             }
                         } else if (childAlign != null) {
                             Box(Modifier.align(childAlign)) {
-                                RenderWidget(child, onChanged)
+                                RenderGridCellDescendant(child, onChanged)
                             }
                         } else {
-                            RenderWidget(child, onChanged)
+                            RenderGridCellDescendant(child, onChanged)
                         }
                     }
                 }
@@ -2369,7 +2463,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().then(node.marginMod()),
                     horizontalArrangement = Arrangement.spacedBy(spacing)
                 ) {
-                    node.children.forEach { child -> RenderWidget(child, onChanged) }
+                    node.children.forEach { child -> RenderGridCellDescendant(child, onChanged) }
                 }
             } else {
                 // HOST_PARITY: ResponsiveStackVerticalFill — MAUI StackLayout children default to Fill.
@@ -2379,7 +2473,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 ) {
                     node.children.forEach { child ->
                         CompositionLocalProvider(LocalTalkDSLStretchLabel provides (child.kind == ""Label"")) {
-                            RenderWidget(child, onChanged)
+                            RenderGridCellDescendant(child, onChanged)
                         }
                     }
                 }
@@ -2417,7 +2511,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     if (!bounded || intrinsicWidth(child) || child.kind != ""Label"") null
                     else subcompose(""nat-$index"") {
                         CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
-                            RenderWidget(child, onChanged)
+                            RenderGridCellDescendant(child, onChanged)
                         }
                     }.firstOrNull()?.measure(Constraints(maxWidth = Constraints.Infinity, maxHeight = maxH))
                 }
@@ -2427,13 +2521,13 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     else {
                         val wrapped = subcompose(""wrap-$index"") {
                             CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
-                                RenderWidget(child, onChanged)
+                                RenderGridCellDescendant(child, onChanged)
                             }
                         }.firstOrNull()?.measure(Constraints(maxWidth = Constraints.Infinity, maxHeight = maxH))
                         if (wrapped == null) null
                         else if (!bounded && child.kind == ""HorizontalStack"") wrapped
                         else subcompose(""exact-$index"") {
-                            RenderWidget(child, onChanged)
+                            RenderGridCellDescendant(child, onChanged)
                         }.firstOrNull()?.measure(Constraints(
                             minWidth = wrapped.width,
                             maxWidth = wrapped.width,
@@ -2455,11 +2549,11 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         val nw = labelNatural[index]!!.width
                         subcompose(""fit-$index"") {
                             CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
-                                RenderWidget(child, onChanged)
+                                RenderGridCellDescendant(child, onChanged)
                             }
                         }.firstOrNull()?.measure(Constraints(minWidth = nw, maxWidth = nw, maxHeight = maxH))
                     } else subcompose(""flex-$index"") {
-                        RenderWidget(child, onChanged)
+                        RenderGridCellDescendant(child, onChanged)
                     }.firstOrNull()?.measure(Constraints(
                         minWidth = 0,
                         maxWidth = flexShare.coerceAtLeast(0),
@@ -5463,19 +5557,27 @@ private fun TalkDSLGrid(node: TalkDSLWidget, onChanged: () -> Unit) {
     val gridBg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
     val brushStart = parseComposeColor(node.colorProp(""backgroundBrushStart"") ?: node.colorProp(""fillStart""))
     val brushEnd = parseComposeColor(node.colorProp(""backgroundBrushEnd"") ?: node.colorProp(""fillEnd""))
-    val fillHeight = node.hasStarRow() && node.prop(""height"") == null
+    val fillHeight = node.hasStarRow() && node.prop(""height"") == null && !LocalTalkDSLUnboundedHeight.current
     val bgMod = if (brushStart != null && brushEnd != null) {
         Modifier.background(Brush.linearGradient(listOf(brushStart, brushEnd), start = Offset.Zero, end = Offset.Infinite))
     } else {
         Modifier.background(gridBg)
     }
     val onTap = node.prop(""onTap"")
-    SubcomposeLayout(
+    // HOST_PARITY: GridStarRowInScroll — a star-row Grid inside ScrollView must wrap.
+    // fillMaxHeight() under an unbounded scroll collapses the rows to 0 and the list vanishes.
+    // Parent VerticalStack must also skip weight/fillMaxSize for those Grids (LocalTalkDSLUnboundedHeight).
+    BoxWithConstraints(
         modifier = Modifier
             .then(node.marginMod())
             .fillMaxWidth()
-            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
             .then(node.boxSize())
+    ) {
+    val fillBounded = fillHeight && constraints.hasBoundedHeight
+    SubcomposeLayout(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (fillBounded) Modifier.fillMaxHeight() else Modifier)
             .then(bgMod)
             .then(if (onTap != null) Modifier.clickable { ssCallBlock(onTap); onChanged() } else Modifier)
             .then(node.paddingMod())
@@ -5701,6 +5803,7 @@ private fun TalkDSLGrid(node: TalkDSLWidget, onChanged: () -> Unit) {
                 }
             }
         }
+    }
     }
 }
 

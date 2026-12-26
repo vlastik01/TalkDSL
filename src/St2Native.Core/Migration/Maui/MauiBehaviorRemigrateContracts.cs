@@ -1176,7 +1176,10 @@ public static class MauiBehaviorRemigrateContracts
                 "focusKey: #username",
                 "#login ->",
                 "isPassword: true",
-                "match:"
+                "match:",
+                "new init) at: #isDarkTheme",
+                "userAppTheme: (((model at: #isDarkTheme) == true) ifTrue: [ #dark ] ifFalse: [ #light ])",
+                "backgroundColor: '{AppThemeBinding Light=#F6F5FA, Dark=#0F0E14}'"
             ],
             []),
         new(
@@ -1190,7 +1193,11 @@ public static class MauiBehaviorRemigrateContracts
                 "applyToScroll:",
                 "DockPanel new",
                 "fillHeight: true",
-                "dock: #top"
+                "dock: #top",
+                "new init) at: #isDarkTheme",
+                "userAppTheme: (((model at: #isDarkTheme) == true) ifTrue: [ #dark ] ifFalse: [ #light ])",
+                "backgroundColor: '{AppThemeBinding Light=#F6F5FA, Dark=#0F0E14}'",
+                "color: '{AppThemeBinding Light=#17151F, Dark=#F4F2FA}'"
             ],
             ["navigateButtonClicked", "pop"]),
         new(
@@ -1393,7 +1400,12 @@ public static class MauiBehaviorRemigrateContracts
                 "\ue8ef",
                 "\ue75e",
                 "\uf184",
-                "fontFamily: 'MaterialIcons'"
+                "fontFamily: 'MaterialIcons'",
+                "backgroundColor: '{AppThemeBinding Light=#FFFFFF, Dark=#1D1B27}'",
+                "borderColor: '{AppThemeBinding Light=#E3E0EC, Dark=#353146}'",
+                "color: '{AppThemeBinding Light=#17151F, Dark=#F4F2FA}'",
+                "color: '{AppThemeBinding Light=#5B5670, Dark=#ADA8BF}'",
+                "color: '{AppThemeBinding Light=#6B6682, Dark=#8C879F}'"
             ],
             []),
         new(

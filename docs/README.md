@@ -16,7 +16,7 @@ These are the HTML sources for the project site. GitHub shows them as source cod
 
 | Page | Description |
 |------|-------------|
-| [User guide](https://vlastik01.github.io/TalkDSL/user_guide.html) | Language, widgets, Live workflow, migrations, CLI, and AppIr |
+| [User guide](https://vlastik01.github.io/TalkDSL/user_guide.html) | Language, widgets, Live workflow, migrations (including binding libraries), CLI, and AppIr |
 | [Author a mobile app](https://vlastik01.github.io/TalkDSL/authoring-a-mobile-app.html) | End-to-end tutorial: the Errands app, Live, iOS, and Android |
 | [Editing views with Figma MCP](https://vlastik01.github.io/TalkDSL/figma-mcp-views.html) | Pull Figma frames and tokens into `view:dispatch:`, push TalkDSL views to Figma |
 

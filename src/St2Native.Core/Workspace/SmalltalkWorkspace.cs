@@ -24,8 +24,9 @@ public class SmalltalkWorkspace
     public NativeEmissionMode EmissionMode { get; set; } = NativeEmissionMode.Existing;
 
     /// <summary>
-    /// When <see cref="EmissionMode"/> is <see cref="NativeEmissionMode.Standalone"/>,
-    /// which Kotlin handoff shape to emit (MVU, ViewModel, or UDF reducer).
+    /// When <see cref="EmissionMode"/> is <see cref="NativeEmissionMode.Standalone"/>
+    /// or <see cref="NativeEmissionMode.NativeUi"/>,
+    /// which handoff shape to emit (MVU, ViewModel, or UDF reducer).
     /// </summary>
     public StandaloneArchitecture StandaloneArchitecture { get; set; } = StandaloneArchitecture.Mvu;
 
@@ -439,16 +440,21 @@ public class SmalltalkWorkspace
         else if (Directory.Exists(desktopDir))
             Directory.Delete(desktopDir, recursive: true);
 
-        var swiftEmitter = new SwiftEmitter(Mapper, EmissionMode, StandaloneArchitecture);
-        var kotlinEmitter = new KotlinEmitter(Mapper, EmissionMode, StandaloneArchitecture);
-        var csharpEmitter = new CSharpEmitter(Mapper, EmissionMode);
-        var desktopEmitter = new CSharpDesktopEmitter(Mapper, EmissionMode);
+        // NativeUI owns Android Compose and iOS SwiftUI. Mac, Windows, C#, and Live
+        // keep the Existing emit so desktop preview stays available.
+        var hostMode = EmissionModeHelpers.IsNativeUi(EmissionMode)
+            ? NativeEmissionMode.Existing
+            : EmissionMode;
+        var swiftEmitter = new SwiftEmitter(Mapper, hostMode, StandaloneArchitecture);
+        var kotlinEmitter = new KotlinEmitter(Mapper, hostMode, StandaloneArchitecture);
+        var csharpEmitter = new CSharpEmitter(Mapper, hostMode);
+        var desktopEmitter = new CSharpDesktopEmitter(Mapper, hostMode);
         var iosSwiftBridges = CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "iOS"), "*.swift", swiftDir);
         CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "Windows"), "*.cs", csharpDir);
         if (emitDesktop)
             CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "Windows"), "*.cs", desktopDir);
 
-        var swiftFiles = EmissionModeHelpers.IsStandalone(EmissionMode)
+        var swiftFiles = EmissionModeHelpers.IsStandalone(hostMode)
             ? swiftEmitter.EmitFiles(targetClasses, targetMethods, resolved)
             : Array.Empty<SwiftEmitFile>();
         if (swiftFiles.Count > 0)
@@ -471,7 +477,7 @@ public class SmalltalkWorkspace
         }
 
         var mainSwift = swiftEmitter.EmitMainSwift(targetClasses, resolved);
-        if (EmissionModeHelpers.IsStandalone(EmissionMode))
+        if (EmissionModeHelpers.IsStandalone(hostMode))
             mainSwift = StandaloneSwiftBrand.Scrub(mainSwift, resolved?.Definition.Name);
         File.WriteAllText(Path.Combine(swiftDir, "main.swift"), mainSwift);
         if (resolved is not null)
@@ -483,7 +489,7 @@ public class SmalltalkWorkspace
                     standaloneMultiFile: swiftFiles.Count > 0));
         }
 
-        var kotlinFiles = EmissionModeHelpers.IsStandalone(EmissionMode)
+        var kotlinFiles = EmissionModeHelpers.IsStandalone(hostMode)
             ? kotlinEmitter.EmitFiles(targetClasses, targetMethods, resolved)
             : Array.Empty<KotlinEmitFile>();
         var kotlinAppSource = kotlinFiles.Count > 0
@@ -512,7 +518,7 @@ public class SmalltalkWorkspace
         var mainKt = kotlinEmitter.EmitMainKt(targetClasses, resolved);
         string[] kotlinAppSources = kotlinFiles.Count > 0 ? kotlinFiles.Select(f => f.Contents).ToArray() : [kotlinAppSource];
         mainKt = WidgetRuntimePruner.PruneKotlin(mainKt, WidgetRuntimePruner.KindsUsed(kotlinAppSources), kotlinAppSources);
-        if (EmissionModeHelpers.IsStandalone(EmissionMode))
+        if (EmissionModeHelpers.IsStandalone(hostMode))
             mainKt = StandaloneKotlinBrand.Scrub(mainKt, resolved?.Definition.Name);
         File.WriteAllText(Path.Combine(kotlinDir, "Main.kt"), mainKt);
         if (resolved is not null)
@@ -523,6 +529,9 @@ public class SmalltalkWorkspace
 
         var kotlinAndroidDir = Path.Combine(baseOut, "KotlinAndroid");
         Directory.CreateDirectory(kotlinAndroidDir);
+        var androidKotlinFiles = EmissionModeHelpers.IsNativeUi(EmissionMode)
+            ? NativeComposeEmitter.EmitFiles(targetClasses, targetMethods, resolved, StandaloneArchitecture)
+            : kotlinFiles;
         KotlinAndroidEmitter.WriteProject(
             kotlinAndroidDir,
             kotlinAppSource,
@@ -530,7 +539,7 @@ public class SmalltalkWorkspace
             resolved,
             EmissionMode,
             StandaloneArchitecture,
-            kotlinFiles);
+            androidKotlinFiles);
         CopyAndroidPlatformArtifacts(kotlinAndroidDir);
 
         // iOS device host scaffold (Xcode project generated next to shared Swift sources).
@@ -548,18 +557,45 @@ public class SmalltalkWorkspace
             .Select(asset => Path.Combine(ProjectRoot, "Assets", asset))
             .Where(File.Exists)
             .ToList();
-        SwiftIosEmitter.WriteProject(
-            swiftIosDir,
-            Path.Combine(swiftDir, $"{outFolderName}.swift"),
-            Path.Combine(swiftDir, "main.swift"),
-            outFolderName,
-            resolved,
-            iosSwiftBridges.Select(name => Path.Combine(swiftDir, name)).ToList(),
-            iosFonts,
-            webAssetSubdirs,
-            Directory.Exists(assetsRootDir)
-                ? Directory.GetFiles(assetsRootDir).Where(IsVideoAsset).ToList()
-                : null);
+        if (EmissionModeHelpers.IsNativeUi(EmissionMode))
+        {
+            var nativeUiFiles = NativeSwiftUiEmitter.EmitFiles(targetClasses, targetMethods, resolved, StandaloneArchitecture);
+            var iosImages = resolved?.ResolvedAssets
+                .Where(asset => asset.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                                || asset.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+                                || asset.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
+                                || asset.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+                                || asset.EndsWith(".webp", StringComparison.OrdinalIgnoreCase))
+                .Select(asset => Path.Combine(ProjectRoot, "Assets", asset))
+                .Where(File.Exists)
+                .ToList();
+            SwiftIosEmitter.WriteNativeUiProject(
+                swiftIosDir,
+                outFolderName,
+                resolved,
+                nativeUiFiles,
+                iosFonts,
+                webAssetSubdirs,
+                Directory.Exists(assetsRootDir)
+                    ? Directory.GetFiles(assetsRootDir).Where(IsVideoAsset).ToList()
+                    : null,
+                iosImages);
+        }
+        else
+        {
+            SwiftIosEmitter.WriteProject(
+                swiftIosDir,
+                Path.Combine(swiftDir, $"{outFolderName}.swift"),
+                Path.Combine(swiftDir, "main.swift"),
+                outFolderName,
+                resolved,
+                iosSwiftBridges.Select(name => Path.Combine(swiftDir, name)).ToList(),
+                iosFonts,
+                webAssetSubdirs,
+                Directory.Exists(assetsRootDir)
+                    ? Directory.GetFiles(assetsRootDir).Where(IsVideoAsset).ToList()
+                    : null);
+        }
 
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.g.cs"), csharpEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.csproj"), csharpEmitter.EmitCsproj(resolved));
@@ -793,6 +829,11 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
+        if (EmissionModeHelpers.IsNativeUi(EmissionMode))
+        {
+            var files = NativeSwiftUiEmitter.EmitFiles(cls, mth, resolved, StandaloneArchitecture);
+            return NativeSwiftUiEmitter.JoinForPreview(files);
+        }
         return new SwiftEmitter(Mapper, EmissionMode, StandaloneArchitecture).Emit(cls, mth, resolved);
     }
 
@@ -801,6 +842,11 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
+        if (EmissionModeHelpers.IsNativeUi(EmissionMode))
+        {
+            var files = NativeComposeEmitter.EmitFiles(cls, mth, resolved, StandaloneArchitecture);
+            return NativeComposeEmitter.JoinForPreview(files);
+        }
         return new KotlinEmitter(Mapper, EmissionMode, StandaloneArchitecture).Emit(cls, mth, resolved);
     }
 
@@ -809,7 +855,10 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
-        return new CSharpEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
+        var hostMode = EmissionModeHelpers.IsNativeUi(EmissionMode)
+            ? NativeEmissionMode.Existing
+            : EmissionMode;
+        return new CSharpEmitter(Mapper, hostMode).Emit(cls, mth, resolved);
     }
 
     public string EmitCSharpDesktop()
@@ -817,13 +866,19 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
-        return new CSharpDesktopEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
+        var hostMode = EmissionModeHelpers.IsNativeUi(EmissionMode)
+            ? NativeEmissionMode.Existing
+            : EmissionMode;
+        return new CSharpDesktopEmitter(Mapper, hostMode).Emit(cls, mth, resolved);
     }
 
     public string EmitCSharpDesktopRuntime()
     {
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
-        return new CSharpDesktopEmitter(Mapper, EmissionMode).EmitDesktopRuntime(cls, resolved);
+        var hostMode = EmissionModeHelpers.IsNativeUi(EmissionMode)
+            ? NativeEmissionMode.Existing
+            : EmissionMode;
+        return new CSharpDesktopEmitter(Mapper, hostMode).EmitDesktopRuntime(cls, resolved);
     }
 }

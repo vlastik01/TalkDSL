@@ -4,7 +4,8 @@ namespace St2Native.Core.Emitters;
 
 /// <summary>
 /// The native runtimes carry a renderer for every catalog widget. An app only creates the kinds its
-/// <c>.st</c> code builds, and the emitted code names each one literally (<c>TalkDSLWidget("Label")</c>),
+/// <c>.st</c> code builds, and the emitted code names each one literally
+/// (<c>TalkDSLWidget("Label")</c>, or Standalone-scrubbed <c>Widget("Label")</c>),
 /// so the renderers for other kinds are dead code. This drops their arms from the renderer's kind
 /// switch and then any renderer declaration nothing kept refers to.
 /// When the output creates a widget from a computed kind, or the runtime has a shape this does not
@@ -48,8 +49,9 @@ public static class WidgetRuntimePruner
         "    ",
         false);
 
-    private static readonly Regex LiteralKind = new(@"\bTalkDSLWidget\(\s*""(?<kind>[A-Za-z_]\w*)""", RegexOptions.Compiled);
-    private static readonly Regex ComputedKind = new(@"\bTalkDSLWidget\(\s*(?![""\s)])(?!(?:val|var|string|String)\s)", RegexOptions.Compiled);
+    // Existing emits TalkDSLWidget("Kind"); Standalone brand-scrub rewrites that to Widget("Kind").
+    private static readonly Regex LiteralKind = new(@"\b(?:TalkDSL)?Widget\(\s*""(?<kind>[A-Za-z_]\w*)""", RegexOptions.Compiled);
+    private static readonly Regex ComputedKind = new(@"\b(?:TalkDSL)?Widget\(\s*(?![""\s)])(?!(?:val|var|string|String)\s)", RegexOptions.Compiled);
 
     /// <summary>Widget kinds created in <paramref name="emitted"/>, or null when one is computed at run time.</summary>
     public static HashSet<string>? KindsUsed(IEnumerable<string> emitted)

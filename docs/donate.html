@@ -110,7 +110,10 @@
       gap: 0.75rem;
       margin: 0 0 1.5rem;
     }
-    .sponsor-button { border: 0; border-radius: 6px; display: block; }
+    a.sponsor-button, .top a.sponsor-button { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 32px; padding: 0 12px; font: 500 14px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; color: #24292f; background: #f6f8fa; border: 1px solid rgba(31, 35, 40, 0.15); border-radius: 6px; box-shadow: 0 1px 0 rgba(31, 35, 40, 0.04); text-decoration: none; white-space: nowrap; }
+    a.sponsor-button:hover, .top a.sponsor-button:hover { background: #eaeef2; color: #24292f; }
+    .sponsor-button svg { fill: #bf3989; }
+    .choice .sponsor-button { align-self: flex-start; }
     .alt {
       margin: 0 0 1rem;
       padding-top: 1.1rem;
@@ -125,7 +128,7 @@
     <h1>Sponsor TalkDSL</h1>
     <p>Support ongoing development on GitHub Sponsors, or donate with crypto.</p>
     <div class="choice">
-      <iframe class="sponsor-button" src="https://github.com/sponsors/vlastik01/button" title="Sponsor vlastik01" height="32" width="114"></iframe>
+      <a class="sponsor-button" href="https://github.com/sponsors/vlastik01"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="m8 14.25.345.666a.75.75 0 0 1-.69 0l-.008-.004-.018-.01a7.152 7.152 0 0 1-.31-.17 22.055 22.055 0 0 1-3.434-2.414C2.045 10.731 0 8.35 0 5.5 0 2.836 2.086 1 4.25 1 5.797 1 7.153 1.802 8 3.02 8.847 1.802 10.203 1 11.75 1 13.914 1 16 2.836 16 5.5c0 2.85-2.045 5.231-3.885 6.818a22.066 22.066 0 0 1-3.744 2.584l-.018.01-.006.003h-.002ZM4.25 2.5c-1.336 0-2.75 1.164-2.75 3 0 2.15 1.58 4.144 3.365 5.682A20.58 20.58 0 0 0 8 13.393a20.58 20.58 0 0 0 3.135-2.211C12.92 9.644 14.5 7.65 14.5 5.5c0-1.836-1.414-3-2.75-3-1.373 0-2.609.986-3.029 2.456a.749.749 0 0 1-1.442 0C6.859 3.486 5.623 2.5 4.25 2.5Z"></path></svg>Sponsor</a>
     </div>
     <p>Monthly sponsors at $25 and above are listed in the <a href="https://github.com/vlastik01/TalkDSL#sponsors">README</a>. Sponsors at $100 and above are also listed on the <a href="./">project site</a>. None yet.</p>
     <div class="alt">

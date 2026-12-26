@@ -2521,7 +2521,7 @@ public partial class CounterApp : TalkDSLMVUApp
     }
 
     [TalkDslUpdate]
-    #line 10 "App.st"
+    #line 13 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -2541,7 +2541,7 @@ public partial class CounterApp : TalkDSLMVUApp
     }
 
     [TalkDslRender]
-    #line 20 "App.st"
+    #line 23 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -2550,11 +2550,11 @@ public partial class CounterApp : TalkDSLMVUApp
 }
 #line default
 
-#line 41 "App.st"
+#line 54 "App.st"
 public partial class TodoApp : TalkDSLMVUApp
 {
 
-    #line 45 "App.st"
+    #line 58 "App.st"
     public override object? Init()
     {
         // Smalltalk: init
@@ -2562,7 +2562,7 @@ public partial class TodoApp : TalkDSLMVUApp
     }
 
     [TalkDslUpdate]
-    #line 50 "App.st"
+    #line 63 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -2572,7 +2572,7 @@ public partial class TodoApp : TalkDSLMVUApp
     }
 
     [TalkDslRender]
-    #line 61 "App.st"
+    #line 74 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -2581,13 +2581,13 @@ public partial class TodoApp : TalkDSLMVUApp
 }
 #line default
 
-#line 76 "App.st"
+#line 98 "App.st"
 public partial class CheckoutService : TalkDSLObject
 {
     public object? lastTotal;
     public object? lastSyncReceipt;
 
-    #line 80 "App.st"
+    #line 102 "App.st"
     public virtual object? ProcessOrderAmountTaxRateUserId(object? amount, object? rate, object? uid)
     {
         // Smalltalk: processOrderAmount:taxRate:userId:
@@ -2602,12 +2602,12 @@ public partial class CheckoutService : TalkDSLObject
 }
 #line default
 
-#line 99 "App.st"
+#line 121 "App.st"
 public partial class MyCounterApp : CounterApp
 {
 
     [TalkDslRender]
-    #line 103 "App.st"
+    #line 125 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -2616,11 +2616,11 @@ public partial class MyCounterApp : CounterApp
 }
 #line default
 
-#line 108 "App.st"
+#line 132 "App.st"
 public partial class AsyncDemoApp : TalkDSLMVUApp
 {
 
-    #line 112 "App.st"
+    #line 136 "App.st"
     public override object? Init()
     {
         // Smalltalk: init
@@ -2628,7 +2628,7 @@ public partial class AsyncDemoApp : TalkDSLMVUApp
     }
 
     [TalkDslUpdate]
-    #line 117 "App.st"
+    #line 145 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -2640,7 +2640,7 @@ public partial class AsyncDemoApp : TalkDSLMVUApp
     }
 
     [TalkDslRender]
-    #line 154 "App.st"
+    #line 183 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -2649,18 +2649,18 @@ public partial class AsyncDemoApp : TalkDSLMVUApp
 }
 #line default
 
-#line 172 "App.st"
+#line 216 "App.st"
 public partial class AsyncTimerApp : TalkDSLMVUApp
 {
 
-    #line 176 "App.st"
+    #line 220 "App.st"
     public override object? Init()
     {
         // Smalltalk: init
         return TalkDSLRuntime.Dict((new TalkDSLSymbol("running"), false), (new TalkDSLSymbol("seconds"), 0), (new TalkDSLSymbol("banner"), "Ready"), (new TalkDSLSymbol("result"), "None"));
     }
 
-    #line 181 "App.st"
+    #line 230 "App.st"
     public override object? Subscriptions(object? model)
     {
         // Smalltalk: subscriptions:
@@ -2672,7 +2672,7 @@ public partial class AsyncTimerApp : TalkDSLMVUApp
     }
 
     [TalkDslUpdate]
-    #line 189 "App.st"
+    #line 236 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -2684,7 +2684,7 @@ public partial class AsyncTimerApp : TalkDSLMVUApp
     }
 
     [TalkDslRender]
-    #line 232 "App.st"
+    #line 275 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -2693,11 +2693,11 @@ public partial class AsyncTimerApp : TalkDSLMVUApp
 }
 #line default
 
-#line 250 "App.st"
+#line 308 "App.st"
 public partial class FlyoutMenuApp : TalkDSLMVUApp
 {
 
-    #line 254 "App.st"
+    #line 312 "App.st"
     public override object? Init()
     {
         // Smalltalk: init
@@ -2705,7 +2705,7 @@ public partial class FlyoutMenuApp : TalkDSLMVUApp
     }
 
     [TalkDslUpdate]
-    #line 259 "App.st"
+    #line 320 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -2713,7 +2713,7 @@ public partial class FlyoutMenuApp : TalkDSLMVUApp
     }
 
     [TalkDslRender]
-    #line 278 "App.st"
+    #line 335 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:

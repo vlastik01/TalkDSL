@@ -138,6 +138,7 @@ public partial class MainWindow : Window
         };
         ImportMauiButton.Click += async (_, _) => await ImportMauiProjectAsync();
         CreateProjectButton.Click += async (_, _) => await CreateProjectAsync();
+        OpenProjectButton.Click += async (_, _) => await OpenProjectAsync();
         DebugItButton.Click += (_, _) =>
         {
             if (DataContext is SystemBrowserViewModel vm)
@@ -596,6 +597,42 @@ public partial class MainWindow : Window
         };
         newVm.RefreshProjectsAndPackages(preferredClassName: appClass);
         DataContext = newVm;
+    }
+
+    private async Task OpenProjectAsync()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Open a TalkDSL project folder",
+            AllowMultiple = false
+        });
+
+        var selected = folders.FirstOrDefault();
+        var folder = selected?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+            return;
+
+        if (!Directory.EnumerateFiles(folder, "*.st", SearchOption.AllDirectories).Any())
+        {
+            if (DataContext is SystemBrowserViewModel empty)
+                empty.StatusMessage = $"No Smalltalk (.st) files in {folder}";
+            return;
+        }
+
+        try
+        {
+            var workspace = new SmalltalkWorkspace(folder);
+            var newVm = new SystemBrowserViewModel(workspace)
+            {
+                StatusMessage = $"Opened {folder}"
+            };
+            DataContext = newVm;
+        }
+        catch (Exception ex)
+        {
+            if (DataContext is SystemBrowserViewModel vm)
+                vm.StatusMessage = $"Could not open project: {ex.Message}";
+        }
     }
 
     private static string ProjectStem(string folder)
@@ -1164,6 +1201,8 @@ public class LiveDesktopAppWindow : Window
     /// (Live canvas stays Light per host-chrome rules).
     /// </summary>
     private bool _userAppThemeIsDark;
+    /// <summary>Last <c>init</c> snapshot so a source reload can adopt edited defaults without wiping runtime state.</summary>
+    private Dictionary<object, object?>? _initSnapshot;
     /// <summary>Reused SplitView so open/close can slide without rebuilding the page.</summary>
     private SplitView? _flyoutSplit;
     private StBlock? _flyoutOnDismiss;
@@ -1458,7 +1497,7 @@ public class LiveDesktopAppWindow : Window
         {
             if (_editUiToggle.IsChecked == true)
             {
-                _editTarget.Text = "Click a widget or layout";
+                _editTarget.Text = "Click a widget to select it and edit its properties";
                 return;
             }
             _propertySheet?.Close();
@@ -1551,6 +1590,7 @@ public class LiveDesktopAppWindow : Window
         {
             var (initialModel, initialCmd) = StTransition.Unwrap(_workspace.Interpreter.SendMessage(_instance, "init"));
             _model = initialModel;
+            _initSnapshot = CloneModelDict(initialModel);
             ReconcileSubscriptions();
             // Force-clear leftover Debug It step mode before the first view paint.
             _workspace.Interpreter.Debugger.ResetStepState(force: true);
@@ -1561,8 +1601,9 @@ public class LiveDesktopAppWindow : Window
 
     /// <summary>
     /// Re-run <c>view:dispatch:</c> and subscriptions against the current model after
-    /// <c>.st</c> files were reloaded from disk. Preserves existing state keys while
-    /// backfilling any new keys introduced by <c>init</c> (e.g. after remigration).
+    /// <c>.st</c> files were reloaded from disk. Preserves runtime edits, adopts
+    /// <c>init</c> values that have not been changed in the running app, and backfills
+    /// any new keys introduced by <c>init</c> (e.g. after remigration).
     /// </summary>
     public void RefreshAfterSourceReload()
     {
@@ -1570,13 +1611,13 @@ public class LiveDesktopAppWindow : Window
             return;
         EnqueueMvuWork(() =>
         {
-            BackfillMissingModelKeysFromInit();
+            ApplyInitChangesFromReload();
             ReconcileSubscriptions();
             RenderCurrentModel();
         });
     }
 
-    private void BackfillMissingModelKeysFromInit()
+    private void ApplyInitChangesFromReload()
     {
         try
         {
@@ -1586,25 +1627,68 @@ public class LiveDesktopAppWindow : Window
             if (_model is not Dictionary<object, object?> currentDict)
             {
                 _model = freshModel;
+                _initSnapshot = CloneModelDict(freshModel);
                 return;
             }
-            var existingKeys = new HashSet<string>(
-                currentDict.Keys.Select(k => k is StSymbol sym ? sym.Name : k?.ToString() ?? string.Empty),
-                StringComparer.Ordinal);
-            var missing = freshDict
-                .Where(kv => !existingKeys.Contains(kv.Key is StSymbol s ? s.Name : kv.Key?.ToString() ?? string.Empty))
-                .ToList();
-            if (missing.Count == 0)
-                return;
+
+            var previousInit = _initSnapshot ?? currentDict;
             var merged = new Dictionary<object, object?>(currentDict);
-            foreach (var kv in missing)
-                merged[kv.Key] = kv.Value;
+            foreach (var kv in freshDict)
+            {
+                var keyName = kv.Key is StSymbol s ? s.Name : kv.Key?.ToString() ?? string.Empty;
+                if (!TryGetModelValue(currentDict, keyName, out var currentValue))
+                {
+                    merged[kv.Key] = kv.Value;
+                    continue;
+                }
+
+                // Keep taps / typing. If the running value is still the old init default,
+                // take the edited default so #isDarkTheme -> true paints on save.
+                if (TryGetModelValue(previousInit, keyName, out var previousDefault) &&
+                    DiffValuesEqual(currentValue, previousDefault))
+                    SetModelValue(merged, kv.Key, kv.Value);
+            }
+
             _model = merged;
+            _initSnapshot = CloneModelDict(freshDict);
         }
         catch
         {
             // Keep existing model if init throws mid-edit.
         }
+    }
+
+    private static Dictionary<object, object?>? CloneModelDict(object? model)
+        => model is Dictionary<object, object?> dict ? new Dictionary<object, object?>(dict) : null;
+
+    private static bool TryGetModelValue(Dictionary<object, object?> dict, string keyName, out object? value)
+    {
+        foreach (var kv in dict)
+        {
+            var name = kv.Key is StSymbol sym ? sym.Name : kv.Key?.ToString() ?? string.Empty;
+            if (!string.Equals(name, keyName, StringComparison.Ordinal))
+                continue;
+            value = kv.Value;
+            return true;
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static void SetModelValue(Dictionary<object, object?> dict, object key, object? value)
+    {
+        var keyName = key is StSymbol sym ? sym.Name : key?.ToString() ?? string.Empty;
+        foreach (var existing in dict.Keys.ToList())
+        {
+            var name = existing is StSymbol existingSym ? existingSym.Name : existing?.ToString() ?? string.Empty;
+            if (!string.Equals(name, keyName, StringComparison.Ordinal))
+                continue;
+            dict[existing] = value;
+            return;
+        }
+
+        dict[key] = value;
     }
 
     private void EnqueueMvuWork(Action work)
@@ -2858,6 +2942,8 @@ public class LiveDesktopAppWindow : Window
     private Control BuildStarGrid(StWidgetNode node)
     {
         // HOST_PARITY: Grid2DTracksAndSpans
+        // HOST_PARITY: GridStarRowInScroll — Avalonia Grid star rows wrap when the
+        // host height is unbounded (ScrollViewer), so CollectionView item rows stay visible.
         var columnSpec = PropAsString(GetProp(node, "columnWidths"));
         var cols = Math.Max(1, (int)GetDoubleProp(node, "columns", 1));
         if (!string.IsNullOrWhiteSpace(columnSpec))
@@ -3385,6 +3471,7 @@ public class LiveDesktopAppWindow : Window
                     card.Margin = cardMargin;
                 var cardTap = GetProp(node, "onTap");
                 var cardLongPress = GetProp(node, "onLongPress");
+                // HOST_PARITY: CardAnimateOnTap — play animateOnTap: then onTap:.
                 var cardAnim = GetProp(node, "animateOnTap");
                 if (cardTap is not null || cardLongPress is not null || cardAnim is not null)
                 {
@@ -3791,6 +3878,8 @@ public class LiveDesktopAppWindow : Window
                     var animateOnTap = GetProp(node, "animateOnTap");
                     btn.Click += (_, _) =>
                     {
+                        if (LiveEditBlocksWidgetTap)
+                            return;
                         void DispatchTap()
                         {
                             if (onTap is StBlock tapBlock)
@@ -3800,7 +3889,7 @@ public class LiveDesktopAppWindow : Window
                         }
 
                         if (animateOnTap is not null)
-                            _ = PlayWidgetAnimationThen(btn, animateOnTap, DispatchTap);
+                            _ = PlayWidgetAnimationThen(btn, ResolveTapAnimation(animateOnTap), DispatchTap);
                         else
                             DispatchTap();
                     };
@@ -4093,9 +4182,9 @@ public class LiveDesktopAppWindow : Window
                     tb.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
                     {
                         if (!e.GetCurrentPoint(tb).Properties.IsLeftButtonPressed) return;
-                        if (tapAnim is not null) PlayWidgetAnimation(tb, tapAnim);
-                        if (GetProp(node, "onTap") is StBlock fieldTap)
-                            EnqueueMvuWork(() => fieldTap.Value());
+                        if (LiveEditBlocksWidgetTap) return;
+                        var fieldTap = GetProp(node, "onTap") as StBlock;
+                        _ = PlayThenDispatchAsync(tb, tapAnim, fieldTap);
                     }, RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
                 // MAUI Editor parity — AcceptsReturn + wrap (SelectAllTextBehavior sample).
@@ -4203,7 +4292,8 @@ public class LiveDesktopAppWindow : Window
                     {
                         if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Left) return;
                         e.Handled = true;
-                        EnqueueMvuWork(() => hamburgerTap.Value());
+                        if (LiveEditBlocksWidgetTap) return;
+                        _ = PlayThenDispatchAsync(hit, GetProp(node, "animateOnTap"), hamburgerTap);
                     }, RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
                 control = hit;
@@ -4452,7 +4542,8 @@ public class LiveDesktopAppWindow : Window
                             row,
                             idleBackground: idleBg,
                             hoverBackground: hoverBg,
-                            onTap: onSelect is null ? null : (object)new Action(() => onSelect.Value(item)));
+                            onTap: onSelect is null ? null : (object)new Action(() => onSelect.Value(item)),
+                            animateOnTap: GetProp(node, "animateOnTap"));
                         sp.Children.Add(row);
                     }
                 }
@@ -4627,6 +4718,7 @@ public class LiveDesktopAppWindow : Window
             }
             case "Grid":
             {
+                // HOST_PARITY: GridCellDescendants — cell children wrap; nested labels keep title + description.
                 control = BuildStarGrid(node);
                 break;
             }
@@ -4726,6 +4818,8 @@ public class LiveDesktopAppWindow : Window
         return result;
     }
 
+    private bool LiveEditBlocksWidgetTap => _editUiToggle.IsChecked == true;
+
     private void PublishScene(StWidgetNode node)
     {
         try
@@ -4743,29 +4837,66 @@ public class LiveDesktopAppWindow : Window
         if (_editUiToggle.IsChecked != true || e.Source is not Visual visual)
             return;
 
-        for (Visual? current = visual; current is not null; current = current.GetVisualParent())
+        if (!TryPickLiveEditTarget(visual, out var control, out var liveNode))
+            return;
+
+        e.Handled = true;
+        var origin = OriginOf(liveNode);
+        var copies = LiveCopiesOf(origin);
+        var occurrence = Math.Max(0, copies.FindIndex(c =>
+            ReferenceEquals(c, control) || c.IsVisualAncestorOf(control) || control.IsVisualAncestorOf(c)));
+        LiveEditMark.SetNode(control, liveNode);
+
+        _editSelection = origin;
+        _editOccurrence = occurrence;
+        var chain = CallChainToUniqueCaller(liveNode);
+        _editCopyOnly = false;
+        ApplyLiveSelectionHighlight();
+        _editTarget.Text = $"{liveNode.Kind} in {liveNode.OriginSelector}";
+        OpenPropertySheet(e.GetPosition(this), copies.Count, chain, IsReturnedWidget(liveNode));
+    }
+
+    /// <summary>
+    /// Prefer the Card under the pointer so a click on a child Label still selects the Card.
+    /// </summary>
+    private bool TryPickLiveEditTarget(Visual source, out Control control, out StWidgetNode liveNode)
+    {
+        control = null!;
+        liveNode = null!;
+        Control? innermost = null;
+        StWidgetNode? innermostNode = null;
+        Control? tapCard = null;
+        StWidgetNode? tapCardNode = null;
+
+        for (Visual? current = source; current is not null; current = current.GetVisualParent())
         {
-            if (current is not Control control)
+            if (current is not Control candidate)
                 continue;
-            var node = LiveEditMark.GetNode(control);
+            var node = LiveEditMark.GetNode(candidate);
             if (node is null || node.OriginIndex < 0 || string.IsNullOrEmpty(node.OriginSelector))
                 continue;
 
-            e.Handled = true;
-            _editSelection = (node.OriginClass ?? _appClass.Name, node.OriginSelector, node.OriginIndex);
-            var copies = LiveSelectionCopies();
-            _editOccurrence = Math.Max(0, copies.FindIndex(c =>
-                ReferenceEquals(c, control) || c.IsVisualAncestorOf(control) || control.IsVisualAncestorOf(c)));
-            // In-place diffs keep Avalonia controls but replace StWidgetNode instances; resolve to the live tree.
-            var liveNode = ResolveLiveTreeNode(node, _editOccurrence) ?? node;
-            LiveEditMark.SetNode(control, liveNode);
-            var chain = CallChainToUniqueCaller(liveNode);
-            _editCopyOnly = false;
-            ApplyLiveSelectionHighlight();
-            _editTarget.Text = $"{liveNode.Kind} in {liveNode.OriginSelector}";
-            OpenPropertySheet(e.GetPosition(this), copies.Count, chain, IsReturnedWidget(liveNode));
-            return;
+            innermost ??= candidate;
+            innermostNode ??= node;
+            if (string.Equals(node.Kind, "Card", StringComparison.Ordinal) && GetProp(node, "onTap") is not null)
+            {
+                tapCard = candidate;
+                tapCardNode = node;
+            }
         }
+
+        var picked = tapCard ?? innermost;
+        var pickedNode = tapCardNode ?? innermostNode;
+        if (picked is null || pickedNode is null)
+            return false;
+
+        var origin = (pickedNode.OriginClass ?? _appClass.Name, pickedNode.OriginSelector!, pickedNode.OriginIndex);
+        var copies = LiveCopiesOf(origin);
+        var occurrence = Math.Max(0, copies.FindIndex(c =>
+            ReferenceEquals(c, picked) || c.IsVisualAncestorOf(picked) || picked.IsVisualAncestorOf(c)));
+        control = copies.ElementAtOrDefault(occurrence) ?? picked;
+        liveNode = ResolveLiveTreeNode(pickedNode, occurrence) ?? pickedNode;
+        return true;
     }
 
     private (string, string, int) OriginOf(StWidgetNode n) => (n.OriginClass ?? _appClass.Name, n.OriginSelector ?? "", n.OriginIndex);
@@ -4955,7 +5086,7 @@ public class LiveDesktopAppWindow : Window
             AdornerLayer.SetAdorner(c, null);
         _editHighlighted.Clear();
         if (_editUiToggle.IsChecked == true)
-            _editTarget.Text = "Click a widget or layout";
+            _editTarget.Text = "Click a widget to select it and edit its properties";
     }
 
     /// <summary>Every on-screen control built by the selected source widget, outermost wrapper first, in visual order.</summary>
@@ -5026,24 +5157,50 @@ public class LiveDesktopAppWindow : Window
     /// <summary>
     /// Host chrome for AnimationBehavior and MVU chrome animations:
     /// scalePulse / scaleTo / fadePulse / fadeTo / slideUp / slideDown /
-    /// slideInFromRight / slideInFromLeft / colorTo from a ST dict
+    /// slideInFromRight / slideInFromLeft / colorTo / vibrate from a ST dict
+    /// or a zero-arg animation block that returns that dict.
     /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>
-    /// <c>#{ #kind -> #scaleTo. #from -> 0. #to -> 1. #ms -> 250 }</c>
-    /// <c>#{ #kind -> #fadeTo. #from -> 0. #to -> 1. #ms -> 250 }</c>
-    /// or <c>#{ #kind -> #colorTo. #background -> '#FFC0CB'. #foreground -> '#000'. #ms -> 1500. #easing -> #Linear }</c>.
+    /// <c>#{ #kind -> #vibrate. #ms -> 2000 }</c>
     /// </summary>
     private Task PlayWidgetAnimation(Control control, object? spec)
     {
+        spec = ResolveTapAnimation(spec);
         if (!TryParseAnimationSpec(spec, out var kind, out var to, out var ms))
             return Task.CompletedTask;
         return RunWidgetAnimationAsync(control, kind, to, ms, spec);
     }
 
+    /// <summary>
+    /// Tap order: if the animation property is a block or spec, run that animation
+    /// first, then the remainder of <c>onTap:</c>.
+    /// </summary>
     private async Task PlayThenDispatchAsync(Control control, object? spec, StBlock? tap)
     {
+        if (LiveEditBlocksWidgetTap)
+            return;
         await PlayWidgetAnimation(control, spec);
-        if (_isClosed || tap is null) return;
+        if (_isClosed || LiveEditBlocksWidgetTap || tap is null) return;
         EnqueueMvuWork(() => tap.Value());
+    }
+
+    /// <summary>
+    /// <c>animateOnTap:</c> may be an Anim dict or a block. A block is the first
+    /// action of the tap and must return the spec the host plays.
+    /// </summary>
+    private static object? ResolveTapAnimation(object? raw)
+    {
+        if (raw is StBlock block)
+        {
+            try
+            {
+                return block.Value();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+        return raw;
     }
 
     private static bool TryParseAnimationSpec(
@@ -5057,6 +5214,7 @@ public class LiveDesktopAppWindow : Window
         to = 1.2;
         ms = 100;
         pressedOpacity = null;
+        raw = ResolveTapAnimation(raw);
         if (raw is null || raw is false) return false;
         if (raw is not Dictionary<object, object?> dict) return false;
 
@@ -5278,6 +5436,62 @@ public class LiveDesktopAppWindow : Window
                 }
                 break;
             }
+            case "vibrate":
+            case "shake":
+            {
+                await AnimateVibrateAsync(control, ms).ConfigureAwait(true);
+                break;
+            }
+        }
+    }
+
+    /// <summary>Horizontal + rotational vibration for <c>#vibrate</c> / <c>#shake</c>, then rest pose.</summary>
+    private async Task AnimateVibrateAsync(Control control, int ms)
+    {
+        ms = Math.Max(1, ms);
+        var previous = control.RenderTransform;
+        var previousClip = control.ClipToBounds;
+        var parent = control.Parent as Control;
+        var parentClip = parent?.ClipToBounds ?? true;
+        control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+        var translate = new TranslateTransform();
+        var rotate = new RotateTransform();
+        var group = new TransformGroup();
+        group.Children.Add(translate);
+        group.Children.Add(rotate);
+        control.RenderTransform = group;
+        control.ClipToBounds = false;
+        if (parent is not null)
+            parent.ClipToBounds = false;
+        _host.ClipToBounds = false;
+
+        var started = DateTime.UtcNow;
+        const double cycles = 18;
+        try
+        {
+            while (!_isClosed)
+            {
+                var t = Math.Clamp((DateTime.UtcNow - started).TotalMilliseconds / ms, 0, 1);
+                if (t >= 1)
+                    break;
+                var decay = 1 - t;
+                var wave = Math.Sin(t * cycles * Math.PI * 2);
+                translate.X = wave * 18 * decay;
+                translate.Y = Math.Cos(t * cycles * Math.PI * 2) * 10 * decay;
+                rotate.Angle = wave * 6 * decay;
+                await Task.Delay(16).ConfigureAwait(true);
+            }
+        }
+        finally
+        {
+            translate.X = 0;
+            translate.Y = 0;
+            rotate.Angle = 0;
+            control.RenderTransform = previous;
+            control.ClipToBounds = previousClip;
+            if (parent is not null)
+                parent.ClipToBounds = parentClip;
+            _host.ClipToBounds = true;
         }
     }
 
@@ -11344,6 +11558,8 @@ public class LiveDesktopAppWindow : Window
             await AnimateTo(0);
             if (!inside || _isClosed)
                 return;
+            if (LiveEditBlocksWidgetTap)
+                return;
             void DispatchTap()
             {
                 if (onTap is StBlock tapBlock)
@@ -11352,7 +11568,7 @@ public class LiveDesktopAppWindow : Window
                     EnqueueMvuWork(action);
             }
             // animateOnTap: plays after the spring-back, then dispatches (the rebuild would cut it short).
-            var tapAnim = GetProp(node, "animateOnTap");
+            var tapAnim = ResolveTapAnimation(GetProp(node, "animateOnTap"));
             if (tapAnim is not null)
                 await PlayWidgetAnimationThen(face, tapAnim, DispatchTap);
             else
@@ -11454,6 +11670,8 @@ public class LiveDesktopAppWindow : Window
             await Task.Delay(pressMs);
             if (_isClosed)
                 return;
+            if (LiveEditBlocksWidgetTap)
+                return;
             void DispatchTap()
             {
                 if (onTap is StBlock tapBlock)
@@ -11461,7 +11679,7 @@ public class LiveDesktopAppWindow : Window
                 else if (onTap is Action action)
                     EnqueueMvuWork(action);
             }
-            var tapAnim = GetProp(node, "animateOnTap");
+            var tapAnim = ResolveTapAnimation(GetProp(node, "animateOnTap"));
             if (tapAnim is not null)
                 await PlayWidgetAnimationThen(btn, tapAnim, DispatchTap);
             else
@@ -12174,8 +12392,9 @@ public class LiveDesktopAppWindow : Window
         CancellationTokenSource? longPressCts = null;
         var longPressFired = false;
         const int longPressMs = 500;
+        var tapAnimSpec = ResolveTapAnimation(animateOnTap);
         var holdAnim = TryParseAnimationSpec(
-            animateOnTap, out var holdKind, out var holdTo, out var holdMs, out var holdOpacity);
+            tapAnimSpec, out var holdKind, out var holdTo, out var holdMs, out var holdOpacity);
         // TouchBehavior PressedScale (< 1) / PressedOpacity: hold while pressed.
         // AnimationBehavior Anim scalePulse (to >= 1) / fadePulse: full pulse on release, then dispatch.
         var kindNorm = holdKind.TrimStart('#').ToLowerInvariant();
@@ -12397,6 +12616,8 @@ public class LiveDesktopAppWindow : Window
 
             void DispatchTap()
             {
+                if (LiveEditBlocksWidgetTap)
+                    return;
                 if (onTap is StBlock tapBlock)
                     EnqueueMvuWork(() => tapBlock.Value());
                 else if (onTap is Action action)
@@ -12443,7 +12664,7 @@ public class LiveDesktopAppWindow : Window
             {
                 ApplyHoverChrome(target.IsPointerOver);
                 // Non-hold kinds (slideUp/slideDown): finish pulse before MVU rebuild.
-                _ = PlayWidgetAnimationThen(target, animateOnTap, DispatchTap);
+                _ = PlayWidgetAnimationThen(target, tapAnimSpec, DispatchTap);
             }
             else
             {

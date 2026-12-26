@@ -186,7 +186,16 @@ public class AndroidDeployEmissionTests
         Assert.Contains("\"Picker\" -> TalkDSLPicker", compose, StringComparison.Ordinal);
         Assert.Contains("TalkDSLGrid(node, onChanged)", compose, StringComparison.Ordinal);
         Assert.Contains("LocalTalkDSLGridCell", compose, StringComparison.Ordinal);
+        Assert.Contains("HOST_PARITY: GridCellDescendants", compose, StringComparison.Ordinal);
+        Assert.Contains("RenderGridCellDescendant", compose, StringComparison.Ordinal);
+        Assert.Contains("HOST_PARITY: CardAnimateOnTap", compose, StringComparison.Ordinal);
+        Assert.Contains("talkdslResolveAnimSpec", compose, StringComparison.Ordinal);
+        Assert.Contains("HOST_PARITY: GridStarRowInScroll", compose, StringComparison.Ordinal);
+        Assert.Contains("LocalTalkDSLUnboundedHeight", compose, StringComparison.Ordinal);
         Assert.Contains("SsGridView", swiftRuntime, StringComparison.Ordinal);
+        Assert.Contains("HOST_PARITY: GridStarRowInScroll", swiftRuntime, StringComparison.Ordinal);
+        Assert.Contains("HOST_PARITY: CardAnimateOnTap", swiftRuntime, StringComparison.Ordinal);
+        Assert.Contains("struct SsCardTapHost", swiftRuntime, StringComparison.Ordinal);
         Assert.Contains("\"ProgressBar\" ->", compose, StringComparison.Ordinal);
         Assert.Contains("LinearProgressIndicator(", compose, StringComparison.Ordinal);
         Assert.Contains("\"WrapStack\" ->", compose, StringComparison.Ordinal);

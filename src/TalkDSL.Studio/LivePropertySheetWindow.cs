@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -30,6 +31,58 @@ public sealed class LivePropertySheetWindow : Window
     private readonly Button _addButton = new() { Content = "Add" };
     private readonly ContentControl _addSwatchHost = new();
     private readonly TextBlock _status = new() { FontSize = 11, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel _chatLog = new() { Spacing = 6 };
+    private readonly ScrollViewer _chatScroll = new()
+    {
+        Height = 132,
+        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+    };
+    private readonly TextBox _chatInput = new()
+    {
+        Watermark = "Ask to edit this widget…",
+        FontSize = 12,
+        MinHeight = 28,
+        Padding = new Thickness(8, 4)
+    };
+    private readonly Button _chatSend = new() { Content = "Send", FontSize = 12, Padding = new Thickness(10, 4) };
+    private readonly TextBox _apiKeyBox = new()
+    {
+        Watermark = "Your OpenAI API key",
+        PasswordChar = '•',
+        FontSize = 12,
+        MinHeight = 28,
+        Padding = new Thickness(8, 4)
+    };
+    private readonly TextBox _modelBox = new()
+    {
+        Watermark = "model",
+        FontSize = 12,
+        MinHeight = 28,
+        Width = 120,
+        Padding = new Thickness(8, 4)
+    };
+    private readonly Button _saveKey = new() { Content = "Save key", FontSize = 12, Padding = new Thickness(10, 4) };
+    private readonly ComboBox _providerBox = new() { MinWidth = 140, FontSize = 12 };
+    private readonly ComboBox _cursorModelBox = new() { MinWidth = 140, FontSize = 12 };
+    private readonly DockPanel _openAiRow = new() { LastChildFill = true, Margin = new Thickness(12, 0, 12, 4) };
+    private readonly DockPanel _cursorRow = new() { LastChildFill = true, Margin = new Thickness(12, 0, 12, 4) };
+    private readonly TextBlock _agentTitle = new()
+    {
+        FontSize = 11,
+        FontWeight = FontWeight.SemiBold,
+        Foreground = Muted,
+        Margin = new Thickness(12, 8, 12, 4)
+    };
+    private LiveWidgetSheet? _sheet;
+    private string? _chatTarget;
+    private readonly StudioAgentSettings _agentSettings = StudioAgentSettings.Load();
+    private readonly List<JsonNode> _agentConversation = [];
+    private IReadOnlyList<LiveWidgetProperty> _originalProperties = [];
+    private bool _originalCaptured;
+    private static readonly HttpClient AgentHttp = new() { Timeout = TimeSpan.FromSeconds(60) };
+    private bool _agentBusy;
+    private bool _cursorReady;
+    private string? _cursorSessionId;
 
     private string? _className;
     private string? _selector;
@@ -80,10 +133,10 @@ public sealed class LivePropertySheetWindow : Window
     {
         _workspace = workspace;
         Title = "Properties";
-        Width = 340;
-        Height = 480;
-        MinWidth = 280;
-        MinHeight = 240;
+        Width = 380;
+        Height = 680;
+        MinWidth = 300;
+        MinHeight = 360;
         ShowInTaskbar = false;
         CanResize = true;
 
@@ -140,6 +193,67 @@ public sealed class LivePropertySheetWindow : Window
         };
         _addValue.Margin = new Thickness(6, 0);
 
+        _chatScroll.Content = _chatLog;
+        _chatScroll.Height = 150;
+        _chatSend.Click += async (_, _) => await SendChat();
+        _chatInput.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter) { e.Handled = true; await SendChat(); }
+        };
+        _apiKeyBox.Text = _agentSettings.ApiKey;
+        _modelBox.Text = _agentSettings.Model;
+        _saveKey.Click += (_, _) => SaveAgentKey();
+        _openAiRow.Children.Add(WithDock(_saveKey, Dock.Right));
+        _openAiRow.Children.Add(WithDock(_modelBox, Dock.Right));
+        _modelBox.Margin = new Thickness(6, 0);
+        _apiKeyBox.Margin = new Thickness(0, 0, 6, 0);
+        _openAiRow.Children.Add(_apiKeyBox);
+
+        _providerBox.ItemsSource = new[] { "Use Cursor", "Use OpenAI key" };
+        _providerBox.SelectedIndex = _agentSettings.UseCursor ? 0 : 1;
+        _providerBox.SelectionChanged += (_, _) => SetProvider(_providerBox.SelectedIndex == 0);
+        _cursorModelBox.ItemsSource = new[] { _agentSettings.CursorModel };
+        _cursorModelBox.SelectedItem = _agentSettings.CursorModel;
+        _cursorModelBox.SelectionChanged += (_, _) =>
+        {
+            if (_cursorModelBox.SelectedItem is string model)
+            {
+                _agentSettings.CursorModel = model;
+                _agentSettings.Save();
+            }
+        };
+        _cursorRow.Children.Add(WithDock(_cursorModelBox, Dock.Right));
+        _cursorRow.Children.Add(new TextBlock
+        {
+            Text = "Cursor model",
+            FontSize = 12,
+            Foreground = Muted,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var providerRow = new DockPanel { LastChildFill = true, Margin = new Thickness(12, 0, 12, 4) };
+        providerRow.Children.Add(WithDock(_providerBox, Dock.Left));
+        Opened += async (_, _) => await RefreshCursorAsync();
+        ApplyProviderUi();
+
+        var chatInputRow = new DockPanel { LastChildFill = true, Margin = new Thickness(12, 4, 12, 8) };
+        chatInputRow.Children.Add(WithDock(_chatSend, Dock.Right));
+        _chatInput.Margin = new Thickness(0, 0, 6, 0);
+        chatInputRow.Children.Add(_chatInput);
+
+        var chat = new StackPanel
+        {
+            Children =
+            {
+                new Border { Height = 1, Background = new SolidColorBrush(Color.Parse("#D1D1D6")) },
+                _agentTitle,
+                providerRow,
+                _cursorRow,
+                _openAiRow,
+                new Border { Margin = new Thickness(12, 0, 12, 0), Child = _chatScroll },
+                chatInputRow
+            }
+        };
+
         var footer = new StackPanel
         {
             Children =
@@ -153,6 +267,7 @@ public sealed class LivePropertySheetWindow : Window
         var root = new DockPanel();
         root.Children.Add(WithDock(header, Dock.Top));
         root.Children.Add(WithDock(footer, Dock.Bottom));
+        root.Children.Add(WithDock(chat, Dock.Bottom));
         root.Children.Add(new ScrollViewer
         {
             Content = new Border { Padding = new Thickness(12, 4), Child = _rows },
@@ -211,6 +326,7 @@ public sealed class LivePropertySheetWindow : Window
 
         SetStatus("", false);
         Reload();
+        ResetChatIfNeeded();
     }
 
     private void UpdateScopeNote()
@@ -254,6 +370,8 @@ public sealed class LivePropertySheetWindow : Window
             : LiveWidgetSource.TryReadTraced(_workspace, _className, _selector, _originIndex, _traceChain, _traceSite, out sheet, out error);
         if (!read)
         {
+            _sheet = null;
+            _originalCaptured = false;
             _title.Text = "Not editable";
             _origin.Text = $"{_className} >> {_selector}";
             _options = [];
@@ -263,6 +381,12 @@ public sealed class LivePropertySheetWindow : Window
             return;
         }
 
+        _sheet = sheet;
+        if (!_originalCaptured)
+        {
+            _originalProperties = sheet.Properties.ToList();
+            _originalCaptured = true;
+        }
         _title.Text = sheet.Kind;
         _origin.Text = $"{sheet.ClassName} >> {sheet.Selector}   widget #{sheet.OriginIndex}";
 
@@ -698,6 +822,279 @@ public sealed class LivePropertySheetWindow : Window
         }
         Reload();
         SetStatus(done, false);
+    }
+
+    private void ResetChatIfNeeded()
+    {
+        var target = _className is null || _selector is null ? null : $"{_className}|{_selector}|{_originIndex}";
+        if (target == _chatTarget)
+            return;
+        _chatTarget = target;
+        _chatLog.Children.Clear();
+        _chatInput.Text = "";
+        _agentConversation.Clear();
+        _cursorSessionId = null;
+        _originalCaptured = false;
+        _originalProperties = [];
+        if (_sheet is { } current)
+        {
+            _originalProperties = current.Properties.ToList();
+            _originalCaptured = true;
+        }
+        if (_sheet is { } sheet)
+            AppendChat(sheet.Kind, AgentGreeting(sheet.Kind), mine: false);
+        else
+            AppendChat("Widget", "This widget is not editable from chat.", mine: false);
+    }
+
+    private string AgentGreeting(string kind)
+        => _agentSettings.UseCursor
+            ? _cursorReady
+                ? $"Ask me to edit this {kind}. I use your Cursor account, so usage is billed to Cursor."
+                : $"Sign in with Cursor (`agent login`), then ask me to edit this {kind}."
+            : _agentSettings.HasKey
+                ? $"Ask me to edit this {kind}. I use your OpenAI key, so the tokens are billed to you."
+                : $"Paste your OpenAI API key above, then ask me to edit this {kind}. You pay for your own tokens.";
+
+    private void SaveAgentKey()
+    {
+        _agentSettings.ApiKey = (_apiKeyBox.Text ?? "").Trim();
+        _agentSettings.Model = string.IsNullOrWhiteSpace(_modelBox.Text) ? "gpt-6-luna" : _modelBox.Text.Trim();
+        _agentSettings.Save();
+        SetStatus(_agentSettings.HasKey ? "Saved your API key on this machine." : "API key cleared.", false);
+    }
+
+    private void SetProvider(bool useCursor)
+    {
+        _agentSettings.Provider = useCursor ? "cursor" : "openai";
+        _agentSettings.Save();
+        ApplyProviderUi();
+        if (_sheet is { } sheet)
+            AppendChat(sheet.Kind, AgentGreeting(sheet.Kind), mine: false);
+    }
+
+    private void ApplyProviderUi()
+    {
+        var cursor = _agentSettings.UseCursor;
+        _cursorRow.IsVisible = cursor;
+        _openAiRow.IsVisible = !cursor;
+        _agentTitle.Text = cursor ? "Agent  ·  your Cursor account" : "Agent  ·  your OpenAI key";
+    }
+
+    private async Task RefreshCursorAsync()
+    {
+        try
+        {
+            _cursorReady = CursorCli.FindAgent() is not null && await CursorCli.IsLoggedInAsync();
+            if (_cursorReady)
+            {
+                var models = await CursorCli.ListModelsAsync();
+                _cursorModelBox.ItemsSource = models;
+                _cursorModelBox.SelectedItem = models.Contains(_agentSettings.CursorModel) ? _agentSettings.CursorModel : models[0];
+            }
+        }
+        catch
+        {
+            _cursorReady = false;
+        }
+        ApplyProviderUi();
+    }
+
+    private async Task SendChat()
+    {
+        var text = (_chatInput.Text ?? "").Trim();
+        if (text.Length == 0 || _agentBusy)
+            return;
+
+        if (_agentSettings.UseCursor)
+        {
+            if (!_cursorReady)
+                await RefreshCursorAsync();
+            if (!_cursorReady)
+            {
+                AppendChat("Agent", "Cursor is not signed in on this machine. Run `agent login`, or switch to Use OpenAI key.", mine: false);
+                return;
+            }
+        }
+        else if (!_agentSettings.HasKey)
+        {
+            SaveAgentKey();
+            if (!_agentSettings.HasKey)
+            {
+                AppendChat("Agent", "Paste your OpenAI API key and click Save key. Studio does not include a key.", mine: false);
+                return;
+            }
+        }
+
+        AppendChat("You", text, mine: true);
+        _chatInput.Text = "";
+        if (_sheet is null)
+        {
+            AppendChat("Widget", "This widget is not in a saved method, so chat cannot edit it.", mine: false);
+            return;
+        }
+
+        _agentBusy = true;
+        _chatSend.IsEnabled = false;
+        try
+        {
+            var reply = _agentSettings.UseCursor
+                ? await RunCursorAsync(text)
+                : await new LiveWidgetSheetAgent(AgentHttp, _agentSettings.ApiKey, _agentSettings.Model, _agentSettings.BaseUrl)
+                    .RunAsync(new SheetTools(this), _agentConversation, text);
+            Reload();
+            AppendChat(_sheet?.Kind ?? "Widget", reply, mine: false);
+            SetStatus(reply, false);
+        }
+        catch (Exception ex)
+        {
+            AppendChat("Agent", ex.Message, mine: false);
+            SetStatus(ex.Message, true);
+        }
+        finally
+        {
+            _agentBusy = false;
+            _chatSend.IsEnabled = true;
+        }
+    }
+
+    private async Task<string> RunCursorAsync(string text)
+    {
+        var tools = new SheetTools(this);
+        var prompt =
+            "You edit only the widget selected in the TalkDSL property sheet. " +
+            "Do not edit files. Reply with JSON only, no markdown: " +
+            "{\"reply\":\"short sentence\",\"edits\":[{\"op\":\"set|remove|restore|restore_all|flag\",\"key\":\"padding\",\"value\":\"20\"}]}. " +
+            "Use restore when the user wants the original value. " +
+            "Color values must be a hex color, a color name, or the existing expression such as an AppThemeBinding. " +
+            "Never put a thickness into a color property.\n\n" +
+            tools.Describe() + "\n\nUser: " + text;
+        var model = _cursorModelBox.SelectedItem as string ?? _agentSettings.CursorModel;
+        var (result, sessionId) = await CursorCli.AskAsync(
+            prompt, model, _workspace.ProjectRoot, _cursorSessionId);
+        _cursorSessionId = sessionId;
+        return ApplyAgentPlan(LiveWidgetAgentPlan.Parse(result));
+    }
+
+    private string ApplyAgentPlan(LiveWidgetAgentPlanResult plan)
+    {
+        foreach (var edit in plan.Edits)
+        {
+            var error = edit.Op switch
+            {
+                "set" => ApplyAgentSet(edit.Key ?? "", edit.Value ?? ""),
+                "flag" => ApplyAgentSet(edit.Key ?? "", edit.Value ?? "true"),
+                "remove" => ApplyAgentSet(edit.Key ?? "", ""),
+                "restore" => RestoreAgentProperty(edit.Key ?? ""),
+                "restore_all" => RestoreAgentAll(),
+                _ => null
+            };
+            if (error is not null && LooksLikeError(error))
+                return error;
+        }
+        Reload();
+        return plan.Reply;
+    }
+
+    private static bool LooksLikeError(string text)
+        => text.Contains("needs a", StringComparison.OrdinalIgnoreCase)
+           || text.Contains("no property", StringComparison.OrdinalIgnoreCase)
+           || text.Contains("Could not", StringComparison.OrdinalIgnoreCase)
+           || text.Contains("No widget", StringComparison.OrdinalIgnoreCase);
+
+    private void AppendChat(string who, string text, bool mine)
+    {
+        _chatLog.Children.Add(new TextBlock
+        {
+            Text = $"{who}: {text}",
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            FontWeight = mine ? FontWeight.SemiBold : FontWeight.Normal,
+            Foreground = mine ? Brushes.White : Muted
+        });
+        Dispatcher.UIThread.Post(() => _chatScroll.ScrollToEnd());
+    }
+
+    private sealed class SheetTools(LivePropertySheetWindow sheet) : ILiveWidgetSheetTools
+    {
+        public string Describe()
+        {
+            if (sheet._sheet is not { } current)
+                return "No widget is selected.";
+            return $"Selected {current.Kind} in {current.ClassName} >> {current.Selector} widget #{current.OriginIndex}.\n"
+                   + sheet.ListProperties();
+        }
+
+        public string ListProperties() => sheet.ListProperties();
+
+        public string SetProperty(string key, string value) => sheet.ApplyAgentSet(key, value);
+
+        public string RemoveProperty(string key) => sheet.ApplyAgentSet(key, "");
+
+        public string RestoreProperty(string key) => sheet.RestoreAgentProperty(key);
+
+        public string RestoreAll() => sheet.RestoreAgentAll();
+    }
+
+    private string ListProperties()
+    {
+        if (_sheet is null)
+            return "No widget is selected.";
+        var now = _sheet.Properties.Count == 0
+            ? "(none)"
+            : string.Join(", ", _sheet.Properties.Select(p => p.IsFlag ? p.Key : $"{p.Key}={p.Value}"));
+        var original = _originalProperties.Count == 0
+            ? "(none)"
+            : string.Join(", ", _originalProperties.Select(p => p.IsFlag ? p.Key : $"{p.Key}={p.Value}"));
+        var allowed = string.Join(", ", LiveWidgetSource.OptionsFor(_sheet.Kind).Select(o => o.IsFlag ? o.Key : o.Key + ":"));
+        return $"Now: {now}. Original: {original}. Allowed: {allowed}.";
+    }
+
+    private string ApplyAgentSet(string key, string value)
+    {
+        key = (key ?? "").Trim().TrimEnd(':');
+        if (_sheet is null)
+            return "No widget is selected.";
+        var allowed = LiveWidgetSource.OptionsFor(_sheet.Kind).Select(o => o.Key)
+            .Concat(_sheet.Properties.Select(p => p.Key))
+            .ToHashSet(StringComparer.Ordinal);
+        if (!allowed.Contains(key))
+            return $"This {_sheet.Kind} has no property named '{key}'.";
+        if (LiveWidgetEditGuard.Check(key, value) is { } bad)
+            return bad;
+        var option = LiveWidgetSource.OptionsFor(_sheet.Kind).FirstOrDefault(o => o.Key == key);
+        string? error;
+        if (option is { IsFlag: true } || _sheet.Properties.Any(p => p.Key == key && p.IsFlag))
+            error = SetFlag(key, value.Trim() is not ("" or "false" or "off" or "0"));
+        else
+            error = SetValue(key, value);
+        if (error is not null)
+            return error;
+        Reload();
+        return value.Trim().Length == 0 ? $"Removed {key}." : $"Set {key} to {value}.";
+    }
+
+    private string RestoreAgentProperty(string key)
+    {
+        key = (key ?? "").Trim().TrimEnd(':');
+        var original = _originalProperties.FirstOrDefault(p => p.Key.Equals(key, StringComparison.Ordinal));
+        if (original is null)
+            return ApplyAgentSet(key, "");
+        return original.IsFlag ? ApplyAgentSet(key, "true") : ApplyAgentSet(key, original.Value);
+    }
+
+    private string RestoreAgentAll()
+    {
+        if (_sheet is null)
+            return "No widget is selected.";
+        var current = _sheet.Properties.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        var original = _originalProperties.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var key in current.Except(original))
+            ApplyAgentSet(key, "");
+        foreach (var p in _originalProperties)
+            RestoreAgentProperty(p.Key);
+        Reload();
+        return "Restored the original properties.";
     }
 
     private void SetStatus(string text, bool isError)

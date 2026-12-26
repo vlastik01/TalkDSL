@@ -102,7 +102,10 @@ public class KotlinEmitter
             AppendPackageAndImports(sb, compose: true, viewModel: false, libImports, hasOfflineSyncImport, runtimeImports: true);
             EmitKotlinRuntime(sb, includeFallbackOfflineSyncEngine: !hasOfflineSyncImport, standaloneCompose: true);
             AppIrPrimitiveLoweringEmitter.EmitKotlin(sb, primitiveCatalog);
-            files.Add(ScrubFile("Runtime.kt", sb, projectName));
+            var runtime = StandaloneKotlinEmit.ApplyModelCollectionAccess(
+                sb.ToString(),
+                _standaloneShapes ?? new Dictionary<string, StandaloneMvuAnalyzer.AppShape>(StringComparer.Ordinal));
+            files.Add(ScrubFile("Runtime.kt", new StringBuilder(runtime), projectName));
         }
 
         // Msg — public for MVU/UDF; internal-only bridge for ViewModel (not a handoff type).
@@ -508,8 +511,8 @@ object TalkDSLDevInspector {
             _mode,
             _releaseMessages,
             shape,
-            _payloadMessageNames);
-
+            _payloadMessageNames,
+            _standaloneShapes?.Count ?? 0);
         var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
         if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
             sb.AppendLine($"{indent}    // Smalltalk: {m.Selector}");
@@ -1841,6 +1844,7 @@ fun ssDict(pairs: List<Pair<Any?, Any?>>): Map<String, Any?> {
 
 fun ssKeyString(key: Any?): String = when (key) {
     is TalkDSLSymbol -> key.name
+    is TalkDSLMvuMsg -> key.msgTag
     is String -> key
     else -> ssAsString(key)
 }
@@ -3140,6 +3144,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
         private readonly NativeEmissionMode _mode;
         private readonly IReadOnlyList<string>? _releaseMessages;
         private readonly StandaloneMvuAnalyzer.AppShape? _standaloneShape;
+        private readonly int _standaloneAppCount;
         private readonly HashSet<string>? _payloadMessageNames;
         private readonly HashSet<string> _modelTypedLocals = new(StringComparer.Ordinal);
         private int _initDictDepth;
@@ -3159,7 +3164,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             NativeEmissionMode mode = NativeEmissionMode.Existing,
             IReadOnlyList<string>? releaseMessages = null,
             StandaloneMvuAnalyzer.AppShape? standaloneShape = null,
-            HashSet<string>? payloadMessageNames = null)
+            HashSet<string>? payloadMessageNames = null,
+            int standaloneAppCount = 0)
         {
             _mapper = mapper;
             _workspaceClasses = workspaceClasses;
@@ -3174,6 +3180,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             _mode = mode;
             _releaseMessages = releaseMessages;
             _standaloneShape = standaloneShape;
+            _standaloneAppCount = standaloneAppCount;
             _payloadMessageNames = payloadMessageNames;
             if (standaloneShape is not null && paramsSet.Contains("model"))
                 _modelTypedLocals.Add("model");
@@ -3981,7 +3988,9 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                         return $"ssMsgAt({recvKotlin}, TalkDSLSymbol({EscapeKotlinString(rawKey[1..])}))";
                 }
 
-                if (kotlinArgs.Count >= 1)
+                // A nav shell passes its Model into a nested page view:/update:.
+                // Hard casts to the page Model crash; ssAt reads every generated Model.
+                if (_standaloneAppCount <= 1 && kotlinArgs.Count >= 1)
                 {
                     var fieldSym = TryStandaloneFieldName(kotlinArgs[0])
                         ?? TryStandaloneFieldNameFromRaw(argRaws.Count > 0 ? argRaws[0] : null);

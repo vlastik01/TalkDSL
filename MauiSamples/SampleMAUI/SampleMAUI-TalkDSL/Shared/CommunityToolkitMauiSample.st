@@ -16,11 +16,18 @@ SnackbarPageApp >> init [
     }
 ]
 
+
+
 SnackbarPageApp >> sampleDelay: ms key: key msg: inner [
     <protocol: 'mvu-lifecycle'>
     "Wrap so AppShellApp can forward the timed msg into this sample."
-    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+    ^ Cmd delay: ms key: key msg: #{
+        #type -> #sampleMsg.
+        #msg -> inner
+    }
 ]
+
+
 
 SnackbarPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -69,7 +76,11 @@ SnackbarPageApp >> update: msg model: model [
         #closeModal -> [
             next := model.
             next := next at: #isClosingModal putImmutable: true.
-            next withCmd: (Cmd batch: #( (Cmd cancel: #snackbarAuto) (Cmd animate: #snackbarModalSheet) (self sampleDelay: 220 key: #snackbarClose msg: #finishCloseModal) ))
+            next withCmd: (Cmd batch: #(
+                (Cmd cancel: #snackbarAuto)
+                (Cmd animate: #snackbarModalSheet)
+                (self sampleDelay: 220 key: #snackbarClose msg: #finishCloseModal)
+            ))
         ].
         #finishCloseModal -> [
             next := model.
@@ -113,6 +124,8 @@ SnackbarPageApp >> update: msg model: model [
     }
 ]
 
+
+
 SnackbarPageApp >> snackbarChrome: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | snackBg snackFg action |
@@ -127,7 +140,7 @@ SnackbarPageApp >> snackbarChrome: model dispatch: dispatch [
         add: (HorizontalStack new
             spacing: 12;
             add: (Label new
-                text: (model at: #snackbarText) asString;
+                text: ((model at: #snackbarText) asString);
                 fontSize: 14;
                 color: snackFg;
                 yourself);
@@ -143,6 +156,8 @@ SnackbarPageApp >> snackbarChrome: model dispatch: dispatch [
         yourself
 ]
 
+
+
 SnackbarPageApp >> modalBody: model dispatch: dispatch [
     <protocol: 'ui-views'>
     "MAUI PushModalAsync stand-in: replaces the page; buttons near bottom; snackbar above them."
@@ -152,10 +167,23 @@ SnackbarPageApp >> modalBody: model dispatch: dispatch [
         padding: 12;
         backgroundColor: '#FFFFFF';
         animationKey: #snackbarModalSheet;
-        animate: (((model at: #isClosingModal) == true)
-            ifTrue: [ #{ #kind -> #slideDown. #to -> 140. #ms -> 220 } ]
-            ifFalse: [ #{ #kind -> #slideUp. #to -> 140. #ms -> 220 } ]);
-        add: (Card new height: 220; backgroundColor: '#FFFFFF'; yourself);
+        animate: (((model at: #isClosingModal) == true) ifTrue: [
+            #{
+                #kind -> #slideDown.
+                #to -> 140.
+                #ms -> 220
+            }
+        ] ifFalse: [
+            #{
+                #kind -> #slideUp.
+                #to -> 140.
+                #ms -> 220
+            }
+        ]);
+        add: (Card new
+            height: 220;
+            backgroundColor: '#FFFFFF';
+            yourself);
         yourself.
     snack := self snackbarChrome: model dispatch: dispatch.
     (snack == nil) ifFalse: [ stack add: snack ].
@@ -180,15 +208,13 @@ SnackbarPageApp >> modalBody: model dispatch: dispatch [
     ^ stack
 ]
 
+
+
 SnackbarPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | stack snack |
-    ((model at: #isModalOpen) == true) ifTrue: [
-        ^ self modalBody: model dispatch: dispatch
-    ].
-    ((model at: #isClosingModal) == true) ifTrue: [
-        ^ self modalBody: model dispatch: dispatch
-    ].
+    ((model at: #isModalOpen) == true) ifTrue: [ ^ self modalBody: model dispatch: dispatch ].
+    ((model at: #isClosingModal) == true) ifTrue: [ ^ self modalBody: model dispatch: dispatch ].
     stack := VerticalStack new
         spacing: 12;
         padding: 12;
@@ -210,7 +236,7 @@ SnackbarPageApp >> view: model dispatch: dispatch [
             onTap: [ dispatch value: #displayDefaultSnackbarButtonClicked ];
             yourself);
         add: (Button new
-            text: (model at: #customButtonText) asString;
+            text: ((model at: #customButtonText) asString);
             padding: 14;
             cornerRadius: 8;
             backgroundColor: '#1976D2';
@@ -230,7 +256,7 @@ SnackbarPageApp >> view: model dispatch: dispatch [
             onTap: [ dispatch value: #displaySnackbarInModalButtonClicked ];
             yourself);
         add: (Label new
-            text: (model at: #status) asString;
+            text: ((model at: #status) asString);
             fontSize: 14;
             color: '#1C1C1E';
             yourself);
@@ -239,6 +265,8 @@ SnackbarPageApp >> view: model dispatch: dispatch [
     (snack == nil) ifFalse: [ stack add: snack ].
     ^ stack
 ]
+
+
 
 "Migrated from MAUI ToastPage.xaml + ToastPage.xaml.cs (code-behind Show)"
 SmalltalkMVUApp subclass: #ToastPageApp
@@ -257,10 +285,17 @@ ToastPageApp >> init [
     }
 ]
 
+
+
 ToastPageApp >> sampleDelay: ms key: key msg: inner [
     <protocol: 'mvu-lifecycle'>
-    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+    ^ Cmd delay: ms key: key msg: #{
+        #type -> #sampleMsg.
+        #msg -> inner
+    }
 ]
+
+
 
 ToastPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -297,7 +332,11 @@ ToastPageApp >> update: msg model: model [
         #closeModal -> [
             next := model.
             next := next at: #isClosingModal putImmutable: true.
-            next withCmd: (Cmd batch: #( (Cmd cancel: #toastAuto) (Cmd animate: #toastModalSheet) (self sampleDelay: 220 key: #toastClose msg: #finishCloseModal) ))
+            next withCmd: (Cmd batch: #(
+                (Cmd cancel: #toastAuto)
+                (Cmd animate: #toastModalSheet)
+                (self sampleDelay: 220 key: #toastClose msg: #finishCloseModal)
+            ))
         ].
         #finishCloseModal -> [
             next := model.
@@ -324,6 +363,8 @@ ToastPageApp >> update: msg model: model [
     }
 ]
 
+
+
 ToastPageApp >> toastChrome: model [
     <protocol: 'ui-views'>
     (model at: #toastShown) ifFalse: [ ^ nil ].
@@ -332,13 +373,15 @@ ToastPageApp >> toastChrome: model [
         cornerRadius: 24;
         backgroundColor: '#323232';
         add: (Label new
-            text: (model at: #toastText) asString;
+            text: ((model at: #toastText) asString);
             fontSize: (model at: #toastFontSize);
             alignment: #center;
             color: '#FFFFFF';
             yourself);
         yourself
 ]
+
+
 
 ToastPageApp >> modalBody: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -349,9 +392,19 @@ ToastPageApp >> modalBody: model dispatch: dispatch [
         backgroundColor: '#FFFFFF';
         alignment: #center;
         animationKey: #toastModalSheet;
-        animate: (((model at: #isClosingModal) == true)
-            ifTrue: [ #{ #kind -> #slideDown. #to -> 140. #ms -> 220 } ]
-            ifFalse: [ #{ #kind -> #slideUp. #to -> 140. #ms -> 220 } ]);
+        animate: (((model at: #isClosingModal) == true) ifTrue: [
+            #{
+                #kind -> #slideDown.
+                #to -> 140.
+                #ms -> 220
+            }
+        ] ifFalse: [
+            #{
+                #kind -> #slideUp.
+                #to -> 140.
+                #ms -> 220
+            }
+        ]);
         add: (Button new
             text: 'Display Toast';
             padding: 14;
@@ -366,7 +419,10 @@ ToastPageApp >> modalBody: model dispatch: dispatch [
             alignment: #center;
             color: '#1C1C1E';
             yourself);
-        add: (Card new height: 180; backgroundColor: '#FFFFFF'; yourself);
+        add: (Card new
+            height: 180;
+            backgroundColor: '#FFFFFF';
+            yourself);
         yourself.
     toast := self toastChrome: model.
     (toast == nil) ifFalse: [ stack add: toast ].
@@ -381,15 +437,13 @@ ToastPageApp >> modalBody: model dispatch: dispatch [
     ^ stack
 ]
 
+
+
 ToastPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | stack toast |
-    ((model at: #isModalOpen) == true) ifTrue: [
-        ^ self modalBody: model dispatch: dispatch
-    ].
-    ((model at: #isClosingModal) == true) ifTrue: [
-        ^ self modalBody: model dispatch: dispatch
-    ].
+    ((model at: #isModalOpen) == true) ifTrue: [ ^ self modalBody: model dispatch: dispatch ].
+    ((model at: #isClosingModal) == true) ifTrue: [ ^ self modalBody: model dispatch: dispatch ].
     stack := VerticalStack new
         spacing: 12;
         padding: 12;
@@ -435,6 +489,8 @@ ToastPageApp >> view: model dispatch: dispatch [
     ^ stack
 ]
 
+
+
 "Migrated from MAUI AnimationBehaviorPage.xaml + AnimationBehaviorViewModel"
 SmalltalkMVUApp subclass: #AnimationBehaviorPageApp
     instanceVariableNames: ''
@@ -448,25 +504,24 @@ AnimationBehaviorPageApp >> init [
     }
 ]
 
+
+
 AnimationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setAnimateOnTapEnabled -> [
-            model at: #animateOnTapEnabled putImmutable: (msg at: #value)
-        ].
-        #animation -> [
-model at: #status putImmutable: 'animation'
-].
+        #setAnimateOnTapEnabled -> [ model at: #animateOnTapEnabled putImmutable: (msg at: #value) ].
+        #animation -> [ model at: #status putImmutable: 'animation' ].
         #triggerAnimation -> [
-            (model at: #status putImmutable: 'Border animation triggered')
-                withCmd: (Cmd animate: #animatedBorder)
+            (model at: #status putImmutable: 'Border animation triggered') withCmd: (Cmd animate: #animatedBorder)
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 AnimationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -490,7 +545,7 @@ AnimationBehaviorPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
-                animateOnTap: Anim scalePulse;
+                animateOnTap: (Anim scalePulse);
                 yourself);
             add: (TextField new
                 padding: 16;
@@ -512,8 +567,22 @@ AnimationBehaviorPageApp >> view: model dispatch: dispatch [
             add: (HorizontalStack new
                 padding: 16;
                 spacing: 10;
-                add: (Label new text: 'Toggle animate on tap:'; alignment: #center; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                add: (Switch new isOn: (model at: #animateOnTapEnabled); onChange: [ :val | dispatch value: #{ #type -> #setAnimateOnTapEnabled. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
+                add: (Label new
+                    text: 'Toggle animate on tap:';
+                    alignment: #center;
+                    fontSize: 14;
+                    color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                    yourself);
+                add: (Switch new
+                    isOn: (model at: #animateOnTapEnabled);
+                    onChange: [ :val |
+                        dispatch value: #{
+                            #type -> #setAnimateOnTapEnabled.
+                            #value -> val
+                        }
+                    ];
+                    foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}';
+                    yourself);
                 yourself);
             add: (Label new
                 text: 'Click this Label';
@@ -522,15 +591,20 @@ AnimationBehaviorPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
                 onTap: [ dispatch value: #animation ];
-                animateOnTap: Anim scalePulse;
+                animateOnTap: (Anim scalePulse);
                 yourself);
             add: (Card new
                 padding: 16;
                 backgroundColor: 'LightGreen';
                 animationKey: #animatedBorder;
-                animateOnTap: Anim fadePulse;
-                animate: Anim fadePulse;
-                add: (Label new text: 'Click Inside This Border'; alignment: #center; fontSize: 14; color: #black; yourself);
+                animateOnTap: (Anim fadePulse);
+                animate: (Anim fadePulse);
+                add: (Label new
+                    text: 'Click Inside This Border';
+                    alignment: #center;
+                    fontSize: 14;
+                    color: #black;
+                    yourself);
                 yourself);
             add: (Button new
                 text: 'Animate the Border above';
@@ -546,6 +620,8 @@ AnimationBehaviorPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI CharactersValidationBehaviorPage.xaml + CharactersValidationBehaviorViewModel"
 SmalltalkMVUApp subclass: #CharactersValidationBehaviorPageApp
     instanceVariableNames: ''
@@ -555,7 +631,19 @@ CharactersValidationBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     "MAUI CharacterType enum order; Picker sheet uses #isPickerOpen / #pickerDraft."
     ^ #{
-        #characterTypes -> #( 'LowercaseLetter' 'UppercaseLetter' 'Letter' 'Digit' 'Alphanumeric' 'Whitespace' 'NonAlphanumericSymbol' 'LowercaseLatinLetter' 'UppercaseLatinLetter' 'LatinLetter' 'Any' ).
+        #characterTypes -> #(
+            'LowercaseLetter'
+            'UppercaseLetter'
+            'Letter'
+            'Digit'
+            'Alphanumeric'
+            'Whitespace'
+            'NonAlphanumericSymbol'
+            'LowercaseLatinLetter'
+            'UppercaseLatinLetter'
+            'LatinLetter'
+            'Any'
+        ).
         #characterType -> 'Digit'.
         #pickerDraft -> 'Digit'.
         #isPickerOpen -> false.
@@ -568,6 +656,8 @@ CharactersValidationBehaviorPageApp >> init [
         #status -> ''
     }
 ]
+
+
 
 CharactersValidationBehaviorPageApp >> settingsRow: labelText field: field [
     <protocol: 'ui-views'>
@@ -587,6 +677,8 @@ CharactersValidationBehaviorPageApp >> settingsRow: labelText field: field [
         yourself
 ]
 
+
+
 CharactersValidationBehaviorPageApp >> validateText: text min: minStr max: maxStr type: typeName [
     <protocol: 'mvu-lifecycle'>
     "MAUI CharactersValidationBehavior: count chars matching CharacterType, then min/max."
@@ -598,28 +690,26 @@ CharactersValidationBehaviorPageApp >> validateText: text min: minStr max: maxSt
     ^ (count >= min) ifTrue: [ count <= max ] ifFalse: [ false ]
 ]
 
+
+
 CharactersValidationBehaviorPageApp >> stateFor: text model: model [
     <protocol: 'mvu-lifecycle'>
     | valid |
     (((text asString) size) = 0) ifTrue: [ ^ 'Normal' ].
-    valid := self
-        validateText: text
-        min: (model at: #minCount)
-        max: (model at: #maxCount)
-        type: (model at: #characterType).
+    valid := self validateText: text min: (model at: #minCount) max: (model at: #maxCount) type: (model at: #characterType).
     ^ valid ifTrue: [ 'Valid' ] ifFalse: [ 'Invalid' ]
 ]
+
+
 
 CharactersValidationBehaviorPageApp >> applyValidation: model [
     <protocol: 'mvu-lifecycle'>
     | next |
-    next := model
-        at: #entryState
-        putImmutable: (self stateFor: (model at: #inputText) model: model).
-    ^ next
-        at: #visualStateEntryState
-        putImmutable: (self stateFor: (model at: #visualStateInput) model: model)
+    next := model at: #entryState putImmutable: (self stateFor: (model at: #inputText) model: model).
+    ^ next at: #visualStateEntryState putImmutable: (self stateFor: (model at: #visualStateInput) model: model)
 ]
+
+
 
 CharactersValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -641,38 +731,38 @@ CharactersValidationBehaviorPageApp >> update: msg model: model [
             next := next at: #isPickerOpen putImmutable: false.
             self applyValidation: next
         ].
-        #closeCharacterTypePicker -> [
-            model at: #isPickerOpen putImmutable: false
-        ].
+        #closeCharacterTypePicker -> [ model at: #isPickerOpen putImmutable: false ].
         #setMinCount -> [
             (((msg at: #value) asString) = ((model at: #minCount) asString)) ifTrue: [ ^ model ].
-            next := model at: #minCount putImmutable: (msg at: #value) asString.
+            next := model at: #minCount putImmutable: ((msg at: #value) asString).
             self applyValidation: next
         ].
         #setMaxCount -> [
             (((msg at: #value) asString) = ((model at: #maxCount) asString)) ifTrue: [ ^ model ].
-            next := model at: #maxCount putImmutable: (msg at: #value) asString.
+            next := model at: #maxCount putImmutable: ((msg at: #value) asString).
             self applyValidation: next
         ].
         #setInputText -> [
             (((msg at: #value) asString) = ((model at: #inputText) asString)) ifTrue: [ ^ model ].
-            next := model at: #inputText putImmutable: (msg at: #value) asString.
+            next := model at: #inputText putImmutable: ((msg at: #value) asString).
             self applyValidation: next
         ].
         #setVisualStateInput -> [
             (((msg at: #value) asString) = ((model at: #visualStateInput) asString)) ifTrue: [ ^ model ].
-            next := model at: #visualStateInput putImmutable: (msg at: #value) asString.
+            next := model at: #visualStateInput putImmutable: ((msg at: #value) asString).
             self applyValidation: next
         ].
         #behavior_CharactersValidationBehavior -> [
             ((msg at: #value) == nil) ifTrue: [ ^ model ].
             (((msg at: #value) asString) = ((model at: #inputText) asString)) ifTrue: [ ^ model ].
-            next := model at: #inputText putImmutable: (msg at: #value) asString.
+            next := model at: #inputText putImmutable: ((msg at: #value) asString).
             self applyValidation: next
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 CharactersValidationBehaviorPageApp >> tintForState: state [
     <protocol: 'ui-views'>
@@ -682,6 +772,8 @@ CharactersValidationBehaviorPageApp >> tintForState: state [
         #_ -> [ '#1C1C1E' ]
     }
 ]
+
+
 
 CharactersValidationBehaviorPageApp >> characterTypeSheet: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -700,7 +792,12 @@ CharactersValidationBehaviorPageApp >> characterTypeSheet: model dispatch: dispa
                     items: (model at: #characterTypes);
                     selectedItem: (model at: #pickerDraft);
                     spacing: 0;
-                    onSelect: [ :item | dispatch value: #{ #type -> #selectPickerDraft. #value -> item asString } ];
+                    onSelect: [ :item |
+                        dispatch value: #{
+                            #type -> #selectPickerDraft.
+                            #value -> (item asString)
+                        }
+                    ];
                     yourself);
                 yourself);
             add: (Button new
@@ -715,6 +812,8 @@ CharactersValidationBehaviorPageApp >> characterTypeSheet: model dispatch: dispa
             yourself);
         yourself
 ]
+
+
 
 CharactersValidationBehaviorPageApp >> formBody: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -734,37 +833,41 @@ CharactersValidationBehaviorPageApp >> formBody: model dispatch: dispatch [
             add: (VerticalStack new
                 spacing: 8;
                 alignment: #stretch;
-                add: (self
-                    settingsRow: 'CharacterType'
-                    field: (Card new
-                        padding: 12;
-                        cornerRadius: 8;
-                        backgroundColor: '#FFFFFF';
-                        onTap: [ dispatch value: #openCharacterTypePicker ];
-                        add: (Label new
-                            text: (model at: #characterType) asString;
-                            fontSize: 14;
-                            color: '#1C1C1E';
-                            yourself);
-                        yourself));
-                add: (self
-                    settingsRow: 'MinimumCharacterTypeCount'
-                    field: (TextField new
-                        text: (model at: #minCount) asString;
-                        backgroundColor: '#FFFFFF';
+                add: (self settingsRow: 'CharacterType' field: (Card new
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #openCharacterTypePicker ];
+                    add: (Label new
+                        text: ((model at: #characterType) asString);
                         fontSize: 14;
-                        foregroundColor: '#1C1C1E';
-                        onChange: [ :val | dispatch value: #{ #type -> #setMinCount. #value -> val } ];
-                        yourself));
-                add: (self
-                    settingsRow: 'MaximumCharacterTypeCount'
-                    field: (TextField new
-                        text: (model at: #maxCount) asString;
-                        backgroundColor: '#FFFFFF';
-                        fontSize: 14;
-                        foregroundColor: '#1C1C1E';
-                        onChange: [ :val | dispatch value: #{ #type -> #setMaxCount. #value -> val } ];
-                        yourself));
+                        color: '#1C1C1E';
+                        yourself);
+                    yourself));
+                add: (self settingsRow: 'MinimumCharacterTypeCount' field: (TextField new
+                    text: ((model at: #minCount) asString);
+                    backgroundColor: '#FFFFFF';
+                    fontSize: 14;
+                    foregroundColor: '#1C1C1E';
+                    onChange: [ :val |
+                        dispatch value: #{
+                            #type -> #setMinCount.
+                            #value -> val
+                        }
+                    ];
+                    yourself));
+                add: (self settingsRow: 'MaximumCharacterTypeCount' field: (TextField new
+                    text: ((model at: #maxCount) asString);
+                    backgroundColor: '#FFFFFF';
+                    fontSize: 14;
+                    foregroundColor: '#1C1C1E';
+                    onChange: [ :val |
+                        dispatch value: #{
+                            #type -> #setMaxCount.
+                            #value -> val
+                        }
+                    ];
+                    yourself));
                 yourself);
             add: (Label new
                 text: 'Type characters for validation behavior according to the settings you set upon.';
@@ -772,12 +875,17 @@ CharactersValidationBehaviorPageApp >> formBody: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (TextField new
-                text: (model at: #inputText) asString;
+                text: ((model at: #inputText) asString);
                 backgroundColor: '#FFFFFF';
                 placeholder: 'Type characters...';
                 fontSize: 14;
                 foregroundColor: entryTint;
-                onChange: [ :val | dispatch value: #{ #type -> #setInputText. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setInputText.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (Label new
                 text: 'The same but styling handled by visual state manager.';
@@ -785,17 +893,24 @@ CharactersValidationBehaviorPageApp >> formBody: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (TextField new
-                text: (model at: #visualStateInput) asString;
+                text: ((model at: #visualStateInput) asString);
                 backgroundColor: '#FFFFFF';
                 placeholder: 'Type characters...';
                 fontSize: 14;
                 foregroundColor: vsmTint;
                 color: vsmTint;
-                onChange: [ :val | dispatch value: #{ #type -> #setVisualStateInput. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setVisualStateInput.
+                        #value -> val
+                    }
+                ];
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 CharactersValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -812,6 +927,8 @@ CharactersValidationBehaviorPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI EmailValidationBehaviorPage.xaml + EmailValidationBehaviorViewModel"
 SmalltalkMVUApp subclass: #EmailValidationBehaviorPageApp
     instanceVariableNames: ''
@@ -827,6 +944,8 @@ EmailValidationBehaviorPageApp >> init [
     }
 ]
 
+
+
 EmailValidationBehaviorPageApp >> applyEmailValidation: model [
     <protocol: 'mvu-lifecycle'>
     | text valid next |
@@ -836,6 +955,8 @@ EmailValidationBehaviorPageApp >> applyEmailValidation: model [
     ^ next at: #status putImmutable: (valid ifTrue: [ 'Valid email' ] ifFalse: [ 'Invalid Email' ])
 ]
 
+
+
 EmailValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType next |
@@ -844,40 +965,67 @@ EmailValidationBehaviorPageApp >> update: msg model: model [
     ^ msgType match: #{
         #behavior_EmailValidationBehavior -> [
             (((msg at: #value) asString) = ((model at: #emailText) asString)) ifTrue: [ ^ model ].
-            next := model at: #emailText putImmutable: (msg at: #value) asString.
+            next := model at: #emailText putImmutable: ((msg at: #value) asString).
             self applyEmailValidation: next
         ].
         #_ -> [ model ]
     }
 ]
 
+
+
 EmailValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | tint errLabel |
     tint := ((model at: #isValid) == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ].
-    errLabel := ((model at: #isValid) == true)
-        ifTrue: [ Label new text: ''; fontSize: 25; yourself ]
-        ifFalse: [ Label new text: 'Invalid Email'; alignment: #start; fontSize: 25; color: #red; yourself ].
+    errLabel := ((model at: #isValid) == true) ifTrue: [
+        Label new
+            text: '';
+            fontSize: 25;
+            yourself
+    ] ifFalse: [
+        Label new
+            text: 'Invalid Email';
+            alignment: #start;
+            fontSize: 25;
+            color: #red;
+            yourself
+    ].
     ^ ScrollView new
         add: (VerticalStack new
             padding: 20;
             spacing: 24;
             alignment: #start;
-            add: (Label new text: 'The EmailValidationBehavior is a behavior that allows users to determine whether or not text input is a valid e-mail address.'; fontSize: 14; color: '#888888'; yourself);
-            add: (Label new text: 'Text color will change accordingly to the style that is configured when a invalid value (email address) is entered.'; fontSize: 14; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'The EmailValidationBehavior is a behavior that allows users to determine whether or not text input is a valid e-mail address.';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'Text color will change accordingly to the style that is configured when a invalid value (email address) is entered.';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
             add: (TextField new
-                text: (model at: #emailText) asString;
+                text: ((model at: #emailText) asString);
                 backgroundColor: #transparent;
                 alignment: #stretch;
                 placeholder: 'Email';
                 fontSize: 14;
                 foregroundColor: tint;
-                onChange: [ :val | dispatch value: #{ #type -> #behavior_EmailValidationBehavior. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #behavior_EmailValidationBehavior.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: errLabel;
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI EventToCommandBehaviorPage.xaml + EventToCommandBehaviorViewModel"
 SmalltalkMVUApp subclass: #EventToCommandBehaviorPageApp
@@ -886,10 +1034,10 @@ SmalltalkMVUApp subclass: #EventToCommandBehaviorPageApp
 
 EventToCommandBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #clickCount -> 0
-    }
+    ^ #{ #clickCount -> 0 }
 ]
+
+
 
 EventToCommandBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -897,24 +1045,34 @@ EventToCommandBehaviorPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #increment -> [
-            model at: #clickCount putImmutable: ((model at: #clickCount) + 1)
-        ].
-        #incrementWithArgs -> [
-            model at: #clickCount putImmutable: ((model at: #clickCount) + 1)
-        ].
+        #increment -> [ model at: #clickCount putImmutable: ((model at: #clickCount) + 1) ].
+        #incrementWithArgs -> [ model at: #clickCount putImmutable: ((model at: #clickCount) + 1) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 EventToCommandBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 20;
-            add: (Label new text: 'The EventToCommandBehavior is a behavior that allows the user to invoke an  ICommand through an event. It is designed to associate Commands to events exposed by controls that were not designed to support Commands. It allows you to map any arbitrary event on a control to a Command.'; fontSize: 14; color: '#888888'; yourself);
-            add: (Label new text: 'This sample demonstrates how to use EventToCommandBehavior. Both buttons observe their Clicked event: the first triggers IncrementCommand, the second triggers IncrementWithArgsCommand and passes the EventArgs.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: ((model at: #clickCount) asString, ' clicks'); fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new
+                text: 'The EventToCommandBehavior is a behavior that allows the user to invoke an  ICommand through an event. It is designed to associate Commands to events exposed by controls that were not designed to support Commands. It allows you to map any arbitrary event on a control to a Command.';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'This sample demonstrates how to use EventToCommandBehavior. Both buttons observe their Clicked event: the first triggers IncrementCommand, the second triggers IncrementWithArgsCommand and passes the EventArgs.';
+                fontSize: 14;
+                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                yourself);
+            add: (Label new
+                text: ((model at: #clickCount) asString , ' clicks');
+                fontSize: 14;
+                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                yourself);
             add: (Button new
                 text: 'Increment (No Args)';
                 padding: 14;
@@ -939,6 +1097,8 @@ EventToCommandBehaviorPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI IconTintColorBehaviorPage.xaml + IconTintColorBehaviorViewModel"
 SmalltalkMVUApp subclass: #IconTintColorBehaviorPageApp
     instanceVariableNames: ''
@@ -954,6 +1114,8 @@ IconTintColorBehaviorPageApp >> init [
         #status -> ''
     }
 ]
+
+
 
 IconTintColorBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -982,12 +1144,14 @@ IconTintColorBehaviorPageApp >> update: msg model: model [
             next at: #status putImmutable: label
         ].
         #handleButtonClicked -> [
-            next := model at: #buttonTintOn putImmutable: ((model at: #buttonTintOn) == true) not.
+            next := model at: #buttonTintOn putImmutable: (((model at: #buttonTintOn) == true) not).
             next at: #status putImmutable: (((next at: #buttonTintOn) == true) ifTrue: [ 'Button tint on' ] ifFalse: [ 'Button tint off' ])
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -1007,15 +1171,44 @@ IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 color: '#1C1C1E';
                 yourself);
-            add: (Label new text: 'Image control'; alignment: #center; fontSize: 18; bold; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Image control';
+                alignment: #center;
+                fontSize: 18;
+                bold;
+                color: '#1C1C1E';
+                yourself);
             add: (DockPanel new
                 equalChildren: true;
                 spacing: 8;
-                add: (Image new source: 'shield.png'; width: 56; height: 56; alignment: #center; yourself);
-                add: (Image new source: 'shield.png'; width: 56; height: 56; tintColor: '#FF0000'; alignment: #center; yourself);
-                add: (Image new source: 'shield.png'; width: 56; height: 56; tintColor: '#008000'; alignment: #center; yourself);
+                add: (Image new
+                    source: 'shield.png';
+                    width: 56;
+                    height: 56;
+                    alignment: #center;
+                    yourself);
+                add: (Image new
+                    source: 'shield.png';
+                    width: 56;
+                    height: 56;
+                    tintColor: '#FF0000';
+                    alignment: #center;
+                    yourself);
+                add: (Image new
+                    source: 'shield.png';
+                    width: 56;
+                    height: 56;
+                    tintColor: '#008000';
+                    alignment: #center;
+                    yourself);
                 yourself);
-            add: (Label new text: 'ImageButton control'; alignment: #center; fontSize: 18; bold; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'ImageButton control';
+                alignment: #center;
+                fontSize: 18;
+                bold;
+                color: '#1C1C1E';
+                yourself);
             "MAUI ImageButton row: col1 toggles its Source; col2 cycles shared TintColor (tints col1+col2 images)."
             add: (DockPanel new
                 equalChildren: true;
@@ -1023,7 +1216,8 @@ IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
                 add: (Button new
                     text: '';
                     imageSource: 'shield.png';
-                    imageWidth: 56; imageHeight: 56;
+                    imageWidth: 56;
+                    imageHeight: 56;
                     backgroundColor: #transparent;
                     borderThickness: 0;
                     padding: 6;
@@ -1032,7 +1226,8 @@ IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
                 add: (Button new
                     text: '';
                     imageSource: src;
-                    imageWidth: 56; imageHeight: 56;
+                    imageWidth: 56;
+                    imageHeight: 56;
                     tintColor: ((tint = '') ifTrue: [ nil ] ifFalse: [ tint ]);
                     backgroundColor: #transparent;
                     borderThickness: 0;
@@ -1043,7 +1238,8 @@ IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
                 add: (Button new
                     text: '';
                     imageSource: 'shield.png';
-                    imageWidth: 56; imageHeight: 56;
+                    imageWidth: 56;
+                    imageHeight: 56;
                     tintColor: ((tint = '') ifTrue: [ nil ] ifFalse: [ tint ]);
                     backgroundColor: #transparent;
                     borderThickness: 0;
@@ -1055,7 +1251,9 @@ IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
             add: (DockPanel new
                 equalChildren: true;
                 spacing: 8;
-                add: (Label new text: ''; yourself);
+                add: (Label new
+                    text: '';
+                    yourself);
                 add: (Label new
                     text: 'This ImageButton uses Bindings to change the ImageSource. Click it!';
                     alignment: #center;
@@ -1071,19 +1269,27 @@ IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
                     color: '#1C1C1E';
                     yourself);
                 yourself);
-            add: (Label new text: 'Image control with UriImageSource'; alignment: #center; fontSize: 18; bold; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Image control with UriImageSource';
+                alignment: #center;
+                fontSize: 18;
+                bold;
+                color: '#1C1C1E';
+                yourself);
             add: (DockPanel new
                 equalChildren: true;
                 spacing: 8;
                 add: (Image new
                     source: 'https://api.nuget.org/v3-flatcontainer/communitytoolkit.maui/9.0.1/icon';
-                    width: 60; height: 60;
+                    width: 60;
+                    height: 60;
                     tintColor: '#FF0000';
                     alignment: #center;
                     yourself);
                 add: (Image new
                     source: 'https://user-images.githubusercontent.com/13558917/137551073-ac8958bf-83e3-4ae3-8623-4db6dce49d02.png';
-                    width: 60; height: 60;
+                    width: 60;
+                    height: 60;
                     tintColor: '#008000';
                     alignment: #center;
                     yourself);
@@ -1095,7 +1301,13 @@ IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
                     color: '#1C1C1E';
                     yourself);
                 yourself);
-            add: (Label new text: 'Button with Image'; alignment: #center; fontSize: 18; bold; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Button with Image';
+                alignment: #center;
+                fontSize: 18;
+                bold;
+                color: '#1C1C1E';
+                yourself);
             add: (Button new
                 text: 'Button with Image';
                 imageSource: 'https://api.nuget.org/v3-flatcontainer/communitytoolkit.maui/9.0.1/icon';
@@ -1121,6 +1333,8 @@ IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI MaskedBehaviorPage.xaml + MaskedBehaviorViewModel"
 SmalltalkMVUApp subclass: #MaskedBehaviorPageApp
     instanceVariableNames: ''
@@ -1141,17 +1355,18 @@ MaskedBehaviorPageApp >> init [
     }
 ]
 
+
+
 MaskedBehaviorPageApp >> setMasked: key mask: maskString unmasked: ch msg: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | raw masked |
     raw := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
-    masked := (ch asString size = 0)
-        ifTrue: [ raw applyInputMask: maskString ]
-        ifFalse: [ raw applyInputMask: maskString unmaskedCharacter: ch ].
+    masked := (ch asString size = 0) ifTrue: [ raw applyInputMask: maskString ] ifFalse: [ raw applyInputMask: maskString unmaskedCharacter: ch ].
     (masked = ((model at: key) asString)) ifTrue: [ ^ model ].
-    ^ (model at: key putImmutable: masked)
-        at: #status putImmutable: ('Masked: ' , masked)
+    ^ (model at: key putImmutable: masked) at: #status putImmutable: ('Masked: ' , masked)
 ]
+
+
 
 MaskedBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -1159,19 +1374,33 @@ MaskedBehaviorPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setSortXx -> [ self setMasked: #sortXx mask: 'XX-XX-XX' unmasked: 'X' msg: msg model: model ].
-        #setSortAa -> [ self setMasked: #sortAa mask: 'AA-AA-AA' unmasked: 'A' msg: msg model: model ].
-        #setCard -> [ self setMasked: #card mask: 'XXXX XXXX XXXX XXXX' unmasked: 'X' msg: msg model: model ].
-        #setDate -> [ self setMasked: #date mask: 'XX/XX/XXXX' unmasked: 'X' msg: msg model: model ].
+        #setSortXx -> [
+            self setMasked: #sortXx mask: 'XX-XX-XX' unmasked: 'X' msg: msg model: model
+        ].
+        #setSortAa -> [
+            self setMasked: #sortAa mask: 'AA-AA-AA' unmasked: 'A' msg: msg model: model
+        ].
+        #setCard -> [
+            self setMasked: #card mask: 'XXXX XXXX XXXX XXXX' unmasked: 'X' msg: msg model: model
+        ].
+        #setDate -> [
+            self setMasked: #date mask: 'XX/XX/XXXX' unmasked: 'X' msg: msg model: model
+        ].
         #setTime -> [ self setMasked: #time mask: 'XX:XX' unmasked: 'X' msg: msg model: model ].
-        #setSsn -> [ self setMasked: #ssn mask: 'XXX-XX-XXXX' unmasked: 'X' msg: msg model: model ].
-        #setPhone -> [ self setMasked: #phone mask: '(XXX) XXX-XXXX' unmasked: 'X' msg: msg model: model ].
+        #setSsn -> [
+            self setMasked: #ssn mask: 'XXX-XX-XXXX' unmasked: 'X' msg: msg model: model
+        ].
+        #setPhone -> [
+            self setMasked: #phone mask: '(XXX) XXX-XXXX' unmasked: 'X' msg: msg model: model
+        ].
         #behavior_MaskedBehavior -> [
             self setMasked: #sortXx mask: 'XX-XX-XX' unmasked: 'X' msg: msg model: model
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 MaskedBehaviorPageApp >> exampleLabel: text [
     <protocol: 'ui-views'>
@@ -1184,17 +1413,26 @@ MaskedBehaviorPageApp >> exampleLabel: text [
         yourself
 ]
 
+
+
 MaskedBehaviorPageApp >> maskedEntry: textKey placeholder: ph model: model dispatch: dispatch msg: msgType [
     <protocol: 'ui-views'>
     ^ TextField new
-        text: (model at: textKey) asString;
+        text: ((model at: textKey) asString);
         placeholder: ph;
         backgroundColor: '#FFFFFF';
         fontSize: 14;
         foregroundColor: '#1C1C1E';
-        onChange: [ :val | dispatch value: #{ #type -> msgType. #value -> val } ];
+        onChange: [ :val |
+            dispatch value: #{
+                #type -> msgType.
+                #value -> val
+            }
+        ];
         yourself
 ]
+
+
 
 MaskedBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -1226,6 +1464,8 @@ MaskedBehaviorPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI MaxLengthReachedBehaviorPage.xaml + MaxLengthReachedBehaviorViewModel"
 SmalltalkMVUApp subclass: #MaxLengthReachedBehaviorPageApp
     instanceVariableNames: ''
@@ -1242,6 +1482,8 @@ MaxLengthReachedBehaviorPageApp >> init [
     }
 ]
 
+
+
 MaxLengthReachedBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -1251,8 +1493,8 @@ MaxLengthReachedBehaviorPageApp >> update: msg model: model [
         #maxLengthReached -> [
             | next line text |
             text := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
-            line := 'MaxLength reached with value: ' , text , '.'.
-            next := model at: #commandExecutionText putImmutable: (line , ' ' , (model at: #commandExecutionText) asString).
+            line := ('MaxLength reached with value: ' , text) , '.'.
+            next := model at: #commandExecutionText putImmutable: ((line , ' ') , ((model at: #commandExecutionText) asString)).
             next at: #status putImmutable: 'MaxLengthReached'
         ].
         #behavior_MaxLengthReachedBehavior -> [
@@ -1265,70 +1507,124 @@ MaxLengthReachedBehaviorPageApp >> update: msg model: model [
             n := ((model at: #maxLength) asNumber asInteger) + 1.
             (n > 40) ifTrue: [ n := 40 ].
             next := model at: #maxLength putImmutable: n.
-            next at: #status putImmutable: ('MaxLength ' , n asString)
+            next at: #status putImmutable: ('MaxLength ' , (n asString))
         ].
         #decMaxLength -> [
             | next n |
             n := ((model at: #maxLength) asNumber asInteger) - 1.
             (n < 1) ifTrue: [ n := 1 ].
             next := model at: #maxLength putImmutable: n.
-            next at: #status putImmutable: ('MaxLength ' , n asString)
+            next at: #status putImmutable: ('MaxLength ' , (n asString))
         ].
-        #setShouldDismissKeyboard -> [
-            model at: #shouldDismissKeyboard putImmutable: (msg at: #value)
-        ].
+        #setShouldDismissKeyboard -> [ model at: #shouldDismissKeyboard putImmutable: (msg at: #value) ].
         #setValue -> [
             | next text max |
             text := (msg at: #value) asString.
             max := (model at: #maxLength) asNumber asInteger.
             next := model at: #value putImmutable: text.
             (text size >= max) ifTrue: [
-                next := next at: #commandExecutionText putImmutable: (('MaxLength reached with value: ' , text , '. ') , (model at: #commandExecutionText) asString).
+                next := next at: #commandExecutionText putImmutable: ((('MaxLength reached with value: ' , text) , '. ') , ((model at: #commandExecutionText) asString)).
                 ^ next at: #status putImmutable: 'MaxLengthReached'
             ].
-            next at: #status putImmutable: ('Length ' , (text size) asString)
+            next at: #status putImmutable: ('Length ' , ((text size) asString))
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 MaxLengthReachedBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 20;
-            add: (Label new text: 'The MaxLengthReachedBehavior is a behavior that allows the user to trigger an action when a user has reached the maximum length allowed on an InputView. It can either trigger a ICommand or an event depending on the user''s preferred scenario.'; fontSize: 14; color: '#888888'; yourself);
-            add: (Label new text: 'When the MaxLength on an Entry field has been reached, any configured EventHandler gets invoked and a Command gets Executed.'; padding: 20; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new
+                text: 'The MaxLengthReachedBehavior is a behavior that allows the user to trigger an action when a user has reached the maximum length allowed on an InputView. It can either trigger a ICommand or an event depending on the user''s preferred scenario.';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'When the MaxLength on an Entry field has been reached, any configured EventHandler gets invoked and a Command gets Executed.';
+                padding: 20;
+                fontSize: 14;
+                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                yourself);
             add: (Card new
                 padding: 20;
                 add: (VerticalStack new
                     spacing: 24;
                     add: (HorizontalStack new
                         spacing: 8;
-                        add: (Label new text: ('MaxLength setting on Entry field: ' , (model at: #maxLength) asString); alignment: #end; fontSize: 14; color: '#1C1C1E'; yourself);
+                        add: (Label new
+                            text: ('MaxLength setting on Entry field: ' , ((model at: #maxLength) asString));
+                            alignment: #end;
+                            fontSize: 14;
+                            color: '#1C1C1E';
+                            yourself);
                         add: (HorizontalStack new
                             spacing: 8;
-                            add: (Button new text: '−'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #decMaxLength ]; yourself);
-                            add: (Label new text: (model at: #maxLength) asString; yourself);
-                            add: (Button new text: '+'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #incMaxLength ]; yourself);
+                            add: (Button new
+                                text: '−';
+                                padding: 8;
+                                cornerRadius: 6;
+                                backgroundColor: '#1976D2';
+                                foregroundColor: '#FFFFFF';
+                                onTap: [ dispatch value: #decMaxLength ];
+                                yourself);
+                            add: (Label new
+                                text: ((model at: #maxLength) asString);
+                                yourself);
+                            add: (Button new
+                                text: '+';
+                                padding: 8;
+                                cornerRadius: 6;
+                                backgroundColor: '#1976D2';
+                                foregroundColor: '#FFFFFF';
+                                onTap: [ dispatch value: #incMaxLength ];
+                                yourself);
                             yourself);
                         yourself);
                     add: (HorizontalStack new
                         spacing: 8;
-                        add: (Label new text: 'Should dismiss keyboard automatically'; alignment: #end; fontSize: 14; color: '#1C1C1E'; yourself);
-                        add: (Switch new isOn: (model at: #shouldDismissKeyboard); alignment: #start; onChange: [ :val | dispatch value: #{ #type -> #setShouldDismissKeyboard. #value -> val } ]; yourself);
+                        add: (Label new
+                            text: 'Should dismiss keyboard automatically';
+                            alignment: #end;
+                            fontSize: 14;
+                            color: '#1C1C1E';
+                            yourself);
+                        add: (Switch new
+                            isOn: (model at: #shouldDismissKeyboard);
+                            alignment: #start;
+                            onChange: [ :val |
+                                dispatch value: #{
+                                    #type -> #setShouldDismissKeyboard.
+                                    #value -> val
+                                }
+                            ];
+                            yourself);
                         yourself);
                     yourself);
                 yourself);
-            add: (Label new text: 'When the MaxLength of the first Entry has been reached, the focus will be set to the next Entry field.'; padding: 20; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new
+                text: 'When the MaxLength of the first Entry has been reached, the focus will be set to the next Entry field.';
+                padding: 20;
+                fontSize: 14;
+                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                yourself);
             add: (TextField new
                 padding: 20;
-                text: (model at: #value) asString;
+                text: ((model at: #value) asString);
                 backgroundColor: '#FAFAFA';
                 placeholder: 'Start typing until MaxLength is reached...';
                 fontSize: 14;
                 foregroundColor: '#000000';
-                onChange: [ :val | dispatch value: #{ #type -> #setValue. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setValue.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (TextField new
                 padding: 20;
@@ -1337,12 +1633,29 @@ MaxLengthReachedBehaviorPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#000000';
                 yourself);
-            add: (Label new text: 'When the MaxLength of this Entry is reached, a Command is executed. Below are all Command executions shown.'; padding: 20; fontSize: 14; color: '#1C1C1E'; yourself);
-            add: (Label new text: (model at: #commandExecutionText) asString; padding: 20; fontSize: 14; color: '#1C1C1E'; yourself);
-            add: (Label new text: (model at: #status) asString; padding: 20; fontSize: 14; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'When the MaxLength of this Entry is reached, a Command is executed. Below are all Command executions shown.';
+                padding: 20;
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: ((model at: #commandExecutionText) asString);
+                padding: 20;
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                padding: 20;
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI MultiValidationBehaviorPage.xaml + MultiValidationBehaviorViewModel"
 SmalltalkMVUApp subclass: #MultiValidationBehaviorPageApp
@@ -1366,6 +1679,8 @@ MultiValidationBehaviorPageApp >> init [
     }
 ]
 
+
+
 MultiValidationBehaviorPageApp >> numberError: text [
     <protocol: 'mvu-lifecycle'>
     "MAUI Errors[0]: NaN, then Min: -10, then Max: 5."
@@ -1378,6 +1693,8 @@ MultiValidationBehaviorPageApp >> numberError: text [
     ^ ''
 ]
 
+
+
 MultiValidationBehaviorPageApp >> applyNumber: model [
     <protocol: 'mvu-lifecycle'>
     | text err next |
@@ -1386,6 +1703,8 @@ MultiValidationBehaviorPageApp >> applyNumber: model [
     next := model at: #errors0 putImmutable: err.
     ^ next at: #numberValid putImmutable: ((text size = 0) ifTrue: [ false ] ifFalse: [ err = '' ])
 ]
+
+
 
 MultiValidationBehaviorPageApp >> applyPassword: model [
     <protocol: 'mvu-lifecycle'>
@@ -1403,6 +1722,8 @@ MultiValidationBehaviorPageApp >> applyPassword: model [
     ^ next at: #passwordValid putImmutable: allOk
 ]
 
+
+
 MultiValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType next |
@@ -1411,13 +1732,13 @@ MultiValidationBehaviorPageApp >> update: msg model: model [
     ^ msgType match: #{
         #setNumberText -> [
             (((msg at: #value) asString) = ((model at: #numberText) asString)) ifTrue: [ ^ model ].
-            next := model at: #numberText putImmutable: (msg at: #value) asString.
+            next := model at: #numberText putImmutable: ((msg at: #value) asString).
             next := self applyNumber: next.
             next at: #status putImmutable: (((next at: #errors0) asString size = 0) ifTrue: [ 'Number ok' ] ifFalse: [ (next at: #errors0) asString ])
         ].
         #setPasswordText -> [
             (((msg at: #value) asString) = ((model at: #passwordText) asString)) ifTrue: [ ^ model ].
-            next := model at: #passwordText putImmutable: (msg at: #value) asString.
+            next := model at: #passwordText putImmutable: ((msg at: #value) asString).
             next := self applyPassword: next.
             next at: #status putImmutable: (((next at: #passwordValid) == true) ifTrue: [ 'Password valid' ] ifFalse: [ 'Password invalid' ])
         ].
@@ -1429,27 +1750,31 @@ MultiValidationBehaviorPageApp >> update: msg model: model [
     }
 ]
 
+
+
 MultiValidationBehaviorPageApp >> boolLabel: flag text: suffix [
     <protocol: 'ui-views'>
     | ok color |
     ok := flag == true.
     color := ok ifTrue: [ '#1C1C1E' ] ifFalse: [ '#CD5C5C' ].
     ^ Label new
-        text: ((ok ifTrue: [ 'True' ] ifFalse: [ 'False' ]) , ' : ' , suffix);
+        text: (((ok ifTrue: [ 'True' ] ifFalse: [ 'False' ]) , ' : ') , suffix);
         fontSize: 14;
         color: color;
         yourself
 ]
 
+
+
 MultiValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | numTint pwdTint |
-    numTint := ((model at: #numberText) asString size = 0)
-        ifTrue: [ '#1C1C1E' ]
-        ifFalse: [ (((model at: #numberValid) == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ]) ].
-    pwdTint := ((model at: #passwordText) asString size = 0)
-        ifTrue: [ '#1C1C1E' ]
-        ifFalse: [ (((model at: #passwordValid) == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ]) ].
+    numTint := ((model at: #numberText) asString size = 0) ifTrue: [ '#1C1C1E' ] ifFalse: [
+        (((model at: #numberValid) == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ])
+    ].
+    pwdTint := ((model at: #passwordText) asString size = 0) ifTrue: [ '#1C1C1E' ] ifFalse: [
+        (((model at: #passwordValid) == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ])
+    ].
     ^ ScrollView new
         add: (VerticalStack new
             padding: 20;
@@ -1460,30 +1785,48 @@ MultiValidationBehaviorPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 color: '#888888';
                 yourself);
-            add: (Label new text: 'Number validation : -10 to 5'; fontSize: 14; color: '#888888'; yourself);
+            add: (Label new
+                text: 'Number validation : -10 to 5';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
             add: (TextField new
-                text: (model at: #numberText) asString;
+                text: ((model at: #numberText) asString);
                 placeholder: 'Number';
                 backgroundColor: '#FFFFFF';
                 fontSize: 14;
                 foregroundColor: numTint;
-                onChange: [ :val | dispatch value: #{ #type -> #setNumberText. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setNumberText.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (Label new
-                text: (model at: #errors0) asString;
+                text: ((model at: #errors0) asString);
                 height: 30;
                 fontSize: 14;
                 color: '#CD5C5C';
                 yourself);
-            add: (Label new text: 'Password validation'; fontSize: 14; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Password validation';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
             add: (TextField new
-                text: (model at: #passwordText) asString;
+                text: ((model at: #passwordText) asString);
                 placeholder: 'Password';
                 isPassword: true;
                 backgroundColor: '#FFFFFF';
                 fontSize: 14;
                 foregroundColor: pwdTint;
-                onChange: [ :val | dispatch value: #{ #type -> #setPasswordText. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setPasswordText.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (VerticalStack new
                 spacing: 0;
@@ -1495,6 +1838,8 @@ MultiValidationBehaviorPageApp >> view: model dispatch: dispatch [
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI NumericValidationBehaviorPage.xaml + NumericValidationBehaviorViewModel"
 SmalltalkMVUApp subclass: #NumericValidationBehaviorPageApp
@@ -1513,6 +1858,8 @@ NumericValidationBehaviorPageApp >> init [
     }
 ]
 
+
+
 NumericValidationBehaviorPageApp >> isValidNumber: text min: min max: max maxDecimals: maxDec interval: intervalOrNil [
     <protocol: 'mvu-lifecycle'>
     "Mirrors NumericValidationBehavior ValidateAsync (trim, parse, range, decimals, interval)."
@@ -1526,11 +1873,11 @@ NumericValidationBehaviorPageApp >> isValidNumber: text min: min max: max maxDec
         places := (text asString) decimalPlaceCount.
         (places > maxDec) ifTrue: [ ^ false ]
     ].
-    (intervalOrNil == nil) ifFalse: [
-        ((n isMultipleOf: intervalOrNil) == true) ifFalse: [ ^ false ]
-    ].
+    (intervalOrNil == nil) ifFalse: [ ((n isMultipleOf: intervalOrNil) == true) ifFalse: [ ^ false ] ].
     ^ true
 ]
+
+
 
 NumericValidationBehaviorPageApp >> applyNumber: model [
     <protocol: 'mvu-lifecycle'>
@@ -1540,6 +1887,8 @@ NumericValidationBehaviorPageApp >> applyNumber: model [
     ^ model at: #numberValid putImmutable: valid
 ]
 
+
+
 NumericValidationBehaviorPageApp >> applyInterval: model [
     <protocol: 'mvu-lifecycle'>
     | text valid |
@@ -1548,11 +1897,15 @@ NumericValidationBehaviorPageApp >> applyInterval: model [
     ^ model at: #intervalValid putImmutable: valid
 ]
 
+
+
 NumericValidationBehaviorPageApp >> tintFor: text valid: validFlag [
     <protocol: 'ui-views'>
     (((text asString) size) = 0) ifTrue: [ ^ '#1C1C1E' ].
     ^ ((validFlag == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ])
 ]
+
+
 
 NumericValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -1562,13 +1915,13 @@ NumericValidationBehaviorPageApp >> update: msg model: model [
     ^ msgType match: #{
         #setNumberText -> [
             (((msg at: #value) asString) = ((model at: #numberText) asString)) ifTrue: [ ^ model ].
-            next := model at: #numberText putImmutable: (msg at: #value) asString.
+            next := model at: #numberText putImmutable: ((msg at: #value) asString).
             next := self applyNumber: next.
             next at: #status putImmutable: (((next at: #numberValid) == true) ifTrue: [ 'Valid number' ] ifFalse: [ 'Invalid number' ])
         ].
         #setIntervalText -> [
             (((msg at: #value) asString) = ((model at: #intervalText) asString)) ifTrue: [ ^ model ].
-            next := model at: #intervalText putImmutable: (msg at: #value) asString.
+            next := model at: #intervalText putImmutable: ((msg at: #value) asString).
             next := self applyInterval: next.
             next at: #status putImmutable: (((next at: #intervalValid) == true) ifTrue: [ 'Valid multiple of 5' ] ifFalse: [ 'Invalid multiple' ])
         ].
@@ -1585,6 +1938,8 @@ NumericValidationBehaviorPageApp >> update: msg model: model [
         #_ -> [ model ]
     }
 ]
+
+
 
 NumericValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -1607,12 +1962,17 @@ NumericValidationBehaviorPageApp >> view: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (TextField new
-                text: (model at: #numberText) asString;
+                text: ((model at: #numberText) asString);
                 placeholder: 'Number';
                 backgroundColor: '#FFFFFF';
                 fontSize: 14;
                 foregroundColor: numTint;
-                onChange: [ :val | dispatch value: #{ #type -> #setNumberText. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setNumberText.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (Button new
                 text: 'Set Entry Value To Null';
@@ -1635,16 +1995,23 @@ NumericValidationBehaviorPageApp >> view: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (TextField new
-                text: (model at: #intervalText) asString;
+                text: ((model at: #intervalText) asString);
                 placeholder: 'Multiple of 5';
                 backgroundColor: '#FFFFFF';
                 fontSize: 14;
                 foregroundColor: intTint;
-                onChange: [ :val | dispatch value: #{ #type -> #setIntervalText. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setIntervalText.
+                        #value -> val
+                    }
+                ];
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI ProgressBarAnimationBehaviorPage.xaml + ProgressBarAnimationBehaviorViewModel"
 SmalltalkMVUApp subclass: #ProgressBarAnimationBehaviorPageApp
@@ -1662,11 +2029,18 @@ ProgressBarAnimationBehaviorPageApp >> init [
     }
 ]
 
+
+
 ProgressBarAnimationBehaviorPageApp >> sampleDelay: ms key: key msg: inner [
     <protocol: 'mvu-lifecycle'>
     "AppShell forwards timed msgs through #sampleMsg."
-    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+    ^ Cmd delay: ms key: key msg: #{
+        #type -> #sampleMsg.
+        #msg -> inner
+    }
 ]
+
+
 
 ProgressBarAnimationBehaviorPageApp >> beginProgress: target model: model status: statusText [
     <protocol: 'mvu-lifecycle'>
@@ -1678,6 +2052,8 @@ ProgressBarAnimationBehaviorPageApp >> beginProgress: target model: model status
     ^ next withCmd: (self sampleDelay: 16 key: #progressAnim msg: #tickProgress)
 ]
 
+
+
 ProgressBarAnimationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType step from target shown next |
@@ -1685,34 +2061,26 @@ ProgressBarAnimationBehaviorPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #sampleMsg -> [ self update: (msg at: #msg) model: model ].
-        #setTo0 -> [
-            self beginProgress: 0.0 model: model status: 'Progress set to 0'
-        ].
-        #setTo50 -> [
-            self beginProgress: 0.5 model: model status: 'Progress set to 50'
-        ].
-        #setTo100 -> [
-            self beginProgress: 1.0 model: model status: 'Progress set to 100'
-        ].
+        #setTo0 -> [ self beginProgress: 0.0 model: model status: 'Progress set to 0' ].
+        #setTo50 -> [ self beginProgress: 0.5 model: model status: 'Progress set to 50' ].
+        #setTo100 -> [ self beginProgress: 1.0 model: model status: 'Progress set to 100' ].
         #tickProgress -> [
             step := (model at: #progressStep) + 1.
             from := model at: #progressFrom.
             target := model at: #progressTarget.
-            shown := (step >= 16)
-                ifTrue: [ target ]
-                ifFalse: [ from + ((target - from) * (step / 16.0)) ].
+            shown := (step >= 16) ifTrue: [ target ] ifFalse: [ from + ((target - from) * (step / 16.0)) ].
             next := model at: #progress putImmutable: shown.
             next := next at: #progressStep putImmutable: step.
-            (step >= 16)
-                ifTrue: [ next ]
-                ifFalse: [ next withCmd: (self sampleDelay: 16 key: #progressAnim msg: #tickProgress) ]
+            (step >= 16) ifTrue: [ next ] ifFalse: [
+                next withCmd: (self sampleDelay: 16 key: #progressAnim msg: #tickProgress)
+            ]
         ].
-        #behavior_ProgressBarAnimationBehavior -> [
-            model at: #status putImmutable: 'ProgressBarAnimationBehavior validated'
-        ].
+        #behavior_ProgressBarAnimationBehavior -> [ model at: #status putImmutable: 'ProgressBarAnimationBehavior validated' ].
         #_ -> [ model ]
     }
 ]
+
+
 
 ProgressBarAnimationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -1720,7 +2088,11 @@ ProgressBarAnimationBehaviorPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             padding: 20;
             spacing: 50;
-            add: (Label new text: 'The ProgressBarAnimationBehavior is a behavior that behavior that animates a ProgressBar'; fontSize: 14; color: '#888888'; yourself);
+            add: (Label new
+                text: 'The ProgressBarAnimationBehavior is a behavior that behavior that animates a ProgressBar';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
             add: (ProgressBar new
                 progress: (model at: #progress);
                 height: 12;
@@ -1760,6 +2132,8 @@ ProgressBarAnimationBehaviorPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI RequiredStringValidationBehaviorPage.xaml + RequiredStringValidationBehaviorViewModel"
 SmalltalkMVUApp subclass: #RequiredStringValidationBehaviorPageApp
     instanceVariableNames: ''
@@ -1777,11 +2151,15 @@ RequiredStringValidationBehaviorPageApp >> init [
     }
 ]
 
+
+
 RequiredStringValidationBehaviorPageApp >> tintFor: text valid: validFlag [
     <protocol: 'ui-views'>
     (((text asString) size) = 0) ifTrue: [ ^ '#1C1C1E' ].
     ^ ((validFlag == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ])
 ]
+
+
 
 RequiredStringValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -1816,6 +2194,8 @@ RequiredStringValidationBehaviorPageApp >> update: msg model: model [
     }
 ]
 
+
+
 RequiredStringValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | exactTint subTint |
@@ -1837,24 +2217,36 @@ RequiredStringValidationBehaviorPageApp >> view: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (TextField new
-                text: (model at: #exactText) asString;
+                text: ((model at: #exactText) asString);
                 placeholder: 'Required String: 123. Exact match';
                 backgroundColor: '#FFFFFF';
                 fontSize: 14;
                 foregroundColor: exactTint;
-                onChange: [ :val | dispatch value: #{ #type -> #setExactText. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setExactText.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (TextField new
-                text: (model at: #substringText) asString;
+                text: ((model at: #substringText) asString);
                 placeholder: 'Required substring: 123';
                 backgroundColor: '#FFFFFF';
                 fontSize: 14;
                 foregroundColor: subTint;
-                onChange: [ :val | dispatch value: #{ #type -> #setSubstringText. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setSubstringText.
+                        #value -> val
+                    }
+                ];
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI SelectAllTextBehaviorPage.xaml + SelectAllTextBehaviorViewModel"
 SmalltalkMVUApp subclass: #SelectAllTextBehaviorPageApp
@@ -1863,20 +2255,24 @@ SmalltalkMVUApp subclass: #SelectAllTextBehaviorPageApp
 
 SelectAllTextBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #status -> ''
-    }
+    ^ #{ #status -> '' }
 ]
+
+
 
 SelectAllTextBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     ^ model
 ]
 
+
+
 SelectAllTextBehaviorPageApp >> lorem [
     <protocol: 'ui-views'>
     ^ 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.'
 ]
+
+
 
 SelectAllTextBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -1892,8 +2288,18 @@ SelectAllTextBehaviorPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 color: '#1C1C1E';
                 yourself);
-            add: (Label new text: 'Entry without the Behavior'; fontSize: 14; bold; color: '#1C1C1E'; yourself);
-            add: (Label new text: 'When focused no text will be selected'; fontSize: 14; italic; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Entry without the Behavior';
+                fontSize: 14;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: 'When focused no text will be selected';
+                fontSize: 14;
+                italic;
+                color: '#1C1C1E';
+                yourself);
             add: (Card new
                 backgroundColor: '#ecf0f9';
                 padding: 8;
@@ -1904,8 +2310,18 @@ SelectAllTextBehaviorPageApp >> view: model dispatch: dispatch [
                     foregroundColor: '#000000';
                     yourself);
                 yourself);
-            add: (Label new text: 'Entry with the Behavior'; fontSize: 14; bold; color: '#1C1C1E'; yourself);
-            add: (Label new text: 'When focused all text will be selected'; fontSize: 14; italic; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Entry with the Behavior';
+                fontSize: 14;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: 'When focused all text will be selected';
+                fontSize: 14;
+                italic;
+                color: '#1C1C1E';
+                yourself);
             add: (Card new
                 backgroundColor: '#ecf0f9';
                 padding: 8;
@@ -1917,26 +2333,46 @@ SelectAllTextBehaviorPageApp >> view: model dispatch: dispatch [
                     selectAllOnFocus: true;
                     yourself);
                 yourself);
-            add: (Label new text: 'Editor without the Behavior'; fontSize: 14; bold; color: '#1C1C1E'; yourself);
-            add: (Label new text: 'When focused no text will be selected'; fontSize: 14; italic; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Editor without the Behavior';
+                fontSize: 14;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: 'When focused no text will be selected';
+                fontSize: 14;
+                italic;
+                color: '#1C1C1E';
+                yourself);
             add: (Card new
                 backgroundColor: '#ecf0f9';
                 padding: 8;
                 add: (TextField new
-                    text: self lorem;
+                    text: (self lorem);
                     multiline: true;
                     backgroundColor: '#FAFAFA';
                     fontSize: 14;
                     foregroundColor: '#000000';
                     yourself);
                 yourself);
-            add: (Label new text: 'Editor with the Behavior'; fontSize: 14; bold; color: '#1C1C1E'; yourself);
-            add: (Label new text: 'When focused all text will be selected'; fontSize: 14; italic; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Editor with the Behavior';
+                fontSize: 14;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: 'When focused all text will be selected';
+                fontSize: 14;
+                italic;
+                color: '#1C1C1E';
+                yourself);
             add: (Card new
                 backgroundColor: '#ecf0f9';
                 padding: 8;
                 add: (TextField new
-                    text: self lorem;
+                    text: (self lorem);
                     multiline: true;
                     selectAllOnFocus: true;
                     backgroundColor: '#FAFAFA';
@@ -1948,6 +2384,8 @@ SelectAllTextBehaviorPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI SetFocusOnEntryCompletedBehaviorPage.xaml + SetFocusOnEntryCompletedBehaviorViewModel"
 SmalltalkMVUApp subclass: #SetFocusOnEntryCompletedBehaviorPageApp
     instanceVariableNames: ''
@@ -1956,15 +2394,17 @@ SmalltalkMVUApp subclass: #SetFocusOnEntryCompletedBehaviorPageApp
 SetFocusOnEntryCompletedBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     "MAUI SetFocusOnEntryCompleted — Entry1→2→3→4 via Completed / Return."
-    ^ #{
-        #status -> ''
-    }
+    ^ #{ #status -> '' }
 ]
+
+
 
 SetFocusOnEntryCompletedBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     ^ model
 ]
+
+
 
 SetFocusOnEntryCompletedBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -2009,16 +2449,18 @@ SetFocusOnEntryCompletedBehaviorPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI OverflowingTitleViewPage.xaml + OverflowingTitleViewPageViewModel"
 SmalltalkMVUApp subclass: #OverflowingTitleViewPageApp
     instanceVariableNames: ''
     classVariableNames: ''.
 
 OverflowingTitleViewPageApp >> init [
-    ^ #{
-        #status -> ''
-    }
+    ^ #{ #status -> '' }
 ]
+
+
 
 OverflowingTitleViewPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -2026,12 +2468,12 @@ OverflowingTitleViewPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #backButtonClicked -> [
-            model at: #status putImmutable: 'back'
-        ].
+        #backButtonClicked -> [ model at: #status putImmutable: 'back' ].
         #_ -> [ model ]
     }
 ]
+
+
 
 OverflowingTitleViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -2039,16 +2481,33 @@ OverflowingTitleViewPageApp >> view: model dispatch: dispatch [
         spacing: 8;
         add: (VerticalStack new
             spacing: 8;
-            add: (Label new text: 'TITLE VIEW'; alignment: #center; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new
+                text: 'TITLE VIEW';
+                alignment: #center;
+                fontSize: 14;
+                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                yourself);
             yourself);
         add: (VerticalStack new
             spacing: 8;
-            add: (Label new text: 'Top line'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new
+                text: 'Top line';
+                fontSize: 14;
+                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                yourself);
             add: (VerticalStack new
                 padding: 30;
                 spacing: 25;
-                add: (Image new source: 'dotnet_bot.png'; height: 185; aspectFit; yourself);
-                add: (Label new text: 'Hello, World!'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+                add: (Image new
+                    source: 'dotnet_bot.png';
+                    height: 185;
+                    aspectFit;
+                    yourself);
+                add: (Label new
+                    text: 'Hello, World!';
+                    fontSize: 14;
+                    color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                    yourself);
                 add: (Label new
                     text: 'Welcome to 
 .NET Multi-platform App UI';
@@ -2066,10 +2525,17 @@ OverflowingTitleViewPageApp >> view: model dispatch: dispatch [
                     onTap: [ dispatch value: #backButtonClicked ];
                     yourself);
                 yourself);
-            add: (Label new text: 'Bottom'; alignment: #end; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new
+                text: 'Bottom';
+                alignment: #end;
+                fontSize: 14;
+                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI StatusBarBehaviorPage.xaml + StatusBarBehaviorViewModel"
 "Desktop/Live: OS status bar is unchanged (same as Mac Catalyst / Windows). Preview strip + MVU mirror the sample UI."
@@ -2088,14 +2554,18 @@ StatusBarBehaviorPageApp >> init [
         #isDarkContentChecked -> false.
         #isDefaultChecked -> true.
         #isModalOpen -> false.
-        #status -> ''.
+        #status -> ''
     }
 ]
+
+
 
 StatusBarBehaviorPageApp >> statusBarColorHex: model [
     <protocol: 'ui-views'>
     ^ '' rgbaHexR: (model at: #redSliderValue) g: (model at: #greenSliderValue) b: (model at: #blueSliderValue) a: (model at: #alphaSliderValue)
 ]
+
+
 
 StatusBarBehaviorPageApp >> statusBarStyleName: model [
     <protocol: 'ui-views'>
@@ -2104,24 +2574,18 @@ StatusBarBehaviorPageApp >> statusBarStyleName: model [
     ^ 'Default'
 ]
 
+
+
 StatusBarBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setRedSliderValue -> [
-            model at: #redSliderValue putImmutable: (msg at: #value)
-        ].
-        #setGreenSliderValue -> [
-            model at: #greenSliderValue putImmutable: (msg at: #value)
-        ].
-        #setBlueSliderValue -> [
-            model at: #blueSliderValue putImmutable: (msg at: #value)
-        ].
-        #setAlphaSliderValue -> [
-            model at: #alphaSliderValue putImmutable: (msg at: #value)
-        ].
+        #setRedSliderValue -> [ model at: #redSliderValue putImmutable: (msg at: #value) ].
+        #setGreenSliderValue -> [ model at: #greenSliderValue putImmutable: (msg at: #value) ].
+        #setBlueSliderValue -> [ model at: #blueSliderValue putImmutable: (msg at: #value) ].
+        #setAlphaSliderValue -> [ model at: #alphaSliderValue putImmutable: (msg at: #value) ].
         #selectDefaultStyle -> [
             | next |
             next := model at: #isDefaultChecked putImmutable: true.
@@ -2140,12 +2604,8 @@ StatusBarBehaviorPageApp >> update: msg model: model [
             next := next at: #isLightContentChecked putImmutable: false.
             next at: #isDarkContentChecked putImmutable: true
         ].
-        #openModalStatusBar -> [
-            model at: #isModalOpen putImmutable: true
-        ].
-        #closeModalStatusBar -> [
-            model at: #isModalOpen putImmutable: false
-        ].
+        #openModalStatusBar -> [ model at: #isModalOpen putImmutable: true ].
+        #closeModalStatusBar -> [ model at: #isModalOpen putImmutable: false ].
         #titleViewShellButtonClicked -> [
             model at: #status putImmutable: 'Shell.TitleView (sample navigation stub on Live)'
         ].
@@ -2153,49 +2613,97 @@ StatusBarBehaviorPageApp >> update: msg model: model [
     }
 ]
 
+
+
 StatusBarBehaviorPageApp >> colorControls: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 12;
-        add: (Label new text: 'Slide to change StatusBar color'; fontSize: 14; color: '#1C1C1E'; yourself);
-        add: (Label new text: 'Red'; fontSize: 14; color: '#1C1C1E'; yourself);
+        add: (Label new
+            text: 'Slide to change StatusBar color';
+            fontSize: 14;
+            color: '#1C1C1E';
+            yourself);
+        add: (Label new
+            text: 'Red';
+            fontSize: 14;
+            color: '#1C1C1E';
+            yourself);
         add: (Slider new
             value: (model at: #redSliderValue);
             min: 0;
             max: 1;
             foregroundColor: '#FF0000';
-            onChange: [ :val | dispatch value: #{ #type -> #setRedSliderValue. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setRedSliderValue.
+                    #value -> val
+                }
+            ];
             yourself);
-        add: (Label new text: 'Green'; fontSize: 14; color: '#1C1C1E'; yourself);
+        add: (Label new
+            text: 'Green';
+            fontSize: 14;
+            color: '#1C1C1E';
+            yourself);
         add: (Slider new
             value: (model at: #greenSliderValue);
             min: 0;
             max: 1;
             foregroundColor: '#008000';
-            onChange: [ :val | dispatch value: #{ #type -> #setGreenSliderValue. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setGreenSliderValue.
+                    #value -> val
+                }
+            ];
             yourself);
-        add: (Label new text: 'Blue'; fontSize: 14; color: '#1C1C1E'; yourself);
+        add: (Label new
+            text: 'Blue';
+            fontSize: 14;
+            color: '#1C1C1E';
+            yourself);
         add: (Slider new
             value: (model at: #blueSliderValue);
             min: 0;
             max: 1;
             foregroundColor: '#0000FF';
-            onChange: [ :val | dispatch value: #{ #type -> #setBlueSliderValue. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setBlueSliderValue.
+                    #value -> val
+                }
+            ];
             yourself);
         add: (HorizontalStack new
             spacing: 4;
-            add: (Label new text: 'Alpha:'; fontSize: 14; color: '#1C1C1E'; yourself);
-            add: (Label new text: (model at: #alphaSliderValue) asString; fontSize: 14; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Alpha:';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: ((model at: #alphaSliderValue) asString);
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
             yourself);
         add: (Stepper new
             value: (model at: #alphaSliderValue);
             min: 0;
             max: 1;
             increment: 0.1;
-            onChange: [ :val | dispatch value: #{ #type -> #setAlphaSliderValue. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setAlphaSliderValue.
+                    #value -> val
+                }
+            ];
             yourself);
         yourself
 ]
+
+
 
 StatusBarBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -2212,7 +2720,7 @@ StatusBarBehaviorPageApp >> view: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (Label new
-                text: ('Preview (desktop stand-in): ' , style , '  ' , hex);
+                text: ((('Preview (desktop stand-in): ' , style) , '  ') , hex);
                 fontSize: 13;
                 color: '#3C3C43';
                 yourself);
@@ -2222,23 +2730,33 @@ StatusBarBehaviorPageApp >> view: model dispatch: dispatch [
                 backgroundColor: hex;
                 yourself);
             add: (self colorControls: model dispatch: dispatch);
-            add: (Label new text: 'Select StatusBar style'; fontSize: 14; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Select StatusBar style';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
             add: (HorizontalStack new
                 spacing: 15;
                 add: (Switch new
                     text: 'Default';
                     isOn: (model at: #isDefaultChecked);
-                    onChange: [ :on | on ifTrue: [ dispatch value: #selectDefaultStyle ] ];
+                    onChange: [ :on |
+                        on ifTrue: [ dispatch value: #selectDefaultStyle ]
+                    ];
                     yourself);
                 add: (Switch new
                     text: 'Light Content';
                     isOn: (model at: #isLightContentChecked);
-                    onChange: [ :on | on ifTrue: [ dispatch value: #selectLightStyle ] ];
+                    onChange: [ :on |
+                        on ifTrue: [ dispatch value: #selectLightStyle ]
+                    ];
                     yourself);
                 add: (Switch new
                     text: 'Dark Content';
                     isOn: (model at: #isDarkContentChecked);
-                    onChange: [ :on | on ifTrue: [ dispatch value: #selectDarkStyle ] ];
+                    onChange: [ :on |
+                        on ifTrue: [ dispatch value: #selectDarkStyle ]
+                    ];
                     yourself);
                 yourself);
             add: (Button new
@@ -2274,9 +2792,22 @@ StatusBarBehaviorPageApp >> view: model dispatch: dispatch [
                 backgroundColor: '#FFFFFF';
                 add: (VerticalStack new
                     spacing: 16;
-                    add: (Label new text: 'Modal StatusBar sample'; fontSize: 18; bold; color: '#1C1C1E'; yourself);
-                    add: (Label new text: 'Same controls; Pop dismisses (MAUI PushModalAsync stand-in).'; fontSize: 13; color: '#3C3C43'; yourself);
-                    add: (Card new height: 28; cornerRadius: 6; backgroundColor: hex; yourself);
+                    add: (Label new
+                        text: 'Modal StatusBar sample';
+                        fontSize: 18;
+                        bold;
+                        color: '#1C1C1E';
+                        yourself);
+                    add: (Label new
+                        text: 'Same controls; Pop dismisses (MAUI PushModalAsync stand-in).';
+                        fontSize: 13;
+                        color: '#3C3C43';
+                        yourself);
+                    add: (Card new
+                        height: 28;
+                        cornerRadius: 6;
+                        backgroundColor: hex;
+                        yourself);
                     add: (self colorControls: model dispatch: dispatch);
                     add: (Button new
                         text: 'Pop Modal Page';
@@ -2293,6 +2824,8 @@ StatusBarBehaviorPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI TextValidationBehaviorPage.xaml + TextValidationBehaviorViewModel"
 "MAUI: RegexPattern=^[0-9]*$ DecorationsFlags=Trim ValidStyle=Green InvalidStyle=Red Flags=ValidateOnValueChanged."
 SmalltalkMVUApp subclass: #TextValidationBehaviorPageApp
@@ -2304,9 +2837,11 @@ TextValidationBehaviorPageApp >> init [
     ^ #{
         #inputText -> ''.
         #isValid -> true.
-        #status -> ''.
+        #status -> ''
     }
 ]
+
+
 
 TextValidationBehaviorPageApp >> applyTextValidation: model [
     <protocol: 'mvu-lifecycle'>
@@ -2318,6 +2853,8 @@ TextValidationBehaviorPageApp >> applyTextValidation: model [
     ^ next at: #status putImmutable: (valid ifTrue: [ '' ] ifFalse: [ 'Invalid' ])
 ]
 
+
+
 TextValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType next |
@@ -2326,12 +2863,14 @@ TextValidationBehaviorPageApp >> update: msg model: model [
     ^ msgType match: #{
         #behavior_TextValidationBehavior -> [
             (((msg at: #value) asString) = ((model at: #inputText) asString)) ifTrue: [ ^ model ].
-            next := model at: #inputText putImmutable: (msg at: #value) asString.
+            next := model at: #inputText putImmutable: ((msg at: #value) asString).
             self applyTextValidation: next
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 TextValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -2353,15 +2892,22 @@ TextValidationBehaviorPageApp >> view: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (TextField new
-                text: (model at: #inputText) asString;
+                text: ((model at: #inputText) asString);
                 backgroundColor: '#FAFAFA';
                 placeholder: 'Only numbers allowed';
                 foregroundColor: tint;
-                onChange: [ :val | dispatch value: #{ #type -> #behavior_TextValidationBehavior. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #behavior_TextValidationBehavior.
+                        #value -> val
+                    }
+                ];
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI TouchBehaviorPage.xaml + TouchBehaviorViewModel"
 SmalltalkMVUApp subclass: #TouchBehaviorPageApp
@@ -2380,10 +2926,20 @@ TouchBehaviorPageApp >> init [
         #isPickerOpen -> false.
         #isAlertOpen -> false.
         #alertMessage -> ''.
-        #monkeys -> #( 'Baboon' 'Capuchin Monkey' 'Blue Monkey' 'Squirrel Monkey' 'Golden Lion Tamarin' 'Howler Monkey' 'Japanese Macaque' ).
+        #monkeys -> #(
+            'Baboon'
+            'Capuchin Monkey'
+            'Blue Monkey'
+            'Squirrel Monkey'
+            'Golden Lion Tamarin'
+            'Howler Monkey'
+            'Japanese Macaque'
+        ).
         #status -> ''
     }
 ]
+
+
 
 TouchBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -2391,12 +2947,8 @@ TouchBehaviorPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #parentClicked -> [
-            model at: #status putImmutable: 'Parent Clicked'
-        ].
-        #childClicked -> [
-            model at: #status putImmutable: 'Child Clicked'
-        ].
+        #parentClicked -> [ model at: #status putImmutable: 'Parent Clicked' ].
+        #childClicked -> [ model at: #status putImmutable: 'Child Clicked' ].
         #openMonkeyPicker -> [
             next := model at: #pickerDraft putImmutable: (model at: #selectedMonkey).
             next at: #isPickerOpen putImmutable: true
@@ -2410,9 +2962,7 @@ TouchBehaviorPageApp >> update: msg model: model [
             next := model at: #selectedMonkey putImmutable: (model at: #pickerDraft).
             next at: #isPickerOpen putImmutable: false
         ].
-        #closeMonkeyPicker -> [
-            model at: #isPickerOpen putImmutable: false
-        ].
+        #closeMonkeyPicker -> [ model at: #isPickerOpen putImmutable: false ].
         #selectMonkey -> [
             | monkey |
             monkey := (msg at: #value) asString.
@@ -2422,19 +2972,13 @@ TouchBehaviorPageApp >> update: msg model: model [
             | monkey text |
             monkey := (msg at: #value) asString.
             monkey := (monkey == nil) ifTrue: [ '' ] ifFalse: [ monkey ].
-            text := (monkey == '')
-                ifTrue: [ 'No monkey selected' ]
-                ifFalse: [ 'Selected monkey: ' , monkey ].
+            text := (monkey == '') ifTrue: [ 'No monkey selected' ] ifFalse: [ 'Selected monkey: ' , monkey ].
             next := model at: #alertMessage putImmutable: text.
             next := next at: #status putImmutable: text.
             next at: #isAlertOpen putImmutable: true
         ].
-        #dismissMonkeyAlert -> [
-            model at: #isAlertOpen putImmutable: false
-        ].
-        #increaseTouchCount -> [
-            model at: #touchCount putImmutable: ((model at: #touchCount) + 1)
-        ].
+        #dismissMonkeyAlert -> [ model at: #isAlertOpen putImmutable: false ].
+        #increaseTouchCount -> [ model at: #touchCount putImmutable: ((model at: #touchCount) + 1) ].
         #increaseLongPressCount -> [
             model at: #longPressCount putImmutable: ((model at: #longPressCount) + 1)
         ].
@@ -2445,15 +2989,13 @@ TouchBehaviorPageApp >> update: msg model: model [
             bump := bump at: #touchCount putImmutable: ((bump at: #touchCount) + 1).
             bump
         ].
-        #behavior_ImageTouchBehavior -> [
-            model at: #touchCount putImmutable: ((model at: #touchCount) + 1)
-        ].
-        #behavior_TouchBehavior -> [
-            model at: #touchCount putImmutable: ((model at: #touchCount) + 1)
-        ].
+        #behavior_ImageTouchBehavior -> [ model at: #touchCount putImmutable: ((model at: #touchCount) + 1) ].
+        #behavior_TouchBehavior -> [ model at: #touchCount putImmutable: ((model at: #touchCount) + 1) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 TouchBehaviorPageApp >> monkeyPickerSheet: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -2472,7 +3014,12 @@ TouchBehaviorPageApp >> monkeyPickerSheet: model dispatch: dispatch [
                     items: (model at: #monkeys);
                     selectedItem: (model at: #pickerDraft);
                     spacing: 0;
-                    onSelect: [ :item | dispatch value: #{ #type -> #selectPickerDraft. #value -> item asString } ];
+                    onSelect: [ :item |
+                        dispatch value: #{
+                            #type -> #selectPickerDraft.
+                            #value -> (item asString)
+                        }
+                    ];
                     yourself);
                 yourself);
             add: (Button new
@@ -2488,6 +3035,8 @@ TouchBehaviorPageApp >> monkeyPickerSheet: model dispatch: dispatch [
         yourself
 ]
 
+
+
 TouchBehaviorPageApp >> monkeyAlertSheet: model dispatch: dispatch [
     <protocol: 'ui-views'>
     "MAUI DisplayAlert stand-in: message + Ok."
@@ -2500,7 +3049,7 @@ TouchBehaviorPageApp >> monkeyAlertSheet: model dispatch: dispatch [
             spacing: 20;
             alignment: #stretch;
             add: (Label new
-                text: (model at: #alertMessage) asString;
+                text: ((model at: #alertMessage) asString);
                 fontSize: 16;
                 color: '#1C1C1E';
                 alignment: #center;
@@ -2518,6 +3067,8 @@ TouchBehaviorPageApp >> monkeyAlertSheet: model dispatch: dispatch [
         yourself
 ]
 
+
+
 TouchBehaviorPageApp >> formBody: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
@@ -2526,7 +3077,7 @@ TouchBehaviorPageApp >> formBody: model dispatch: dispatch [
             alignment: #center;
             padding: 16;
             add: (Label new
-                text: ('Touches: ' , (model at: #touchCount) asString);
+                text: ('Touches: ' , ((model at: #touchCount) asString));
                 alignment: #center;
                 fontSize: 14;
                 color: '#1C1C1E';
@@ -2590,7 +3141,7 @@ TouchBehaviorPageApp >> formBody: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (Label new
-                text: ('Long press count: ' , (model at: #longPressCount) asString);
+                text: ('Long press count: ' , ((model at: #longPressCount) asString));
                 alignment: #center;
                 fontSize: 12;
                 color: '#1C1C1E';
@@ -2603,7 +3154,11 @@ TouchBehaviorPageApp >> formBody: model dispatch: dispatch [
                 alignment: #center;
                 onTap: [ dispatch value: #increaseTouchCount ];
                 onLongPress: [ dispatch value: #increaseLongPressCount ];
-                add: (Label new text: 'TITLE'; fontSize: 24; color: #white; yourself);
+                add: (Label new
+                    text: 'TITLE';
+                    fontSize: 24;
+                    color: #white;
+                    yourself);
                 yourself);
             add: (Label new
                 text: 'Color | Rotation | Animated';
@@ -2620,7 +3175,11 @@ TouchBehaviorPageApp >> formBody: model dispatch: dispatch [
                 pressAnimationMs: 500;
                 alignment: #center;
                 onTap: [ dispatch value: #increaseTouchCount ];
-                add: (Label new text: 'TITLE'; fontSize: 24; color: #white; yourself);
+                add: (Label new
+                    text: 'TITLE';
+                    fontSize: 24;
+                    color: #white;
+                    yourself);
                 yourself);
             add: (Label new
                 text: 'Image | Translation | Spring';
@@ -2630,7 +3189,7 @@ TouchBehaviorPageApp >> formBody: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (Label new
-                text: ('Image touches: ' , (model at: #imageTouchCount) asString);
+                text: ('Image touches: ' , ((model at: #imageTouchCount) asString));
                 alignment: #center;
                 fontSize: 12;
                 color: '#1C1C1E';
@@ -2677,7 +3236,7 @@ TouchBehaviorPageApp >> formBody: model dispatch: dispatch [
                 backgroundColor: '#FFFFFF';
                 onTap: [ dispatch value: #openMonkeyPicker ];
                 add: (Label new
-                    text: (model at: #selectedMonkey) asString;
+                    text: ((model at: #selectedMonkey) asString);
                     fontSize: 14;
                     color: '#1C1C1E';
                     yourself);
@@ -2688,7 +3247,12 @@ TouchBehaviorPageApp >> formBody: model dispatch: dispatch [
                 backgroundColor: '#FFA500';
                 cornerRadius: 20;
                 alignment: #stretch;
-                onTap: [ dispatch value: #{ #type -> #monkeySelected. #value -> (model at: #selectedMonkey) } ];
+                onTap: [
+                    dispatch value: #{
+                        #type -> #monkeySelected.
+                        #value -> (model at: #selectedMonkey)
+                    }
+                ];
                 add: (Label new
                     text: 'Press me to announce the selected monkey!';
                     alignment: #center;
@@ -2721,14 +3285,24 @@ TouchBehaviorPageApp >> formBody: model dispatch: dispatch [
                     add: (VerticalStack new
                         spacing: 0;
                         alignment: #center;
-                        add: (Label new text: 'Lorem Ipsum'; fontSize: 20; color: '#1C1C1E'; yourself);
-                        add: (Label new text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nam gravida, sapien in volutpat ornare, magna dui condimentum dui, quis egestas tellus leo non nulla. Quisque sit amet neque dapibus, congue justo non, dapibus dolor.'; fontSize: 12; color: '#1C1C1E'; yourself);
+                        add: (Label new
+                            text: 'Lorem Ipsum';
+                            fontSize: 20;
+                            color: '#1C1C1E';
+                            yourself);
+                        add: (Label new
+                            text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nam gravida, sapien in volutpat ornare, magna dui condimentum dui, quis egestas tellus leo non nulla. Quisque sit amet neque dapibus, congue justo non, dapibus dolor.';
+                            fontSize: 12;
+                            color: '#1C1C1E';
+                            yourself);
                         yourself);
                     yourself);
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 TouchBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -2754,6 +3328,8 @@ TouchBehaviorPageApp >> view: model dispatch: dispatch [
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI TouchBehaviorCollectionViewMultipleSelectionPage + ViewModel"
 SmalltalkMVUApp subclass: #TouchBehaviorCollectionViewMultipleSelectionPageApp
@@ -2807,10 +3383,17 @@ TouchBehaviorCollectionViewMultipleSelectionPageApp >> init [
     }
 ]
 
+
+
 TouchBehaviorCollectionViewMultipleSelectionPageApp >> sampleDelay: ms key: key msg: inner [
     <protocol: 'mvu-lifecycle'>
-    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+    ^ Cmd delay: ms key: key msg: #{
+        #type -> #sampleMsg.
+        #msg -> inner
+    }
 ]
+
+
 
 TouchBehaviorCollectionViewMultipleSelectionPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -2822,10 +3405,10 @@ TouchBehaviorCollectionViewMultipleSelectionPageApp >> update: msg model: model 
         #onRowTapped -> [
             name := (msg at: #value) asString.
             selected := model at: #selectedItems.
-            kept := selected select: [ :n | ((n asString) = name) not ].
-            newSelected := (kept size = selected size)
-                ifTrue: [ selected addImmutable: name ]
-                ifFalse: [ kept ].
+            kept := selected select: [ :n |
+                ((n asString) = name) not
+            ].
+            newSelected := (kept size = (selected size)) ifTrue: [ selected addImmutable: name ] ifFalse: [ kept ].
             next := model at: #selectedItems putImmutable: newSelected.
             next := next at: #lastTappedName putImmutable: name.
             next := next at: #status putImmutable: (name , ' Tapped').
@@ -2841,12 +3424,18 @@ TouchBehaviorCollectionViewMultipleSelectionPageApp >> update: msg model: model 
     }
 ]
 
+
+
 TouchBehaviorCollectionViewMultipleSelectionPageApp >> isSelected: name in: model [
     <protocol: 'ui-views'>
     | matches |
-    matches := (model at: #selectedItems) select: [ :n | (n asString) = (name asString) ].
+    matches := (model at: #selectedItems) select: [ :n |
+        (n asString) = (name asString)
+    ].
     ^ (matches size) > 0
 ]
+
+
 
 TouchBehaviorCollectionViewMultipleSelectionPageApp >> creatorRowAt: index model: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -2862,7 +3451,12 @@ TouchBehaviorCollectionViewMultipleSelectionPageApp >> creatorRowAt: index model
         alignment: #center;
         backgroundColor: (selected ifTrue: [ '#D0D0D0' ] ifFalse: [ '#FFFFFF' ]);
         animateOnTap: (Anim scaleFadePulseTo: 0.96 opacity: 0.85 ms: 120);
-        onTap: [ dispatch value: #{ #type -> #onRowTapped. #value -> name } ];
+        onTap: [
+            dispatch value: #{
+                #type -> #onRowTapped.
+                #value -> name
+            }
+        ];
         add: (Label new
             text: (resource asString);
             alignment: #center;
@@ -2877,6 +3471,8 @@ TouchBehaviorCollectionViewMultipleSelectionPageApp >> creatorRowAt: index model
         yourself
 ]
 
+
+
 TouchBehaviorCollectionViewMultipleSelectionPageApp >> toastChrome: model [
     <protocol: 'ui-views'>
     ((model at: #toastShown) == true) ifFalse: [ ^ nil ].
@@ -2885,13 +3481,15 @@ TouchBehaviorCollectionViewMultipleSelectionPageApp >> toastChrome: model [
         cornerRadius: 24;
         backgroundColor: '#323232';
         add: (Label new
-            text: (model at: #toastText) asString;
+            text: ((model at: #toastText) asString);
             fontSize: 14;
             alignment: #center;
             color: '#FFFFFF';
             yourself);
         yourself
 ]
+
+
 
 TouchBehaviorCollectionViewMultipleSelectionPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -2937,6 +3535,8 @@ TouchBehaviorCollectionViewMultipleSelectionPageApp >> view: model dispatch: dis
         yourself
 ]
 
+
+
 "Migrated from MAUI UriValidationBehaviorPage.xaml + UriValidationBehaviorViewModel"
 SmalltalkMVUApp subclass: #UriValidationBehaviorPageApp
     instanceVariableNames: ''
@@ -2956,10 +3556,14 @@ UriValidationBehaviorPageApp >> init [
     }
 ]
 
+
+
 UriValidationBehaviorPageApp >> tintFor: valid [
     <protocol: 'ui-views'>
     ^ (valid == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ]
 ]
+
+
 
 UriValidationBehaviorPageApp >> textKeyForKind: kind [
     <protocol: 'mvu-lifecycle'>
@@ -2971,6 +3575,8 @@ UriValidationBehaviorPageApp >> textKeyForKind: kind [
     }
 ]
 
+
+
 UriValidationBehaviorPageApp >> validKeyForKind: kind [
     <protocol: 'mvu-lifecycle'>
     ^ kind asString match: #{
@@ -2980,6 +3586,8 @@ UriValidationBehaviorPageApp >> validKeyForKind: kind [
         #_ -> [ #absoluteValid ]
     }
 ]
+
+
 
 UriValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -3004,6 +3612,8 @@ UriValidationBehaviorPageApp >> update: msg model: model [
     }
 ]
 
+
+
 UriValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
@@ -3022,35 +3632,55 @@ UriValidationBehaviorPageApp >> view: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (TextField new
-                text: (model at: #absoluteText) asString;
+                text: ((model at: #absoluteText) asString);
                 backgroundColor: #transparent;
                 alignment: #stretch;
                 placeholder: 'UriKind: Absolute';
                 fontSize: 14;
                 foregroundColor: (self tintFor: (model at: #absoluteValid));
-                onChange: [ :val | dispatch value: #{ #type -> #behavior_UriValidationBehavior. #kind -> 'Absolute'. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #behavior_UriValidationBehavior.
+                        #kind -> 'Absolute'.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (TextField new
-                text: (model at: #relativeText) asString;
+                text: ((model at: #relativeText) asString);
                 backgroundColor: #transparent;
                 alignment: #stretch;
                 placeholder: 'UriKind: Relative';
                 fontSize: 14;
                 foregroundColor: (self tintFor: (model at: #relativeValid));
-                onChange: [ :val | dispatch value: #{ #type -> #behavior_UriValidationBehavior. #kind -> 'Relative'. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #behavior_UriValidationBehavior.
+                        #kind -> 'Relative'.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (TextField new
-                text: (model at: #relativeOrAbsoluteText) asString;
+                text: ((model at: #relativeOrAbsoluteText) asString);
                 backgroundColor: #transparent;
                 alignment: #stretch;
                 placeholder: 'UriKind: RelativeOrAbsolute';
                 fontSize: 14;
                 foregroundColor: (self tintFor: (model at: #relativeOrAbsoluteValid));
-                onChange: [ :val | dispatch value: #{ #type -> #behavior_UriValidationBehavior. #kind -> 'RelativeOrAbsolute'. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #behavior_UriValidationBehavior.
+                        #kind -> 'RelativeOrAbsolute'.
+                        #value -> val
+                    }
+                ];
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI UserStoppedTypingBehaviorPage.xaml + UserStoppedTypingBehaviorViewModel"
 SmalltalkMVUApp subclass: #UserStoppedTypingBehaviorPageApp
@@ -3070,11 +3700,18 @@ UserStoppedTypingBehaviorPageApp >> init [
     }
 ]
 
+
+
 UserStoppedTypingBehaviorPageApp >> sampleDelay: ms key: key msg: inner [
     <protocol: 'mvu-lifecycle'>
     "AppShell forwards timed msgs through #sampleMsg."
-    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+    ^ Cmd delay: ms key: key msg: #{
+        #type -> #sampleMsg.
+        #msg -> inner
+    }
 ]
+
+
 
 UserStoppedTypingBehaviorPageApp >> parseNonNegative: text fallback: fallback [
     <protocol: 'mvu-lifecycle'>
@@ -3084,6 +3721,8 @@ UserStoppedTypingBehaviorPageApp >> parseNonNegative: text fallback: fallback [
     ^ n
 ]
 
+
+
 UserStoppedTypingBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType next text ms minLen line terms |
@@ -3092,11 +3731,11 @@ UserStoppedTypingBehaviorPageApp >> update: msg model: model [
     ^ msgType match: #{
         #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #setTimeThreshold -> [
-            next := model at: #timeThresholdMs putImmutable: (msg at: #value) asString.
+            next := model at: #timeThresholdMs putImmutable: ((msg at: #value) asString).
             next at: #status putImmutable: ''
         ].
         #setMinimumLength -> [
-            next := model at: #minimumLength putImmutable: (msg at: #value) asString.
+            next := model at: #minimumLength putImmutable: ((msg at: #value) asString).
             next at: #status putImmutable: ''
         ].
         #setDismissKeyboard -> [
@@ -3108,13 +3747,14 @@ UserStoppedTypingBehaviorPageApp >> update: msg model: model [
             text := (msg at: #value) asString.
             next := model at: #searchQuery putImmutable: text.
             minLen := self parseNonNegative: (model at: #minimumLength) fallback: 0.
-            (text size < minLen) ifTrue: [
-                ^ next withCmd: (Cmd cancel: #stoppedTyping)
-            ].
+            (text size < minLen) ifTrue: [ ^ next withCmd: (Cmd cancel: #stoppedTyping) ].
             ms := self parseNonNegative: (model at: #timeThresholdMs) fallback: 1000.
             next withCmd: (Cmd batch: #(
                 (Cmd cancel: #stoppedTyping)
-                (self sampleDelay: ms key: #stoppedTyping msg: #{ #type -> #search. #value -> text })
+                (self sampleDelay: ms key: #stoppedTyping msg: #{
+                    #type -> #search.
+                    #value -> text
+                })
             ))
         ].
         #search -> [
@@ -3123,13 +3763,15 @@ UserStoppedTypingBehaviorPageApp >> update: msg model: model [
             minLen := self parseNonNegative: (model at: #minimumLength) fallback: 0.
             (terms size < minLen) ifTrue: [ ^ model ].
             line := 'Performed search for: ' , terms.
-            next := model at: #performedSearches putImmutable: (line , '
-' , (model at: #performedSearches) asString).
+            next := model at: #performedSearches putImmutable: ((line , '
+') , ((model at: #performedSearches) asString)).
             next at: #status putImmutable: line
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 UserStoppedTypingBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -3159,11 +3801,16 @@ UserStoppedTypingBehaviorPageApp >> view: model dispatch: dispatch [
                         add: (TextField new
                             dock: #right;
                             width: 120;
-                            text: (model at: #timeThresholdMs) asString;
+                            text: ((model at: #timeThresholdMs) asString);
                             backgroundColor: '#FAFAFA';
                             alignment: #center;
                             foregroundColor: '#000000';
-                            onChange: [ :val | dispatch value: #{ #type -> #setTimeThreshold. #value -> val } ];
+                            onChange: [ :val |
+                                dispatch value: #{
+                                    #type -> #setTimeThreshold.
+                                    #value -> val
+                                }
+                            ];
                             yourself);
                         add: (Label new
                             text: 'User stopped typing time threshold (in ms)';
@@ -3176,11 +3823,16 @@ UserStoppedTypingBehaviorPageApp >> view: model dispatch: dispatch [
                         add: (TextField new
                             dock: #right;
                             width: 120;
-                            text: (model at: #minimumLength) asString;
+                            text: ((model at: #minimumLength) asString);
                             backgroundColor: '#FAFAFA';
                             alignment: #center;
                             foregroundColor: '#000000';
-                            onChange: [ :val | dispatch value: #{ #type -> #setMinimumLength. #value -> val } ];
+                            onChange: [ :val |
+                                dispatch value: #{
+                                    #type -> #setMinimumLength.
+                                    #value -> val
+                                }
+                            ];
                             yourself);
                         add: (Label new
                             text: 'Minimum length threshold (number of characters)';
@@ -3194,7 +3846,12 @@ UserStoppedTypingBehaviorPageApp >> view: model dispatch: dispatch [
                             dock: #right;
                             isOn: (model at: #dismissKeyboard);
                             alignment: #end;
-                            onChange: [ :val | dispatch value: #{ #type -> #setDismissKeyboard. #value -> val } ];
+                            onChange: [ :val |
+                                dispatch value: #{
+                                    #type -> #setDismissKeyboard.
+                                    #value -> val
+                                }
+                            ];
                             yourself);
                         add: (Label new
                             text: 'Should dismiss keyboard automatically';
@@ -3206,21 +3863,28 @@ UserStoppedTypingBehaviorPageApp >> view: model dispatch: dispatch [
                     yourself);
                 yourself);
             add: (TextField new
-                text: (model at: #searchQuery) asString;
+                text: ((model at: #searchQuery) asString);
                 placeholder: 'Start searching...';
                 backgroundColor: '#FAFAFA';
                 alignment: #stretch;
                 foregroundColor: '#000000';
-                onChange: [ :val | dispatch value: #{ #type -> #behavior_UserStoppedTypingBehavior. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #behavior_UserStoppedTypingBehavior.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (Label new
-                text: (model at: #performedSearches) asString;
+                text: ((model at: #performedSearches) asString);
                 fontSize: 14;
                 color: '#1C1C1E';
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI BoolToObjectConverterPage.xaml + BoolToObjectConverterViewModel"
 SmalltalkMVUApp subclass: #BoolToObjectConverterPageApp
@@ -3236,11 +3900,15 @@ BoolToObjectConverterPageApp >> init [
     }
 ]
 
+
+
 BoolToObjectConverterPageApp >> objectColor: model [
     <protocol: 'ui-views'>
     "BoolToObjectConverter: true → Green, false → Red."
     ^ ((model at: #isTrue) == true) ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]
 ]
+
+
 
 BoolToObjectConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -3261,12 +3929,12 @@ BoolToObjectConverterPageApp >> update: msg model: model [
             next := model at: #isTrue putImmutable: false.
             next at: #status putImmutable: 'False (Red)'
         ].
-        #buttonClicked -> [
-            model at: #status putImmutable: 'button'
-        ].
+        #buttonClicked -> [ model at: #status putImmutable: 'button' ].
         #_ -> [ model ]
     }
 ]
+
+
 
 BoolToObjectConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -3294,7 +3962,12 @@ BoolToObjectConverterPageApp >> view: model dispatch: dispatch [
             alignment: #start;
             add: (CheckBox new
                 isChecked: ((model at: #isTrue) == true);
-                onChange: [ :val | dispatch value: #{ #type -> #setBool. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setBool.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (Label new
                 text: 'Change bool value to change object.';
@@ -3335,6 +4008,8 @@ BoolToObjectConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI ByteArrayToImageSourceConverterPage.xaml + ByteArrayToImageSourceConverterViewModel"
 SmalltalkMVUApp subclass: #ByteArrayToImageSourceConverterPageApp
     instanceVariableNames: ''
@@ -3350,6 +4025,8 @@ ByteArrayToImageSourceConverterPageApp >> init [
     }
 ]
 
+
+
 ByteArrayToImageSourceConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -3362,32 +4039,55 @@ ByteArrayToImageSourceConverterPageApp >> update: msg model: model [
             (((model at: #dotNetBotImageByteArray) asString) = '') ifFalse: [ ^ model ].
             next := model at: #isDownloadingImage putImmutable: true.
             "Wrap completions in #sampleMsg so AppShellApp forwards into this sample."
-            next withCmd: ((Http getBytes: 'https://user-images.githubusercontent.com/13558917/137551073-ac8958bf-83e3-4ae3-8623-4db6dce49d02.png')
-                toCmdKey: #downloadDotNetBotImage
-                onSuccess: [ :body | #{ #type -> #sampleMsg. #msg -> #{ #type -> #downloadDotNetBotImageLoaded. #payload -> body } } ]
-                onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #downloadDotNetBotImageFailed. #error -> err } } ])
+            next withCmd: ((Http getBytes: 'https://user-images.githubusercontent.com/13558917/137551073-ac8958bf-83e3-4ae3-8623-4db6dce49d02.png') toCmdKey: #downloadDotNetBotImage onSuccess: [ :body |
+                #{
+                    #type -> #sampleMsg.
+                    #msg -> #{
+                        #type -> #downloadDotNetBotImageLoaded.
+                        #payload -> body
+                    }
+                }
+            ] onError: [ :err |
+                #{
+                    #type -> #sampleMsg.
+                    #msg -> #{
+                        #type -> #downloadDotNetBotImageFailed.
+                        #error -> err
+                    }
+                }
+            ])
         ].
         #downloadDotNetBotImageLoaded -> [
             | next |
             next := model at: #isDownloadingImage putImmutable: false.
-            next := next at: #dotNetBotImageByteArray putImmutable: ('data:image/png;base64,' , (msg at: #payload) asString).
+            next := next at: #dotNetBotImageByteArray putImmutable: ('data:image/png;base64,' , ((msg at: #payload) asString)).
             next at: #labelText putImmutable: 'The above image was downloaded as a byte[]'
         ].
         #downloadDotNetBotImageFailed -> [
             | next |
             next := model at: #isDownloadingImage putImmutable: false.
-            next at: #status putImmutable: ('Download failed: ' , (msg at: #error) asString)
+            next at: #status putImmutable: ('Download failed: ' , ((msg at: #error) asString))
         ].
         #_ -> [ model ]
     }
 ]
 
+
+
 ByteArrayToImageSourceConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 20;
-        add: (Label new text: 'The ByteArrayToImageSourceConverter is a converter that allows the user to convert an incoming value from byte array and returns an object of type ImageSource. This object can then be used as the Source of an Image control.'; fontSize: 14; color: '#888888'; yourself);
-        add: (Image new source: (model at: #dotNetBotImageByteArray) asString; height: 75; alignment: #center; yourself);
+        add: (Label new
+            text: 'The ByteArrayToImageSourceConverter is a converter that allows the user to convert an incoming value from byte array and returns an object of type ImageSource. This object can then be used as the Source of an Image control.';
+            fontSize: 14;
+            color: '#888888';
+            yourself);
+        add: (Image new
+            source: ((model at: #dotNetBotImageByteArray) asString);
+            height: 75;
+            alignment: #center;
+            yourself);
         add: (Button new
             text: 'Download Image';
             padding: 14;
@@ -3398,10 +4098,23 @@ ByteArrayToImageSourceConverterPageApp >> view: model dispatch: dispatch [
             foregroundColor: '#FFFFFF';
             onTap: [ dispatch value: #downloadDotNetBotImage ];
             yourself);
-        add: (Label new text: (model at: #labelText) asString; alignment: #center; fontSize: 14; color: '#888888'; yourself);
-        add: (Label new text: 'Downloading…'; alignment: #center; fontSize: 14; color: '#1976D2'; opacity: (((model at: #isDownloadingImage) == true) ifTrue: [ 1 ] ifFalse: [ 0 ]); yourself);
+        add: (Label new
+            text: ((model at: #labelText) asString);
+            alignment: #center;
+            fontSize: 14;
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: 'Downloading…';
+            alignment: #center;
+            fontSize: 14;
+            color: '#1976D2';
+            opacity: (((model at: #isDownloadingImage) == true) ifTrue: [ 1 ] ifFalse: [ 0 ]);
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI ColorsConverterPage.xaml + ColorsConverterPage.xaml.cs (Picker + ColorTo* converters)"
 SmalltalkMVUApp subclass: #ColorsConverterPageApp
@@ -3422,15 +4135,19 @@ ColorsConverterPageApp >> init [
     }
 ]
 
+
+
 ColorsConverterPageApp >> applySelectedColor: name model: model [
     <protocol: 'mvu-lifecycle'>
     | next metrics |
     metrics := name asString colorConverterMetrics.
-    next := model at: #selectedColor putImmutable: name asString.
-    next := next at: #pickerDraft putImmutable: name asString.
+    next := model at: #selectedColor putImmutable: (name asString).
+    next := next at: #pickerDraft putImmutable: (name asString).
     next := next at: #metrics putImmutable: metrics.
     ^ next at: #backgroundColor putImmutable: (metrics at: #hex)
 ]
+
+
 
 ColorsConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -3451,9 +4168,7 @@ ColorsConverterPageApp >> update: msg model: model [
             next := self applySelectedColor: (model at: #pickerDraft) model: model.
             next at: #isPickerOpen putImmutable: false
         ].
-        #closeColorPicker -> [
-            model at: #isPickerOpen putImmutable: false
-        ].
+        #closeColorPicker -> [ model at: #isPickerOpen putImmutable: false ].
         #selectColor -> [
             "Inline ListView / remigrate Picker onSelect."
             self applySelectedColor: (msg at: #value) model: model
@@ -3461,6 +4176,8 @@ ColorsConverterPageApp >> update: msg model: model [
         #_ -> [ model ]
     }
 ]
+
+
 
 ColorsConverterPageApp >> colorPickerSheet: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -3478,7 +4195,12 @@ ColorsConverterPageApp >> colorPickerSheet: model dispatch: dispatch [
                     items: (model at: #colorNames);
                     selectedItem: (model at: #pickerDraft);
                     spacing: 0;
-                    onSelect: [ :item | dispatch value: #{ #type -> #selectPickerDraft. #value -> item asString } ];
+                    onSelect: [ :item |
+                        dispatch value: #{
+                            #type -> #selectPickerDraft.
+                            #value -> (item asString)
+                        }
+                    ];
                     yourself);
                 yourself);
             add: (Button new
@@ -3494,48 +4216,110 @@ ColorsConverterPageApp >> colorPickerSheet: model dispatch: dispatch [
         yourself
 ]
 
+
+
 ColorsConverterPageApp >> metricsBody: model [
     <protocol: 'ui-views'>
     | m |
     m := model at: #metrics.
     ^ VerticalStack new
         spacing: 10;
-        add: (Spacer new height: 100; minLength: 100; backgroundColor: (model at: #backgroundColor); yourself);
-        add: (Label new text: ('The RGB value of selected color is: ', (m at: #rgb) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The RGBA value of selected color is: ', (m at: #rgba) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The HEX value of selected color is: ', (m at: #hex) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The HEX RGBa value of selected color is: ', (m at: #hexRgba) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The CMYK value of selected color is: ', (m at: #cmyk) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The CMYKa value of selected color is: ', (m at: #cmyka) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The HSL value of selected color is: ', (m at: #hsl) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The HSLa value of selected color is: ', (m at: #hsla) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The Black key value of selected color is: ', (m at: #blackKey) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The byte alpha value of selected color is: ', (m at: #byteAlpha) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The byte red value of selected color is: ', (m at: #byteRed) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The byte green value of selected color is: ', (m at: #byteGreen) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The byte blue value of selected color is: ', (m at: #byteBlue) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The Percent Cyan value of selected color is: ', (m at: #percentCyan) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The Percent Magenta value of selected color is: ', (m at: #percentMagenta) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The Percent Yellow value of selected color is: ', (m at: #percentYellow) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The Degree Hue value of selected color is: ', (m at: #degreeHue) asString); color: '#888888'; yourself);
-        add: (Label new text: ('The color to monochrome black or white?: ', (m at: #blackOrWhite) asString); color: '#888888'; yourself);
+        add: (Spacer new
+            height: 100;
+            minLength: 100;
+            backgroundColor: (model at: #backgroundColor);
+            yourself);
         add: (Label new
-            text: ('The Color For Text is: ', (m at: #colorForText) asString);
+            text: ('The RGB value of selected color is: ' , ((m at: #rgb) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The RGBA value of selected color is: ' , ((m at: #rgba) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The HEX value of selected color is: ' , ((m at: #hex) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The HEX RGBa value of selected color is: ' , ((m at: #hexRgba) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The CMYK value of selected color is: ' , ((m at: #cmyk) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The CMYKa value of selected color is: ' , ((m at: #cmyka) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The HSL value of selected color is: ' , ((m at: #hsl) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The HSLa value of selected color is: ' , ((m at: #hsla) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The Black key value of selected color is: ' , ((m at: #blackKey) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The byte alpha value of selected color is: ' , ((m at: #byteAlpha) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The byte red value of selected color is: ' , ((m at: #byteRed) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The byte green value of selected color is: ' , ((m at: #byteGreen) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The byte blue value of selected color is: ' , ((m at: #byteBlue) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The Percent Cyan value of selected color is: ' , ((m at: #percentCyan) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The Percent Magenta value of selected color is: ' , ((m at: #percentMagenta) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The Percent Yellow value of selected color is: ' , ((m at: #percentYellow) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The Degree Hue value of selected color is: ' , ((m at: #degreeHue) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The color to monochrome black or white?: ' , ((m at: #blackOrWhite) asString));
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ('The Color For Text is: ' , ((m at: #colorForText) asString));
             color: (m at: #colorForTextHex);
             backgroundColor: (model at: #backgroundColor);
             yourself);
         add: (Label new
-            text: ('The color to grayscale is: ', (m at: #grayscale) asString);
+            text: ('The color to grayscale is: ' , ((m at: #grayscale) asString));
             color: (m at: #grayscaleHex);
             backgroundColor: (model at: #backgroundColor);
             yourself);
         add: (Label new
-            text: ('Inverse color is: ', (m at: #inverse) asString);
+            text: ('Inverse color is: ' , ((m at: #inverse) asString));
             color: (m at: #inverseHex);
             backgroundColor: (model at: #backgroundColor);
             yourself);
         yourself
 ]
+
+
 
 ColorsConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -3545,7 +4329,7 @@ ColorsConverterPageApp >> view: model dispatch: dispatch [
             spacing: 10;
             padding: 12;
             add: (Button new
-                text: (model at: #selectedColor) asString;
+                text: ((model at: #selectedColor) asString);
                 padding: 12;
                 cornerRadius: 8;
                 backgroundColor: '#F2F2F7';
@@ -3566,6 +4350,8 @@ ColorsConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI CompareConverterPage.xaml + CompareConverterViewModel"
 SmalltalkMVUApp subclass: #CompareConverterPageApp
     instanceVariableNames: ''
@@ -3573,10 +4359,10 @@ SmalltalkMVUApp subclass: #CompareConverterPageApp
 
 CompareConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #sliderValue -> 0.5
-    }
+    ^ #{ #sliderValue -> 0.5 }
 ]
+
+
 
 CompareConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -3584,40 +4370,48 @@ CompareConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setSliderValue -> [
-            model at: #sliderValue putImmutable: (msg at: #value)
-        ].
+        #setSliderValue -> [ model at: #sliderValue putImmutable: (msg at: #value) ].
         #_ -> [ model ]
     }
 ]
 
+
+
 CompareConverterPageApp >> compareBackgroundFor: value [
     <protocol: 'mvu-lifecycle'>
     "MAUI CompareDoubleToColorConverter: Greater than 5 → LightGreen, else PaleVioletRed."
-    ^ ((value asNumber) > 5)
-        ifTrue: [ '#90EE90' ]
-        ifFalse: [ '#DB7093' ]
+    ^ ((value asNumber) > 5) ifTrue: [ '#90EE90' ] ifFalse: [ '#DB7093' ]
 ]
+
+
 
 CompareConverterPageApp >> compareBoolFor: value [
     <protocol: 'mvu-lifecycle'>
     "MAUI CompareConverter GreaterOrEqual ComparingValue=5 → True/False."
-    ^ ((value asNumber) >= 5)
-        ifTrue: [ true ]
-        ifFalse: [ false ]
+    ^ ((value asNumber) >= 5) ifTrue: [ true ] ifFalse: [ false ]
 ]
+
+
 
 CompareConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 20;
         padding: 12;
-        add: (Label new text: 'The CompareConverter is a Converter that converts an object of a type implementing IComparable, and returns the comparison result as a bool if no objects were specified through the TrueObject and/or FalseObject properties. If values are assigned to the TrueObject and/or FalseObject properties, the CompareConverter returns the respective object assigned.'; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The CompareConverter is a Converter that converts an object of a type implementing IComparable, and returns the comparison result as a bool if no objects were specified through the TrueObject and/or FalseObject properties. If values are assigned to the TrueObject and/or FalseObject properties, the CompareConverter returns the respective object assigned.';
+            color: '#888888';
+            yourself);
         add: (Slider new
             value: (model at: #sliderValue);
             min: 0;
             max: 10;
-            onChange: [ :val | dispatch value: #{ #type -> #setSliderValue. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setSliderValue.
+                    #value -> val
+                }
+            ];
             yourself);
         add: (Label new
             text: 'The background of this label will be green if the value of the slider is greater than 50%, and red otherwise.';
@@ -3625,10 +4419,18 @@ CompareConverterPageApp >> view: model dispatch: dispatch [
             color: '#000000';
             backgroundColor: (self compareBackgroundFor: (model at: #sliderValue));
             yourself);
-        add: (Label new text: 'The following label will show whether the value of the slider is greater than or equal to 50%:'; color: '#888888'; yourself);
-        add: (Label new text: (self compareBoolFor: (model at: #sliderValue)) asString; color: '#1C1C1E'; yourself);
+        add: (Label new
+            text: 'The following label will show whether the value of the slider is greater than or equal to 50%:';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ((self compareBoolFor: (model at: #sliderValue)) asString);
+            color: '#1C1C1E';
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI DateTimeOffsetConverterPage.xaml + DateTimeOffsetConverterViewModel"
 SmalltalkMVUApp subclass: #DateTimeOffsetConverterPageApp
@@ -3637,10 +4439,10 @@ SmalltalkMVUApp subclass: #DateTimeOffsetConverterPageApp
 
 DateTimeOffsetConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #theDate -> ('' todayDateString)
-    }
+    ^ #{ #theDate -> ('' todayDateString) }
 ]
+
+
 
 DateTimeOffsetConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -3648,12 +4450,12 @@ DateTimeOffsetConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setTheDate -> [
-            model at: #theDate putImmutable: (msg at: #value) asString
-        ].
+        #setTheDate -> [ model at: #theDate putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 DateTimeOffsetConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -3667,10 +4469,15 @@ DateTimeOffsetConverterPageApp >> view: model dispatch: dispatch [
             color: '#1C1C1E';
             yourself);
         add: (DatePicker new
-            value: (model at: #theDate) asString;
+            value: ((model at: #theDate) asString);
             alignment: #center;
             width: 260;
-            onChange: [ :val | dispatch value: #{ #type -> #setTheDate. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setTheDate.
+                    #value -> val
+                }
+            ];
             yourself);
         add: (Label new
             text: ((model at: #theDate) asString asDateTimeOffsetDisplay);
@@ -3682,6 +4489,8 @@ DateTimeOffsetConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI DoubleToIntConverterPage.xaml + DoubleToIntConverterViewModel"
 SmalltalkMVUApp subclass: #DoubleToIntConverterPageApp
     instanceVariableNames: ''
@@ -3689,10 +4498,10 @@ SmalltalkMVUApp subclass: #DoubleToIntConverterPageApp
 
 DoubleToIntConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #input -> ''
-    }
+    ^ #{ #input -> '' }
 ]
+
+
 
 DoubleToIntConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -3700,12 +4509,12 @@ DoubleToIntConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setInput -> [
-            model at: #input putImmutable: (msg at: #value) asString
-        ].
+        #setInput -> [ model at: #input putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 DoubleToIntConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -3713,22 +4522,35 @@ DoubleToIntConverterPageApp >> view: model dispatch: dispatch [
         padding: 10;
         spacing: 10;
         alignment: #stretch;
-        add: (Label new text: 'The DoubleToIntConverter is a converter that allows users to convert an incoming double value to an int. Optionally the user can provide a multiplier to the conversion through the Ratio property.'; color: '#888888'; yourself);
-        add: (Label new text: 'Please enter a decimal Number'; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The DoubleToIntConverter is a converter that allows users to convert an incoming double value to an int. Optionally the user can provide a multiplier to the conversion through the Ratio property.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: 'Please enter a decimal Number';
+            color: '#888888';
+            yourself);
         add: (TextField new
-            text: (model at: #input) asString;
+            text: ((model at: #input) asString);
             backgroundColor: '#FFFFFF';
-            onChange: [ :val | dispatch value: #{ #type -> #setInput. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setInput.
+                    #value -> val
+                }
+            ];
             placeholder: 'Example 2.3';
             foregroundColor: '#1C1C1E';
             yourself);
         add: (Label new
-            text: (((model at: #input) asNumber) doubleToIntRatio: 1) asString;
+            text: ((((model at: #input) asNumber) doubleToIntRatio: 1) asString);
             padding: 7;
             color: '#888888';
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI EnumToBoolConverterPage.xaml + EnumToBoolConverterViewModel"
 SmalltalkMVUApp subclass: #EnumToBoolConverterPageApp
@@ -3743,18 +4565,20 @@ EnumToBoolConverterPageApp >> init [
     }
 ]
 
+
+
 EnumToBoolConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #selectPlatform -> [
-            model at: #selectedPlatform putImmutable: (msg at: #value) asString
-        ].
+        #selectPlatform -> [ model at: #selectedPlatform putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 EnumToBoolConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -3762,12 +4586,24 @@ EnumToBoolConverterPageApp >> view: model dispatch: dispatch [
     platform := (model at: #selectedPlatform) asString.
     ^ VerticalStack new
         spacing: 12;
-        add: (Label new text: 'EnumToBoolConverter converts an Enum to corresponding boolean value.'; alignment: #center; color: #black; yourself);
-        add: (Label new text: '👇 Change the Picker value to see the below Label Text change.'; color: #black; yourself);
+        add: (Label new
+            text: 'EnumToBoolConverter converts an Enum to corresponding boolean value.';
+            alignment: #center;
+            color: #black;
+            yourself);
+        add: (Label new
+            text: '👇 Change the Picker value to see the below Label Text change.';
+            color: #black;
+            yourself);
         add: (Picker new
             items: (model at: #platforms);
             selectedItem: platform;
-            onSelect: [ :item | dispatch value: #{ #type -> #selectPlatform. #value -> item asString } ];
+            onSelect: [ :item |
+                dispatch value: #{
+                    #type -> #selectPlatform.
+                    #value -> (item asString)
+                }
+            ];
             yourself);
         add: (Label new
             text: 'This text is visible when the Picker value is Android or iOS.';
@@ -3787,6 +4623,8 @@ EnumToBoolConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI EnumToIntConverterPage.xaml + EnumToIntConverterViewModel"
 SmalltalkMVUApp subclass: #EnumToIntConverterPageApp
     instanceVariableNames: ''
@@ -3800,18 +4638,20 @@ EnumToIntConverterPageApp >> init [
     }
 ]
 
+
+
 EnumToIntConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #selectState -> [
-            model at: #selectedState putImmutable: (msg at: #value) asString
-        ].
+        #selectState -> [ model at: #selectedState putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 EnumToIntConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -3820,20 +4660,36 @@ EnumToIntConverterPageApp >> view: model dispatch: dispatch [
     ^ VerticalStack new
         padding: 10;
         spacing: 10;
-        add: (Label new text: 'The EnumToIntConverter is a converter that allows users to convert a standard enum (extending int) to its underlying primitive int type.'; color: '#888888'; yourself);
-        add: (Label new text: 'Selecting a value from the picker will change the enum property in the view model'; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The EnumToIntConverter is a converter that allows users to convert a standard enum (extending int) to its underlying primitive int type.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: 'Selecting a value from the picker will change the enum property in the view model';
+            color: '#888888';
+            yourself);
         add: (Picker new
             items: (model at: #allStates);
             selectedItem: state;
-            onSelect: [ :item | dispatch value: #{ #type -> #selectState. #value -> item asString } ];
+            onSelect: [ :item |
+                dispatch value: #{
+                    #type -> #selectState.
+                    #value -> (item asString)
+                }
+            ];
             yourself);
-        add: (Label new text: 'The label below binds to the same enum property. The Picker and the label both use EnumToIntConverter, so the view model needs no int property.'; color: '#888888'; yourself);
         add: (Label new
-            text: (state enumToIntIn: (model at: #allStates)) asString;
+            text: 'The label below binds to the same enum property. The Picker and the label both use EnumToIntConverter, so the view model needs no int property.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ((state enumToIntIn: (model at: #allStates)) asString);
             color: '#888888';
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI ImageResourceConverterPage.xaml + ImageResourceConverterViewModel"
 SmalltalkMVUApp subclass: #ImageResourceConverterPageApp
@@ -3848,21 +4704,27 @@ ImageResourceConverterPageApp >> init [
     }
 ]
 
+
+
 ImageResourceConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 ImageResourceConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 8;
-        add: (Label new text: 'ImageResourceConverter converts embedded image resource ID to it ImageSource'; alignment: #center; color: '#888888'; yourself);
+        add: (Label new
+            text: 'ImageResourceConverter converts embedded image resource ID to it ImageSource';
+            alignment: #center;
+            color: '#888888';
+            yourself);
         add: (HorizontalStack new
             spacing: 8;
             add: (Image new
@@ -3871,7 +4733,12 @@ ImageResourceConverterPageApp >> view: model dispatch: dispatch [
                 height: 150;
                 alignment: #end;
                 yourself);
-            add: (Label new text: '➡️'; alignment: #center; fontSize: 24; color: '#888888'; yourself);
+            add: (Label new
+                text: '➡️';
+                alignment: #center;
+                fontSize: 24;
+                color: '#888888';
+                yourself);
             add: (Image new
                 source: ((model at: #mauiImageResource) asString asImageResourceFileName);
                 width: 150;
@@ -3882,6 +4749,8 @@ ImageResourceConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI IndexToArrayItemConverterPage.xaml + IndexToArrayItemConverterViewModel"
 SmalltalkMVUApp subclass: #IndexToArrayItemConverterPageApp
     instanceVariableNames: ''
@@ -3891,9 +4760,20 @@ IndexToArrayItemConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
         #selectedIndex -> 0.
-        #stringArray -> #( 'Value 0' 'Value 1' 'Value 2' 'Value 3' 'Value 4' 'Value 5' 'Value 6' 'Value 7' )
+        #stringArray -> #(
+            'Value 0'
+            'Value 1'
+            'Value 2'
+            'Value 3'
+            'Value 4'
+            'Value 5'
+            'Value 6'
+            'Value 7'
+        )
     }
 ]
+
+
 
 IndexToArrayItemConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -3901,9 +4781,7 @@ IndexToArrayItemConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setSelectedIndex -> [
-            model at: #selectedIndex putImmutable: (msg at: #value) asNumber
-        ].
+        #setSelectedIndex -> [ model at: #selectedIndex putImmutable: ((msg at: #value) asNumber) ].
         #selectArrayItem -> [
             idx := ((msg at: #value) asString) arrayItemIndexIn: (model at: #stringArray).
             model at: #selectedIndex putImmutable: idx
@@ -3912,6 +4790,8 @@ IndexToArrayItemConverterPageApp >> update: msg model: model [
     }
 ]
 
+
+
 IndexToArrayItemConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | idx items |
@@ -3919,8 +4799,17 @@ IndexToArrayItemConverterPageApp >> view: model dispatch: dispatch [
     items := model at: #stringArray.
     ^ VerticalStack new
         spacing: 8;
-        add: (Label new text: 'The IndexToArrayItemConverter is a converter that allows users to convert a int value binding to an item in an array. The int value being data bound represents the indexer used to access the array. The array is passed in through the ConverterParameter.'; alignment: #stretch; color: #black; yourself);
-        add: (Label new text: 'Change SelectedIndex to change SelectedItem'; padding: 0; italic; color: #black; yourself);
+        add: (Label new
+            text: 'The IndexToArrayItemConverter is a converter that allows users to convert a int value binding to an item in an array. The int value being data bound represents the indexer used to access the array. The array is passed in through the ConverterParameter.';
+            alignment: #stretch;
+            color: #black;
+            yourself);
+        add: (Label new
+            text: 'Change SelectedIndex to change SelectedItem';
+            padding: 0;
+            italic;
+            color: #black;
+            yourself);
         add: (HorizontalStack new
             spacing: 12;
             add: (Stepper new
@@ -3928,19 +4817,41 @@ IndexToArrayItemConverterPageApp >> view: model dispatch: dispatch [
                 min: 0;
                 max: 7;
                 increment: 1;
-                onChange: [ :val | dispatch value: #{ #type -> #setSelectedIndex. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setSelectedIndex.
+                        #value -> val
+                    }
+                ];
                 yourself);
-            add: (Label new text: ('Selected index: ', idx asString); alignment: #center; bold; color: #black; yourself);
+            add: (Label new
+                text: ('Selected index: ' , (idx asString));
+                alignment: #center;
+                bold;
+                color: #black;
+                yourself);
             yourself);
-        add: (Label new text: 'Change SelectedItem to change SelectedIndex'; padding: 0; italic; color: #black; yourself);
+        add: (Label new
+            text: 'Change SelectedItem to change SelectedIndex';
+            padding: 0;
+            italic;
+            color: #black;
+            yourself);
         add: (ListView new
             items: items;
             selectedItem: (idx indexToArrayItem: items);
             spacing: 0;
-            onSelect: [ :item | dispatch value: #{ #type -> #selectArrayItem. #value -> item asString } ];
+            onSelect: [ :item |
+                dispatch value: #{
+                    #type -> #selectArrayItem.
+                    #value -> (item asString)
+                }
+            ];
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI IntToBoolConverterPage.xaml + IntToBoolConverterViewModel"
 SmalltalkMVUApp subclass: #IntToBoolConverterPageApp
@@ -3949,10 +4860,10 @@ SmalltalkMVUApp subclass: #IntToBoolConverterPageApp
 
 IntToBoolConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #number -> ''
-    }
+    ^ #{ #number -> '' }
 ]
+
+
 
 IntToBoolConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -3960,12 +4871,12 @@ IntToBoolConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setNumber -> [
-            model at: #number putImmutable: (msg at: #value) asString
-        ].
+        #setNumber -> [ model at: #number putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 IntToBoolConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -3973,22 +4884,35 @@ IntToBoolConverterPageApp >> view: model dispatch: dispatch [
         padding: 10;
         spacing: 10;
         alignment: #stretch;
-        add: (Label new text: 'The IntToBoolConverter is a converter that allows users to convert an incoming int value to a bool. If the incoming int value is 0, it will be converted to false. Any other incoming value will be converted to true.'; color: '#888888'; yourself);
-        add: (Label new text: 'Enter 0 for False or any other integer for True'; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The IntToBoolConverter is a converter that allows users to convert an incoming int value to a bool. If the incoming int value is 0, it will be converted to false. Any other incoming value will be converted to true.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: 'Enter 0 for False or any other integer for True';
+            color: '#888888';
+            yourself);
         add: (TextField new
-            text: (model at: #number) asString;
+            text: ((model at: #number) asString);
             backgroundColor: '#FFFFFF';
-            onChange: [ :val | dispatch value: #{ #type -> #setNumber. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setNumber.
+                    #value -> val
+                }
+            ];
             placeholder: '0 for false other for true';
             foregroundColor: '#1C1C1E';
             yourself);
         add: (Label new
-            text: (((model at: #number) asNumber) asIntToBool) asString;
+            text: ((((model at: #number) asNumber) asIntToBool) asString);
             padding: 7;
             color: '#888888';
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI InvertedBoolConverterPage.xaml + InvertedBoolConverterViewModel"
 SmalltalkMVUApp subclass: #InvertedBoolConverterPageApp
@@ -3997,10 +4921,10 @@ SmalltalkMVUApp subclass: #InvertedBoolConverterPageApp
 
 InvertedBoolConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #isToggled -> false
-    }
+    ^ #{ #isToggled -> false }
 ]
+
+
 
 InvertedBoolConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4008,12 +4932,12 @@ InvertedBoolConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setIsToggled -> [
-            model at: #isToggled putImmutable: (msg at: #value)
-        ].
+        #setIsToggled -> [ model at: #isToggled putImmutable: (msg at: #value) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 InvertedBoolConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -4021,16 +4945,27 @@ InvertedBoolConverterPageApp >> view: model dispatch: dispatch [
         padding: 10;
         spacing: 10;
         alignment: #stretch;
-        add: (Label new text: 'The InvertedBoolConverter is a converter that allows users to convert a bool value binding to its inverted value.'; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The InvertedBoolConverter is a converter that allows users to convert a bool value binding to its inverted value.';
+            color: '#888888';
+            yourself);
         add: (HorizontalStack new
             spacing: 10;
             alignment: #center;
             add: (Switch new
                 isOn: (model at: #isToggled);
-                onChange: [ :val | dispatch value: #{ #type -> #setIsToggled. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setIsToggled.
+                        #value -> val
+                    }
+                ];
                 yourself);
             yourself);
-        add: (Label new text: 'The following switch represents the opposite bool of the above switch'; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The following switch represents the opposite bool of the above switch';
+            color: '#888888';
+            yourself);
         add: (HorizontalStack new
             spacing: 10;
             alignment: #center;
@@ -4042,6 +4977,8 @@ InvertedBoolConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI IsEqualConverterPage.xaml + IsEqualConverterViewModel"
 SmalltalkMVUApp subclass: #IsEqualConverterPageApp
     instanceVariableNames: ''
@@ -4049,10 +4986,10 @@ SmalltalkMVUApp subclass: #IsEqualConverterPageApp
 
 IsEqualConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #inputValue -> ''
-    }
+    ^ #{ #inputValue -> '' }
 ]
+
+
 
 IsEqualConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4060,12 +4997,12 @@ IsEqualConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setInputValue -> [
-            model at: #inputValue putImmutable: (msg at: #value) asString
-        ].
+        #setInputValue -> [ model at: #inputValue putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 IsEqualConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -4073,16 +5010,27 @@ IsEqualConverterPageApp >> view: model dispatch: dispatch [
     equal := ((model at: #inputValue) asString) isEqualTo: 'MAUI'.
     ^ VerticalStack new
         spacing: 10;
-        add: (Label new text: 'The IsEqualConverter is a converter that allows users to convert any value binding to a bool depending on whether or not it is equal to a different value. The initial binding contains the object that will be compared and the ConverterParameter contains the object to compare it to.'; color: #black; yourself);
+        add: (Label new
+            text: 'The IsEqualConverter is a converter that allows users to convert any value binding to a bool depending on whether or not it is equal to a different value. The initial binding contains the object that will be compared and the ConverterParameter contains the object to compare it to.';
+            color: #black;
+            yourself);
         add: (TextField new
-            text: (model at: #inputValue) asString;
+            text: ((model at: #inputValue) asString);
             padding: 0;
             backgroundColor: '#FFFFFF';
             alignment: #stretch;
-            onChange: [ :val | dispatch value: #{ #type -> #setInputValue. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setInputValue.
+                    #value -> val
+                }
+            ];
             foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: 'Does the entry text equal "MAUI"?'; color: #black; yourself);
+        add: (Label new
+            text: 'Does the entry text equal "MAUI"?';
+            color: #black;
+            yourself);
         add: (Label new
             text: (equal ifTrue: [ 'Yes, it does!' ] ifFalse: [ 'No, it doesn''t' ]);
             alignment: #stretch;
@@ -4092,6 +5040,8 @@ IsEqualConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI IsListNotNullOrEmptyConverterPage.xaml + IsListNotNullOrEmptyConverterViewModel"
 SmalltalkMVUApp subclass: #IsListNotNullOrEmptyConverterPageApp
     instanceVariableNames: ''
@@ -4100,10 +5050,19 @@ SmalltalkMVUApp subclass: #IsListNotNullOrEmptyConverterPageApp
 IsListNotNullOrEmptyConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #stringItemSource -> #( 'Item 0' 'Item 1' 'Item 2' 'Item 3' 'Item 4' 'Item 5' ).
+        #stringItemSource -> #(
+            'Item 0'
+            'Item 1'
+            'Item 2'
+            'Item 3'
+            'Item 4'
+            'Item 5'
+        ).
         #status -> ''
     }
 ]
+
+
 
 IsListNotNullOrEmptyConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4111,22 +5070,36 @@ IsListNotNullOrEmptyConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #clearCollection -> [
-            model at: #stringItemSource putImmutable: #( )
-        ].
+        #clearCollection -> [ model at: #stringItemSource putImmutable: #( ) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 IsListNotNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         padding: 10;
         spacing: 10;
-        add: (Label new text: 'The IsListNotNullOrEmptyConverter is a converter that allows users to convert an incoming binding that implements IEnumerable to a bool value. This value represents if the incoming binding value is not null or an empty list.'; color: '#888888'; yourself);
-        add: (Spacer new height: 20; backgroundColor: #transparent; minLength: 20; yourself);
-        add: (Label new text: 'The label below is True when the list is not null and not empty'; color: '#888888'; yourself);
-        add: (Label new text: ((model at: #stringItemSource) notEmpty) asString; bold; color: #red; yourself);
+        add: (Label new
+            text: 'The IsListNotNullOrEmptyConverter is a converter that allows users to convert an incoming binding that implements IEnumerable to a bool value. This value represents if the incoming binding value is not null or an empty list.';
+            color: '#888888';
+            yourself);
+        add: (Spacer new
+            height: 20;
+            backgroundColor: #transparent;
+            minLength: 20;
+            yourself);
+        add: (Label new
+            text: 'The label below is True when the list is not null and not empty';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: (((model at: #stringItemSource) notEmpty) asString);
+            bold;
+            color: #red;
+            yourself);
         add: (Button new
             text: 'Clear List';
             padding: 14;
@@ -4137,9 +5110,14 @@ IsListNotNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
             alignment: #stretch;
             onTap: [ dispatch value: #clearCollection ];
             yourself);
-        add: (ListView new items: (model at: #stringItemSource); spacing: 8; yourself);
+        add: (ListView new
+            items: (model at: #stringItemSource);
+            spacing: 8;
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI IsListNullOrEmptyConverterPage.xaml + IsListNullOrEmptyConverterViewModel"
 SmalltalkMVUApp subclass: #IsListNullOrEmptyConverterPageApp
@@ -4149,10 +5127,19 @@ SmalltalkMVUApp subclass: #IsListNullOrEmptyConverterPageApp
 IsListNullOrEmptyConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #stringItemSource -> #( 'Item 0' 'Item 1' 'Item 2' 'Item 3' 'Item 4' 'Item 5' ).
+        #stringItemSource -> #(
+            'Item 0'
+            'Item 1'
+            'Item 2'
+            'Item 3'
+            'Item 4'
+            'Item 5'
+        ).
         #status -> ''
     }
 ]
+
+
 
 IsListNullOrEmptyConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4160,22 +5147,36 @@ IsListNullOrEmptyConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #clearCollection -> [
-            model at: #stringItemSource putImmutable: #( )
-        ].
+        #clearCollection -> [ model at: #stringItemSource putImmutable: #( ) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 IsListNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         padding: 10;
         spacing: 10;
-        add: (Label new text: 'The IsListNullOrEmptyConverter is a converter that allows users to convert an incoming binding that implements IEnumerable to a bool value. This value represents if the incoming binding value is null or an empty list.'; color: '#888888'; yourself);
-        add: (Spacer new height: 20; backgroundColor: #transparent; minLength: 20; yourself);
-        add: (Label new text: 'The label below is True when the list is null or empty'; color: '#888888'; yourself);
-        add: (Label new text: ((model at: #stringItemSource) isEmpty) asString; bold; color: #red; yourself);
+        add: (Label new
+            text: 'The IsListNullOrEmptyConverter is a converter that allows users to convert an incoming binding that implements IEnumerable to a bool value. This value represents if the incoming binding value is null or an empty list.';
+            color: '#888888';
+            yourself);
+        add: (Spacer new
+            height: 20;
+            backgroundColor: #transparent;
+            minLength: 20;
+            yourself);
+        add: (Label new
+            text: 'The label below is True when the list is null or empty';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: (((model at: #stringItemSource) isEmpty) asString);
+            bold;
+            color: #red;
+            yourself);
         add: (Button new
             text: 'Clear List';
             padding: 14;
@@ -4186,9 +5187,14 @@ IsListNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
             alignment: #stretch;
             onTap: [ dispatch value: #clearCollection ];
             yourself);
-        add: (ListView new items: (model at: #stringItemSource); spacing: 8; yourself);
+        add: (ListView new
+            items: (model at: #stringItemSource);
+            spacing: 8;
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI IsNotEqualConverterPage.xaml + IsNotEqualConverterViewModel"
 SmalltalkMVUApp subclass: #IsNotEqualConverterPageApp
@@ -4197,10 +5203,10 @@ SmalltalkMVUApp subclass: #IsNotEqualConverterPageApp
 
 IsNotEqualConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #inputValue -> ''
-    }
+    ^ #{ #inputValue -> '' }
 ]
+
+
 
 IsNotEqualConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4208,12 +5214,12 @@ IsNotEqualConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setInputValue -> [
-            model at: #inputValue putImmutable: (msg at: #value) asString
-        ].
+        #setInputValue -> [ model at: #inputValue putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 IsNotEqualConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -4223,16 +5229,27 @@ IsNotEqualConverterPageApp >> view: model dispatch: dispatch [
         padding: 10;
         spacing: 10;
         alignment: #stretch;
-        add: (Label new text: 'The IsNotEqualConverter is a converter that allows users to convert any value binding to a boolean depending on whether or not it is equal to a different value. The initial binding contains the object that will be compared and the ConverterParameter contains the object to compare it to.'; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The IsNotEqualConverter is a converter that allows users to convert any value binding to a boolean depending on whether or not it is equal to a different value. The initial binding contains the object that will be compared and the ConverterParameter contains the object to compare it to.';
+            color: '#888888';
+            yourself);
         add: (TextField new
-            text: (model at: #inputValue) asString;
+            text: ((model at: #inputValue) asString);
             padding: 0;
             backgroundColor: '#FFFFFF';
             alignment: #stretch;
-            onChange: [ :val | dispatch value: #{ #type -> #setInputValue. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setInputValue.
+                    #value -> val
+                }
+            ];
             foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: 'Does the entry text not equal "MAUI"?'; color: #black; yourself);
+        add: (Label new
+            text: 'Does the entry text not equal "MAUI"?';
+            color: #black;
+            yourself);
         add: (Label new
             text: (equal ifTrue: [ 'No, it does not' ] ifFalse: [ 'Yes, it does!' ]);
             alignment: #stretch;
@@ -4241,6 +5258,8 @@ IsNotEqualConverterPageApp >> view: model dispatch: dispatch [
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI IsNotNullConverterPage.xaml + IsNotNullConverterViewModel"
 SmalltalkMVUApp subclass: #IsNotNullConverterPageApp
@@ -4257,48 +5276,90 @@ IsNotNullConverterPageApp >> init [
     }
 ]
 
+
+
 IsNotNullConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 IsNotNullConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 8;
-        add: (Label new text: 'The IsNotNullConverter is a converter that allows users to convert an incoming `object?` to a `bool`. If the incoming `object?` is not `null`, it will be converted to `true`. Any other incoming value will be converted to `false`.'; color: '#888888'; yourself);
-        add: (HorizontalStack new
-            spacing: 8;
-            add: (Label new text: 'Type'; alignment: #start; bold; color: '#888888'; yourself);
-            add: (Label new text: 'Is Default Value Not Null?'; alignment: #start; bold; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The IsNotNullConverter is a converter that allows users to convert an incoming `object?` to a `bool`. If the incoming `object?` is not `null`, it will be converted to `true`. Any other incoming value will be converted to `false`.';
+            color: '#888888';
             yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Label new text: 'int'; alignment: #start; color: '#888888'; yourself);
-            add: (Label new text: ((model at: #intCheck) notNil) asString; color: '#888888'; yourself);
+            add: (Label new
+                text: 'Type';
+                alignment: #start;
+                bold;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'Is Default Value Not Null?';
+                alignment: #start;
+                bold;
+                color: '#888888';
+                yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Label new text: 'List<string>?'; color: '#888888'; yourself);
-            add: (Label new text: ((model at: #listCheck) notNil) asString; color: '#888888'; yourself);
+            add: (Label new
+                text: 'int';
+                alignment: #start;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: (((model at: #intCheck) notNil) asString);
+                color: '#888888';
+                yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Label new text: 'string?'; color: '#888888'; yourself);
-            add: (Label new text: ((model at: #stringCheck) notNil) asString; color: '#888888'; yourself);
+            add: (Label new
+                text: 'List<string>?';
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: (((model at: #listCheck) notNil) asString);
+                color: '#888888';
+                yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Label new text: 'object?'; color: '#888888'; yourself);
-            add: (Label new text: ((model at: #objectCheck) notNil) asString; color: '#888888'; yourself);
+            add: (Label new
+                text: 'string?';
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: (((model at: #stringCheck) notNil) asString);
+                color: '#888888';
+                yourself);
+            yourself);
+        add: (HorizontalStack new
+            spacing: 8;
+            add: (Label new
+                text: 'object?';
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: (((model at: #objectCheck) notNil) asString);
+                color: '#888888';
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI IsNullConverterPage.xaml + IsNullConverterViewModel"
 SmalltalkMVUApp subclass: #IsNullConverterPageApp
@@ -4315,48 +5376,90 @@ IsNullConverterPageApp >> init [
     }
 ]
 
+
+
 IsNullConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 IsNullConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 8;
-        add: (Label new text: 'The IsNullConverter is a converter that allows users to convert an incoming `object?` to a `bool`. If the incoming `object?` is `null`, it will be converted to `true`. Any other incoming value will be converted to `false`.'; color: '#888888'; yourself);
-        add: (HorizontalStack new
-            spacing: 8;
-            add: (Label new text: 'Type'; alignment: #start; bold; color: '#888888'; yourself);
-            add: (Label new text: 'Is Default Value Null?'; alignment: #start; bold; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The IsNullConverter is a converter that allows users to convert an incoming `object?` to a `bool`. If the incoming `object?` is `null`, it will be converted to `true`. Any other incoming value will be converted to `false`.';
+            color: '#888888';
             yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Label new text: 'int'; alignment: #start; color: '#888888'; yourself);
-            add: (Label new text: ((model at: #intCheck) isNil) asString; color: '#888888'; yourself);
+            add: (Label new
+                text: 'Type';
+                alignment: #start;
+                bold;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'Is Default Value Null?';
+                alignment: #start;
+                bold;
+                color: '#888888';
+                yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Label new text: 'List<string>?'; color: '#888888'; yourself);
-            add: (Label new text: ((model at: #listCheck) isNil) asString; color: '#888888'; yourself);
+            add: (Label new
+                text: 'int';
+                alignment: #start;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: (((model at: #intCheck) isNil) asString);
+                color: '#888888';
+                yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Label new text: 'string?'; color: '#888888'; yourself);
-            add: (Label new text: ((model at: #stringCheck) isNil) asString; color: '#888888'; yourself);
+            add: (Label new
+                text: 'List<string>?';
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: (((model at: #listCheck) isNil) asString);
+                color: '#888888';
+                yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Label new text: 'object?'; color: '#888888'; yourself);
-            add: (Label new text: ((model at: #objectCheck) isNil) asString; color: '#888888'; yourself);
+            add: (Label new
+                text: 'string?';
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: (((model at: #stringCheck) isNil) asString);
+                color: '#888888';
+                yourself);
+            yourself);
+        add: (HorizontalStack new
+            spacing: 8;
+            add: (Label new
+                text: 'object?';
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: (((model at: #objectCheck) isNil) asString);
+                color: '#888888';
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI IsStringNotNullOrEmptyConverterPage.xaml + IsStringNotNullOrEmptyConverterViewModel"
 SmalltalkMVUApp subclass: #IsStringNotNullOrEmptyConverterPageApp
@@ -4365,10 +5468,10 @@ SmalltalkMVUApp subclass: #IsStringNotNullOrEmptyConverterPageApp
 
 IsStringNotNullOrEmptyConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #labelText -> ''
-    }
+    ^ #{ #labelText -> '' }
 ]
+
+
 
 IsStringNotNullOrEmptyConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4376,12 +5479,12 @@ IsStringNotNullOrEmptyConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setLabelText -> [
-            model at: #labelText putImmutable: (msg at: #value) asString
-        ].
+        #setLabelText -> [ model at: #labelText putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 IsStringNotNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -4389,23 +5492,41 @@ IsStringNotNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
         padding: 10;
         spacing: 16;
         alignment: #stretch;
-        add: (Label new text: 'The IsStringNotNullOrEmptyConverter is a converter that allows users to convert an incoming string binding to a bool value. This value represents if the incoming string binding value is not null or empty using string.IsNullOrEmpty.'; color: '#888888'; yourself);
-        add: (Label new text: 'Enter text into the Entry, below. If the text is not null or empty, the value will be true.'; bold; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The IsStringNotNullOrEmptyConverter is a converter that allows users to convert an incoming string binding to a bool value. This value represents if the incoming string binding value is not null or empty using string.IsNullOrEmpty.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: 'Enter text into the Entry, below. If the text is not null or empty, the value will be true.';
+            bold;
+            color: '#888888';
+            yourself);
         add: (Label new
             text: 'The converter''s result can also be bound to a nullable bool (bool?). This label shows only while the result is true.';
             visible: (((model at: #labelText) asString) notNullOrEmpty);
             color: '#888888';
             yourself);
         add: (TextField new
-            text: (model at: #labelText) asString;
+            text: ((model at: #labelText) asString);
             backgroundColor: '#FFFFFF';
             alignment: #stretch;
-            onChange: [ :val | dispatch value: #{ #type -> #setLabelText. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setLabelText.
+                    #value -> val
+                }
+            ];
             foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: (((model at: #labelText) asString) notNullOrEmpty) asString; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: ((((model at: #labelText) asString) notNullOrEmpty) asString);
+            alignment: #center;
+            color: #black;
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI IsStringNotNullOrWhiteSpaceConverterPage.xaml + IsStringNotNullOrWhiteSpaceConverterViewModel"
 SmalltalkMVUApp subclass: #IsStringNotNullOrWhiteSpaceConverterPageApp
@@ -4414,10 +5535,10 @@ SmalltalkMVUApp subclass: #IsStringNotNullOrWhiteSpaceConverterPageApp
 
 IsStringNotNullOrWhiteSpaceConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #labelText -> ''
-    }
+    ^ #{ #labelText -> '' }
 ]
+
+
 
 IsStringNotNullOrWhiteSpaceConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4425,12 +5546,12 @@ IsStringNotNullOrWhiteSpaceConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setLabelText -> [
-            model at: #labelText putImmutable: (msg at: #value) asString
-        ].
+        #setLabelText -> [ model at: #labelText putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 IsStringNotNullOrWhiteSpaceConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -4438,18 +5559,36 @@ IsStringNotNullOrWhiteSpaceConverterPageApp >> view: model dispatch: dispatch [
         padding: 10;
         spacing: 16;
         alignment: #stretch;
-        add: (Label new text: 'The IsStringNotNullOrWhiteSpaceConverter is a converter that allows users to convert an incoming string binding to a bool value. This value represents if the incoming string binding value is not null or white space using string.IsNullOrWhiteSpace.'; color: '#888888'; yourself);
-        add: (Label new text: 'Enter text into the Entry, below. If the text is not null or white space, the value will be true.'; bold; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The IsStringNotNullOrWhiteSpaceConverter is a converter that allows users to convert an incoming string binding to a bool value. This value represents if the incoming string binding value is not null or white space using string.IsNullOrWhiteSpace.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: 'Enter text into the Entry, below. If the text is not null or white space, the value will be true.';
+            bold;
+            color: '#888888';
+            yourself);
         add: (TextField new
-            text: (model at: #labelText) asString;
+            text: ((model at: #labelText) asString);
             backgroundColor: '#FFFFFF';
             alignment: #stretch;
-            onChange: [ :val | dispatch value: #{ #type -> #setLabelText. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setLabelText.
+                    #value -> val
+                }
+            ];
             foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: (((model at: #labelText) asString) notNullOrWhiteSpace) asString; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: ((((model at: #labelText) asString) notNullOrWhiteSpace) asString);
+            alignment: #center;
+            color: #black;
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI IsStringNullOrEmptyConverterPage.xaml + IsStringNullOrEmptyConverterViewModel"
 SmalltalkMVUApp subclass: #IsStringNullOrEmptyConverterPageApp
@@ -4458,10 +5597,10 @@ SmalltalkMVUApp subclass: #IsStringNullOrEmptyConverterPageApp
 
 IsStringNullOrEmptyConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #labelText -> ''
-    }
+    ^ #{ #labelText -> '' }
 ]
+
+
 
 IsStringNullOrEmptyConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4469,12 +5608,12 @@ IsStringNullOrEmptyConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setLabelText -> [
-            model at: #labelText putImmutable: (msg at: #value) asString
-        ].
+        #setLabelText -> [ model at: #labelText putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 IsStringNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -4482,23 +5621,41 @@ IsStringNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
         padding: 10;
         spacing: 16;
         alignment: #stretch;
-        add: (Label new text: 'The IsStringNullOrEmptyConverter is a converter that allows users to convert an incoming string binding to a bool value. This value represents if the incoming string binding value is null or empty using string.IsNullOrEmpty.'; color: '#888888'; yourself);
-        add: (Label new text: 'Enter text into the Entry, below. If the text is null or empty, the value will be true.'; bold; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The IsStringNullOrEmptyConverter is a converter that allows users to convert an incoming string binding to a bool value. This value represents if the incoming string binding value is null or empty using string.IsNullOrEmpty.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: 'Enter text into the Entry, below. If the text is null or empty, the value will be true.';
+            bold;
+            color: '#888888';
+            yourself);
         add: (Label new
             text: 'The converter''s result can also be bound to a nullable bool (bool?). This label shows only while the result is true.';
             visible: (((model at: #labelText) asString) isNullOrEmpty);
             color: '#888888';
             yourself);
         add: (TextField new
-            text: (model at: #labelText) asString;
+            text: ((model at: #labelText) asString);
             backgroundColor: '#FFFFFF';
             alignment: #stretch;
-            onChange: [ :val | dispatch value: #{ #type -> #setLabelText. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setLabelText.
+                    #value -> val
+                }
+            ];
             foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: (((model at: #labelText) asString) isNullOrEmpty) asString; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: ((((model at: #labelText) asString) isNullOrEmpty) asString);
+            alignment: #center;
+            color: #black;
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI IsStringNullOrWhiteSpaceConverterPage.xaml + IsStringNullOrWhiteSpaceConverterViewModel"
 SmalltalkMVUApp subclass: #IsStringNullOrWhiteSpaceConverterPageApp
@@ -4507,10 +5664,10 @@ SmalltalkMVUApp subclass: #IsStringNullOrWhiteSpaceConverterPageApp
 
 IsStringNullOrWhiteSpaceConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #labelText -> ''
-    }
+    ^ #{ #labelText -> '' }
 ]
+
+
 
 IsStringNullOrWhiteSpaceConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4518,12 +5675,12 @@ IsStringNullOrWhiteSpaceConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setLabelText -> [
-            model at: #labelText putImmutable: (msg at: #value) asString
-        ].
+        #setLabelText -> [ model at: #labelText putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 IsStringNullOrWhiteSpaceConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -4531,18 +5688,36 @@ IsStringNullOrWhiteSpaceConverterPageApp >> view: model dispatch: dispatch [
         padding: 10;
         spacing: 16;
         alignment: #stretch;
-        add: (Label new text: 'The IsStringNullOrWhiteSpaceConverter is a converter that allows users to convert an incoming string binding to a bool value. This value represents if the incoming string binding value is null or white space using string.IsNullOrWhiteSpace.'; color: '#888888'; yourself);
-        add: (Label new text: 'Enter text into the Entry, below. If the text is null or white space, the value will be true.'; bold; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The IsStringNullOrWhiteSpaceConverter is a converter that allows users to convert an incoming string binding to a bool value. This value represents if the incoming string binding value is null or white space using string.IsNullOrWhiteSpace.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: 'Enter text into the Entry, below. If the text is null or white space, the value will be true.';
+            bold;
+            color: '#888888';
+            yourself);
         add: (TextField new
-            text: (model at: #labelText) asString;
+            text: ((model at: #labelText) asString);
             backgroundColor: '#FFFFFF';
             alignment: #stretch;
-            onChange: [ :val | dispatch value: #{ #type -> #setLabelText. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setLabelText.
+                    #value -> val
+                }
+            ];
             foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: (((model at: #labelText) asString) isNullOrWhiteSpace) asString; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: ((((model at: #labelText) asString) isNullOrWhiteSpace) asString);
+            alignment: #center;
+            color: #black;
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI ItemTappedEventArgsConverterPage.xaml + ItemTappedEventArgsConverterViewModel"
 SmalltalkMVUApp subclass: #ItemTappedEventArgsConverterPageApp
@@ -4558,6 +5733,8 @@ ItemTappedEventArgsConverterPageApp >> init [
     }
 ]
 
+
+
 ItemTappedEventArgsConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -4568,35 +5745,48 @@ ItemTappedEventArgsConverterPageApp >> update: msg model: model [
             | next name |
             name := (msg at: #value) asString.
             name := (name == nil) ifTrue: [ '' ] ifFalse: [ name ].
-            next := (name == '')
-                ifTrue: [ model at: #status putImmutable: 'Item Tapped (no item)' ]
-                ifFalse: [
-                    | n |
-                    n := model at: #itemSelected putImmutable: nil.
-                    n at: #status putImmutable: ('Item Tapped: ' , name , ' — Ok')
-                ].
+            next := (name == '') ifTrue: [ model at: #status putImmutable: 'Item Tapped (no item)' ] ifFalse: [
+                | n |
+                n := model at: #itemSelected putImmutable: nil.
+                n at: #status putImmutable: (('Item Tapped: ' , name) , ' — Ok')
+            ].
             next
         ].
         #_ -> [ model ]
     }
 ]
 
+
+
 ItemTappedEventArgsConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         padding: 10;
         spacing: 12;
-        add: (Label new text: 'The ItemTappedEventArgsConverter is a converter that allows users to extract the Item value from an ItemTappedEventArgs object. It can subsequently be used in combination with EventToCommandBehavior.'; color: '#888888'; yourself);
-        add: (Label new text: (model at: #status) asString; color: '#1C1C1E'; yourself);
+        add: (Label new
+            text: 'The ItemTappedEventArgsConverter is a converter that allows users to extract the Item value from an ItemTappedEventArgs object. It can subsequently be used in combination with EventToCommandBehavior.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ((model at: #status) asString);
+            color: '#1C1C1E';
+            yourself);
         add: (ListView new
             items: (model at: #items);
             backgroundColor: #transparent;
             spacing: 8;
             selectedItem: (model at: #itemSelected);
-            onSelect: [ :item | dispatch value: #{ #type -> #itemTapped. #value -> item asString } ];
+            onSelect: [ :item |
+                dispatch value: #{
+                    #type -> #itemTapped.
+                    #value -> (item asString)
+                }
+            ];
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI ListToStringConverterPage.xaml + ListToStringConverterViewModel"
 SmalltalkMVUApp subclass: #ListToStringConverterPageApp
@@ -4605,30 +5795,41 @@ SmalltalkMVUApp subclass: #ListToStringConverterPageApp
 
 ListToStringConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #itemSource -> #( 'This' 'Is' 'The' 'ListToStringConverter' )
-    }
+    ^ #{ #itemSource -> #( 'This' 'Is' 'The' 'ListToStringConverter' ) }
 ]
+
+
 
 ListToStringConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 ListToStringConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 16;
-        add: (Label new text: 'The ListToStringConverter is a converter that allows users to convert an incoming binding that implements IEnumerable to a single string value. The Separator property is used to join the items in the IEnumerable.'; color: '#888888'; yourself);
-        add: (Label new text: 'Output:'; color: '#888888'; yourself);
-        add: (Label new text: ((model at: #itemSource) listToStringSeparator: ' '); color: '#888888'; yourself);
+        add: (Label new
+            text: 'The ListToStringConverter is a converter that allows users to convert an incoming binding that implements IEnumerable to a single string value. The Separator property is used to join the items in the IEnumerable.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: 'Output:';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ((model at: #itemSource) listToStringSeparator: ' ');
+            color: '#888888';
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI MathExpressionConverterPage.xaml + MathExpressionConverterViewModel"
 SmalltalkMVUApp subclass: #MathExpressionConverterPageApp
@@ -4637,10 +5838,10 @@ SmalltalkMVUApp subclass: #MathExpressionConverterPageApp
 
 MathExpressionConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #sliderValue -> 50
-    }
+    ^ #{ #sliderValue -> 50 }
 ]
+
+
 
 MathExpressionConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4648,26 +5849,39 @@ MathExpressionConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setSliderValue -> [
-            model at: #sliderValue putImmutable: (msg at: #value) asNumber
-        ].
+        #setSliderValue -> [ model at: #sliderValue putImmutable: ((msg at: #value) asNumber) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 MathExpressionConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         padding: 20;
         spacing: 20;
-        add: (Label new text: 'This sample demonstrates the use of the MathExpressionConverter. It utilizes the converter to perform various math operations on the steppers value.'; alignment: #center; color: #black; yourself);
-        add: (Label new text: (model at: #sliderValue) asString; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: 'This sample demonstrates the use of the MathExpressionConverter. It utilizes the converter to perform various math operations on the steppers value.';
+            alignment: #center;
+            color: #black;
+            yourself);
+        add: (Label new
+            text: ((model at: #sliderValue) asString);
+            alignment: #center;
+            color: #black;
+            yourself);
         add: (Stepper new
             value: (model at: #sliderValue);
             min: 1;
             max: 100;
             increment: 1;
-            onChange: [ :val | dispatch value: #{ #type -> #setSliderValue. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setSliderValue.
+                    #value -> val
+                }
+            ];
             yourself);
         add: (Label new
             text: ('Divided by 2 equals: ' , ((((model at: #sliderValue) asNumber) mathExpression: 'x/2') asString));
@@ -4682,6 +5896,8 @@ MathExpressionConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI MultiConverterPage.xaml + MultiConverterViewModel"
 SmalltalkMVUApp subclass: #MultiConverterPageApp
     instanceVariableNames: ''
@@ -4689,10 +5905,10 @@ SmalltalkMVUApp subclass: #MultiConverterPageApp
 
 MultiConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #enteredName -> 'Steven'
-    }
+    ^ #{ #enteredName -> 'Steven' }
 ]
+
+
 
 MultiConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4700,27 +5916,43 @@ MultiConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setEnteredName -> [
-            model at: #enteredName putImmutable: (msg at: #value) asString
-        ].
+        #setEnteredName -> [ model at: #enteredName putImmutable: ((msg at: #value) asString) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 MultiConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         padding: 20;
         spacing: 20;
-        add: (Label new text: 'This sample demonstrates how to use the MultiConverter with the IsNotEqualConverter and the TextCaseConverter. It converts the entered text to Upper Case and checks that it is Not Equal to the string ''MAUI''.'; color: #black; yourself);
+        add: (Label new
+            text: 'This sample demonstrates how to use the MultiConverter with the IsNotEqualConverter and the TextCaseConverter. It converts the entered text to Upper Case and checks that it is Not Equal to the string ''MAUI''.';
+            color: #black;
+            yourself);
         add: (TextField new
-            text: (model at: #enteredName) asString;
+            text: ((model at: #enteredName) asString);
             backgroundColor: '#FFFFFF';
-            onChange: [ :val | dispatch value: #{ #type -> #setEnteredName. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setEnteredName.
+                    #value -> val
+                }
+            ];
             foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: ((model at: #enteredName) asString) asUppercase; alignment: #center; color: #black; yourself);
-        add: (Label new text: (((((model at: #enteredName) asString) asUppercase) isEqualTo: 'MAUI') not) asString; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: (((model at: #enteredName) asString) asUppercase);
+            alignment: #center;
+            color: #black;
+            yourself);
+        add: (Label new
+            text: ((((((model at: #enteredName) asString) asUppercase) isEqualTo: 'MAUI') not) asString);
+            alignment: #center;
+            color: #black;
+            yourself);
         add: (VerticalStack new
             padding: 30;
             spacing: 25;
@@ -4738,6 +5970,8 @@ MultiConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI MultiMathExpressionConverterPage.xaml + MultiMathExpressionConverterViewModel"
 SmalltalkMVUApp subclass: #MultiMathExpressionConverterPageApp
     instanceVariableNames: ''
@@ -4753,24 +5987,22 @@ MultiMathExpressionConverterPageApp >> init [
     }
 ]
 
+
+
 MultiMathExpressionConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setX0 -> [
-            model at: #x0 putImmutable: (msg at: #value) asNumber
-        ].
-        #setX1 -> [
-            model at: #x1 putImmutable: (msg at: #value) asNumber
-        ].
-        #setX2 -> [
-            model at: #x2 putImmutable: (msg at: #value) asNumber
-        ].
+        #setX0 -> [ model at: #x0 putImmutable: ((msg at: #value) asNumber) ].
+        #setX1 -> [ model at: #x1 putImmutable: ((msg at: #value) asNumber) ].
+        #setX2 -> [ model at: #x2 putImmutable: ((msg at: #value) asNumber) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 MultiMathExpressionConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -4820,6 +6052,8 @@ MultiMathExpressionConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI SelectedItemEventArgsConverterPage.xaml + SelectedItemEventArgsConverterViewModel"
 SmalltalkMVUApp subclass: #SelectedItemEventArgsConverterPageApp
     instanceVariableNames: ''
@@ -4830,10 +6064,19 @@ SelectedItemEventArgsConverterPageApp >> init [
     ^ #{
         #itemSelected -> ''.
         #labelText -> 'This label will display the selected item'.
-        #stringItemSource -> #( 'Item 0' 'Item 1' 'Item 2' 'Item 3' 'Item 4' 'Item 5' ).
+        #stringItemSource -> #(
+            'Item 0'
+            'Item 1'
+            'Item 2'
+            'Item 3'
+            'Item 4'
+            'Item 5'
+        ).
         #status -> ''
     }
 ]
+
+
 
 SelectedItemEventArgsConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4842,35 +6085,47 @@ SelectedItemEventArgsConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #handleItemSelected -> [
-    | next text |
-    text := (msg at: #value).
-    next := (text == nil)
-        ifTrue: [ model ]
-        ifFalse: [
-            (model at: #labelText putImmutable: (text asString , ' has been selected'))
-                at: #itemSelected putImmutable: ''
-        ]
-].
+            | next text |
+            text := (msg at: #value).
+            next := (text == nil) ifTrue: [ model ] ifFalse: [
+                (model at: #labelText putImmutable: (text asString , ' has been selected')) at: #itemSelected putImmutable: ''
+            ]
+        ].
         #_ -> [ model ]
     }
 ]
+
+
 
 SelectedItemEventArgsConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         padding: 10;
         spacing: 12;
-        add: (Label new text: 'The SelectedItemEventArgsConverter is a converter that allows users to extract the SelectedItem value from an SelectedItemChangedEventArgs object. It can subsequently be used in combination with EventToCommandBehavior.'; color: '#888888'; yourself);
-        add: (Label new text: (model at: #labelText) asString; color: '#1C1C1E'; yourself);
+        add: (Label new
+            text: 'The SelectedItemEventArgsConverter is a converter that allows users to extract the SelectedItem value from an SelectedItemChangedEventArgs object. It can subsequently be used in combination with EventToCommandBehavior.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: ((model at: #labelText) asString);
+            color: '#1C1C1E';
+            yourself);
         add: (ListView new
             items: (model at: #stringItemSource);
             backgroundColor: #transparent;
             spacing: 8;
             selectedItem: (model at: #itemSelected);
-            onSelect: [ :item | dispatch value: #{ #type -> #handleItemSelected. #value -> item asString } ];
+            onSelect: [ :item |
+                dispatch value: #{
+                    #type -> #handleItemSelected.
+                    #value -> (item asString)
+                }
+            ];
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI StateToBooleanConverterPage.xaml + StateToBooleanConverterViewModel"
 SmalltalkMVUApp subclass: #StateToBooleanConverterPageApp
@@ -4879,10 +6134,10 @@ SmalltalkMVUApp subclass: #StateToBooleanConverterPageApp
 
 StateToBooleanConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #layoutState -> 'None'
-    }
+    ^ #{ #layoutState -> 'None' }
 ]
+
+
 
 StateToBooleanConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4900,12 +6155,18 @@ StateToBooleanConverterPageApp >> update: msg model: model [
     }
 ]
 
+
+
 StateToBooleanConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 12;
         alignment: #start;
-        add: (Label new text: 'The StateToBooleanConverter is a one way converter that returns a boolean result based on whether the supplied value is of a specific LayoutState.'; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: 'The StateToBooleanConverter is a one way converter that returns a boolean result based on whether the supplied value is of a specific LayoutState.';
+            alignment: #center;
+            color: #black;
+            yourself);
         add: (Button new
             text: 'Change LayoutState';
             padding: 14;
@@ -4924,6 +6185,8 @@ StateToBooleanConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI StringToListConverterPage.xaml + StringToListConverterViewModel"
 SmalltalkMVUApp subclass: #StringToListConverterPageApp
     instanceVariableNames: ''
@@ -4931,10 +6194,10 @@ SmalltalkMVUApp subclass: #StringToListConverterPageApp
 
 StringToListConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #labelText -> 'Item 1,Item 2,Item 3'
-    }
+    ^ #{ #labelText -> 'Item 1,Item 2,Item 3' }
 ]
+
+
 
 StringToListConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4942,23 +6205,35 @@ StringToListConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setLabelText -> [
-            model at: #labelText putImmutable: (msg at: #value)
-        ].
+        #setLabelText -> [ model at: #labelText putImmutable: (msg at: #value) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 StringToListConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 8;
-        add: (Label new text: 'The StringToListConverter splits a string into an array of substrings. This page sets its Separators to '','', ''.'' and '';'' and removes empty entries.'; color: '#888888'; yourself);
-        add: (Label new text: 'Enter some text separated by '','' or ''.'' or '';'''; bold; color: #black; yourself);
+        add: (Label new
+            text: 'The StringToListConverter splits a string into an array of substrings. This page sets its Separators to '','', ''.'' and '';'' and removes empty entries.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: 'Enter some text separated by '','' or ''.'' or '';''';
+            bold;
+            color: #black;
+            yourself);
         add: (TextField new
-            text: (model at: #labelText) asString;
+            text: ((model at: #labelText) asString);
             backgroundColor: '#FAFAFA';
-            onChange: [ :val | dispatch value: #{ #type -> #setLabelText. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setLabelText.
+                    #value -> val
+                }
+            ];
             placeholder: 'Enter some text separated by '','' or ''.'' or '';''';
             fontSize: 12;
             foregroundColor: '#000000';
@@ -4970,6 +6245,8 @@ StringToListConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI TextCaseConverterPage.xaml + TextCaseConverterViewModel"
 SmalltalkMVUApp subclass: #TextCaseConverterPageApp
     instanceVariableNames: ''
@@ -4977,10 +6254,10 @@ SmalltalkMVUApp subclass: #TextCaseConverterPageApp
 
 TextCaseConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #input -> ''
-    }
+    ^ #{ #input -> '' }
 ]
+
+
 
 TextCaseConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -4988,12 +6265,12 @@ TextCaseConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setInput -> [
-            model at: #input putImmutable: (msg at: #value)
-        ].
+        #setInput -> [ model at: #input putImmutable: (msg at: #value) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 TextCaseConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -5001,22 +6278,35 @@ TextCaseConverterPageApp >> view: model dispatch: dispatch [
         padding: 10;
         spacing: 10;
         alignment: #stretch;
-        add: (Label new text: 'The TextCaseConverter is a converter that allows users to convert the casing of an incoming string type binding. The Type property is used to define what kind of casing will be applied to the string.'; color: '#888888'; yourself);
-        add: (Label new text: 'The Entered Text will be converted to upper case'; color: '#888888'; yourself);
+        add: (Label new
+            text: 'The TextCaseConverter is a converter that allows users to convert the casing of an incoming string type binding. The Type property is used to define what kind of casing will be applied to the string.';
+            color: '#888888';
+            yourself);
+        add: (Label new
+            text: 'The Entered Text will be converted to upper case';
+            color: '#888888';
+            yourself);
         add: (TextField new
-            text: (model at: #input) asString;
+            text: ((model at: #input) asString);
             backgroundColor: '#FAFAFA';
-            onChange: [ :val | dispatch value: #{ #type -> #setInput. #value -> val } ];
+            onChange: [ :val |
+                dispatch value: #{
+                    #type -> #setInput.
+                    #value -> val
+                }
+            ];
             placeholder: 'Enter text here';
             foregroundColor: '#888888';
             yourself);
         add: (Label new
-            text: ((model at: #input) asString) asUppercase;
+            text: (((model at: #input) asString) asUppercase);
             padding: 7;
             color: '#888888';
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI VariableMultiValueConverterPage.xaml + VariableMultiValueConverterViewModel"
 SmalltalkMVUApp subclass: #VariableMultiValueConverterPageApp
@@ -5037,24 +6327,18 @@ VariableMultiValueConverterPageApp >> init [
     }
 ]
 
+
+
 VariableMultiValueConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setIsAllGroupSwitch1On -> [
-            model at: #isAllGroupSwitch1On putImmutable: ((msg at: #value) == true)
-        ].
-        #setIsAllGroupSwitch2On -> [
-            model at: #isAllGroupSwitch2On putImmutable: ((msg at: #value) == true)
-        ].
-        #setIsAnyGroupSwitch1On -> [
-            model at: #isAnyGroupSwitch1On putImmutable: ((msg at: #value) == true)
-        ].
-        #setIsAnyGroupSwitch2On -> [
-            model at: #isAnyGroupSwitch2On putImmutable: ((msg at: #value) == true)
-        ].
+        #setIsAllGroupSwitch1On -> [ model at: #isAllGroupSwitch1On putImmutable: ((msg at: #value) == true) ].
+        #setIsAllGroupSwitch2On -> [ model at: #isAllGroupSwitch2On putImmutable: ((msg at: #value) == true) ].
+        #setIsAnyGroupSwitch1On -> [ model at: #isAnyGroupSwitch1On putImmutable: ((msg at: #value) == true) ].
+        #setIsAnyGroupSwitch2On -> [ model at: #isAnyGroupSwitch2On putImmutable: ((msg at: #value) == true) ].
         #setIsGreaterThanGroupSwitch1On -> [
             model at: #isGreaterThanGroupSwitch1On putImmutable: ((msg at: #value) == true)
         ].
@@ -5071,10 +6355,14 @@ VariableMultiValueConverterPageApp >> update: msg model: model [
     }
 ]
 
+
+
 VariableMultiValueConverterPageApp >> isOn: value [
     <protocol: 'mvu-lifecycle'>
     ^ value == true
 ]
+
+
 
 VariableMultiValueConverterPageApp >> flagBox: isOn [
     <protocol: 'ui-views'>
@@ -5086,19 +6374,23 @@ VariableMultiValueConverterPageApp >> flagBox: isOn [
         yourself
 ]
 
+
+
 VariableMultiValueConverterPageApp >> allConditionOn: model [
     "True only when every All-group switch is on."
     <protocol: 'mvu-lifecycle'>
-    ^ ((self isOn: (model at: #isAllGroupSwitch1On))
-        and: [ self isOn: (model at: #isAllGroupSwitch2On) ])
+    ^ ((self isOn: (model at: #isAllGroupSwitch1On)) and: [ self isOn: (model at: #isAllGroupSwitch2On) ])
 ]
+
+
 
 VariableMultiValueConverterPageApp >> anyConditionOn: model [
     "True when any Any-group switch is on."
     <protocol: 'mvu-lifecycle'>
-    ^ ((self isOn: (model at: #isAnyGroupSwitch1On))
-        or: [ self isOn: (model at: #isAnyGroupSwitch2On) ])
+    ^ ((self isOn: (model at: #isAnyGroupSwitch1On)) or: [ self isOn: (model at: #isAnyGroupSwitch2On) ])
 ]
+
+
 
 VariableMultiValueConverterPageApp >> greaterThanConditionOn: model [
     "True when more than two GreaterThan-group switches are on (MAUI Count=2 GreaterThan)."
@@ -5109,8 +6401,10 @@ VariableMultiValueConverterPageApp >> greaterThanConditionOn: model [
     n2 := (self isOn: (model at: #isGreaterThanGroupSwitch2On)) ifTrue: [ 1 ] ifFalse: [ 0 ].
     n3 := (self isOn: (model at: #isGreaterThanGroupSwitch3On)) ifTrue: [ 1 ] ifFalse: [ 0 ].
     n4 := (self isOn: (model at: #isGreaterThanGroupSwitch4On)) ifTrue: [ 1 ] ifFalse: [ 0 ].
-    ^ (n1 + n2 + n3 + n4) > 2
+    ^ (((n1 + n2) + n3) + n4) > 2
 ]
+
+
 
 VariableMultiValueConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -5122,39 +6416,138 @@ VariableMultiValueConverterPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 8;
             padding: 12;
-            add: (Label new text: 'The VariableMultiValueConverter is a converter that allows users to convert multiple bool value bindings to a single bool. It does this by enabling them to specify whether All, Any, None or a specific number of values are true as specified in ConditionType. This is useful when combined with MultiBinding.'; color: '#888888'; yourself);
-            add: (Label new text: 'The All Condition Type'; fontSize: 18; color: #black; yourself);
-            add: (Label new text: 'The box and label below will change when all the following switches are set to on.'; color: '#888888'; yourself);
+            add: (Label new
+                text: 'The VariableMultiValueConverter is a converter that allows users to convert multiple bool value bindings to a single bool. It does this by enabling them to specify whether All, Any, None or a specific number of values are true as specified in ConditionType. This is useful when combined with MultiBinding.';
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'The All Condition Type';
+                fontSize: 18;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: 'The box and label below will change when all the following switches are set to on.';
+                color: '#888888';
+                yourself);
             add: (HorizontalStack new
                 spacing: 12;
                 add: (self flagBox: allOk);
-                add: (Label new text: allOk asString; color: #black; yourself);
+                add: (Label new
+                    text: (allOk asString);
+                    color: #black;
+                    yourself);
                 yourself);
-            add: (Switch new isOn: (self isOn: (model at: #isAllGroupSwitch1On)); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch1On. #value -> (val == true) } ]; yourself);
-            add: (Switch new isOn: (self isOn: (model at: #isAllGroupSwitch2On)); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch2On. #value -> (val == true) } ]; yourself);
-            add: (Label new text: 'The Any Condition Type'; fontSize: 18; color: #black; yourself);
-            add: (Label new text: 'The box and label below will change when any of the following switches are set to on.'; color: '#888888'; yourself);
+            add: (Switch new
+                isOn: (self isOn: (model at: #isAllGroupSwitch1On));
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setIsAllGroupSwitch1On.
+                        #value -> (val == true)
+                    }
+                ];
+                yourself);
+            add: (Switch new
+                isOn: (self isOn: (model at: #isAllGroupSwitch2On));
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setIsAllGroupSwitch2On.
+                        #value -> (val == true)
+                    }
+                ];
+                yourself);
+            add: (Label new
+                text: 'The Any Condition Type';
+                fontSize: 18;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: 'The box and label below will change when any of the following switches are set to on.';
+                color: '#888888';
+                yourself);
             add: (HorizontalStack new
                 spacing: 12;
                 add: (self flagBox: anyOk);
-                add: (Label new text: anyOk asString; color: #black; yourself);
+                add: (Label new
+                    text: (anyOk asString);
+                    color: #black;
+                    yourself);
                 yourself);
-            add: (Switch new isOn: (self isOn: (model at: #isAnyGroupSwitch1On)); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch1On. #value -> (val == true) } ]; yourself);
-            add: (Switch new isOn: (self isOn: (model at: #isAnyGroupSwitch2On)); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch2On. #value -> (val == true) } ]; yourself);
-            add: (Label new text: 'The Greater Than Condition Type'; fontSize: 18; color: #black; yourself);
-            add: (Label new text: 'The box and label below will change when more than two of the following switches are set to on.'; color: '#888888'; yourself);
+            add: (Switch new
+                isOn: (self isOn: (model at: #isAnyGroupSwitch1On));
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setIsAnyGroupSwitch1On.
+                        #value -> (val == true)
+                    }
+                ];
+                yourself);
+            add: (Switch new
+                isOn: (self isOn: (model at: #isAnyGroupSwitch2On));
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setIsAnyGroupSwitch2On.
+                        #value -> (val == true)
+                    }
+                ];
+                yourself);
+            add: (Label new
+                text: 'The Greater Than Condition Type';
+                fontSize: 18;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: 'The box and label below will change when more than two of the following switches are set to on.';
+                color: '#888888';
+                yourself);
             add: (HorizontalStack new
                 spacing: 12;
                 add: (self flagBox: gtOk);
-                add: (Label new text: gtOk asString; color: #black; yourself);
+                add: (Label new
+                    text: (gtOk asString);
+                    color: #black;
+                    yourself);
                 yourself);
-            add: (Switch new isOn: (self isOn: (model at: #isGreaterThanGroupSwitch1On)); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch1On. #value -> (val == true) } ]; yourself);
-            add: (Switch new isOn: (self isOn: (model at: #isGreaterThanGroupSwitch2On)); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch2On. #value -> (val == true) } ]; yourself);
-            add: (Switch new isOn: (self isOn: (model at: #isGreaterThanGroupSwitch3On)); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch3On. #value -> (val == true) } ]; yourself);
-            add: (Switch new isOn: (self isOn: (model at: #isGreaterThanGroupSwitch4On)); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch4On. #value -> (val == true) } ]; yourself);
+            add: (Switch new
+                isOn: (self isOn: (model at: #isGreaterThanGroupSwitch1On));
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setIsGreaterThanGroupSwitch1On.
+                        #value -> (val == true)
+                    }
+                ];
+                yourself);
+            add: (Switch new
+                isOn: (self isOn: (model at: #isGreaterThanGroupSwitch2On));
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setIsGreaterThanGroupSwitch2On.
+                        #value -> (val == true)
+                    }
+                ];
+                yourself);
+            add: (Switch new
+                isOn: (self isOn: (model at: #isGreaterThanGroupSwitch3On));
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setIsGreaterThanGroupSwitch3On.
+                        #value -> (val == true)
+                    }
+                ];
+                yourself);
+            add: (Switch new
+                isOn: (self isOn: (model at: #isGreaterThanGroupSwitch4On));
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setIsGreaterThanGroupSwitch4On.
+                        #value -> (val == true)
+                    }
+                ];
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI AppThemePage.xaml + AppThemeViewModel"
 SmalltalkMVUApp subclass: #AppThemePageApp
@@ -5168,6 +6561,8 @@ AppThemePageApp >> init [
         #status -> 'Light theme'
     }
 ]
+
+
 
 AppThemePageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -5184,6 +6579,8 @@ AppThemePageApp >> update: msg model: model [
         #_ -> [ model ]
     }
 ]
+
+
 
 AppThemePageApp >> view: model dispatch: dispatch [
     "AppThemeColor Light=Green Dark=Red + AppThemeObject images; host resolves AppThemeBinding via userAppTheme:."
@@ -5228,7 +6625,12 @@ AppThemePageApp >> view: model dispatch: dispatch [
             alignment: #center;
             add: (Switch new
                 isOn: dark;
-                onChange: [ :val | dispatch value: #{ #type -> #switch_Toggled. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #switch_Toggled.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (Label new
                 text: 'Toggle Dark/Light Theme';
@@ -5237,12 +6639,14 @@ AppThemePageApp >> view: model dispatch: dispatch [
                 yourself);
             yourself);
         add: (Label new
-            text: (model at: #status) asString;
+            text: ((model at: #status) asString);
             alignment: #center;
             color: '{AppThemeBinding Light=Green, Dark=Red}';
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI BadgePage.xaml + BadgeViewModel"
 SmalltalkMVUApp subclass: #BadgePageApp
@@ -5257,6 +6661,8 @@ BadgePageApp >> init [
     }
 ]
 
+
+
 BadgePageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -5267,26 +6673,36 @@ BadgePageApp >> update: msg model: model [
             | next n |
             n := ((model at: #badgeCount) == nil) ifTrue: [ 0 ] ifFalse: [ model at: #badgeCount ].
             next := model at: #badgeCount putImmutable: (n + 1).
-            next at: #status putImmutable: ('Badge count: ' , (n + 1) asString)
+            next at: #status putImmutable: ('Badge count: ' , ((n + 1) asString))
         ].
         #decrement -> [
             | n next |
             n := ((model at: #badgeCount) == nil) ifTrue: [ 0 ] ifFalse: [ model at: #badgeCount ].
             (n > 0) ifTrue: [
                 next := model at: #badgeCount putImmutable: (n - 1).
-                next at: #status putImmutable: ('Badge count: ' , (n - 1) asString)
+                next at: #status putImmutable: ('Badge count: ' , ((n - 1) asString))
             ] ifFalse: [ model ]
         ].
         #_ -> [ model ]
     }
 ]
 
+
+
 BadgePageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 12;
-        add: (Label new text: 'Badge allows developers to set the app icon badge number on the homescreen'; alignment: #center; color: #black; yourself);
-        add: (Label new text: 'Toggle the app icon Badge count using the buttons below, then minimize the application to see its Badge count updated on the home screen'; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: 'Badge allows developers to set the app icon badge number on the homescreen';
+            alignment: #center;
+            color: #black;
+            yourself);
+        add: (Label new
+            text: 'Toggle the app icon Badge count using the buttons below, then minimize the application to see its Badge count updated on the home screen';
+            alignment: #center;
+            color: #black;
+            yourself);
         add: (HorizontalStack new
             spacing: 12;
             add: (Button new
@@ -5310,8 +6726,19 @@ BadgePageApp >> view: model dispatch: dispatch [
                 onTap: [ dispatch value: #decrement ];
                 yourself);
             yourself);
-        add: (Label new text: 'Toggle Home Screen Icon Badge Count'; alignment: #center; fontSize: 18; color: #black; yourself);
-        add: (Label new text: (model at: #status) asString; alignment: #center; fontSize: 20; bold; color: #black; yourself);
+        add: (Label new
+            text: 'Toggle Home Screen Icon Badge Count';
+            alignment: #center;
+            fontSize: 18;
+            color: #black;
+            yourself);
+        add: (Label new
+            text: ((model at: #status) asString);
+            alignment: #center;
+            fontSize: 20;
+            bold;
+            color: #black;
+            yourself);
         add: (Label new
             text: 'Note: Android requires device-specific implementation to support app icon badge counts. Windows shows the taskbar badge only for a packaged app, and this Sample is built unpackaged. See the .NET MAUI Community Toolkit documentation for more information';
             backgroundColor: 'LightYellow';
@@ -5321,6 +6748,8 @@ BadgePageApp >> view: model dispatch: dispatch [
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI FileSaverPage.xaml + FileSaverViewModel"
 SmalltalkMVUApp subclass: #FileSaverPageApp
@@ -5337,6 +6766,8 @@ FileSaverPageApp >> init [
     }
 ]
 
+
+
 FileSaverPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -5344,44 +6775,35 @@ FileSaverPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #saveFile -> [
-            ((model at: #permissionsGranted) == true)
-                ifTrue: [
-                    ((model
-                        at: #status putImmutable: 'File is saved: ~/Documents/test.txt')
-                        at: #lastSavedPath putImmutable: '~/Documents/test.txt')
-                        at: #progress putImmutable: 1.0
-                ]
-                ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
+            ((model at: #permissionsGranted) == true) ifTrue: [
+                ((model at: #status putImmutable: 'File is saved: ~/Documents/test.txt') at: #lastSavedPath putImmutable: '~/Documents/test.txt') at: #progress putImmutable: 1.0
+            ] ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
         ].
         #saveFileStatic -> [
-            ((model at: #permissionsGranted) == true)
-                ifTrue: [
-                    ((model
-                        at: #status putImmutable: 'File is saved: DCIM/test.txt')
-                        at: #lastSavedPath putImmutable: 'DCIM/test.txt')
-                        at: #progress putImmutable: 1.0
-                ]
-                ifFalse: [ model ]
+            ((model at: #permissionsGranted) == true) ifTrue: [
+                ((model at: #status putImmutable: 'File is saved: DCIM/test.txt') at: #lastSavedPath putImmutable: 'DCIM/test.txt') at: #progress putImmutable: 1.0
+            ] ifFalse: [ model ]
         ].
         #saveFileInstance -> [
-            ((model at: #permissionsGranted) == true)
-                ifTrue: [
-                    ((model
-                        at: #status putImmutable: 'File is saved: ~/Downloads/toolkit.txt')
-                        at: #lastSavedPath putImmutable: '~/Downloads/toolkit.txt')
-                        at: #progress putImmutable: 1.0
-                ]
-                ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
+            ((model at: #permissionsGranted) == true) ifTrue: [
+                ((model at: #status putImmutable: 'File is saved: ~/Downloads/toolkit.txt') at: #lastSavedPath putImmutable: '~/Downloads/toolkit.txt') at: #progress putImmutable: 1.0
+            ] ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
         ].
         #_ -> [ model ]
     }
 ]
 
+
+
 FileSaverPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 12;
-        add: (Label new text: 'FileSaver allows selecting target folder and saving files to the file system'; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: 'FileSaver allows selecting target folder and saving files to the file system';
+            alignment: #center;
+            color: #black;
+            yourself);
         add: (Button new
             text: 'Save using FileSaver from DI Container';
             padding: 14;
@@ -5423,9 +6845,15 @@ FileSaverPageApp >> view: model dispatch: dispatch [
                 backgroundColor: '#1976D2';
                 yourself);
             yourself);
-        add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: ((model at: #status) asString);
+            alignment: #center;
+            color: #black;
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI FolderPickerPage.xaml + FolderPickerViewModel"
 SmalltalkMVUApp subclass: #FolderPickerPageApp
@@ -5444,6 +6872,8 @@ FolderPickerPageApp >> init [
     }
 ]
 
+
+
 FolderPickerPageApp >> update: msg model: model [
     "Opens a native folder dialog (FolderPicker pickInitial:/pick); success shows an alert Overlay like MAUI DisplayAlert."
     <protocol: 'mvu-lifecycle'>
@@ -5453,46 +6883,82 @@ FolderPickerPageApp >> update: msg model: model [
     ^ msgType match: #{
         #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #pickFolder -> [
-            ((model at: #permissionsGranted) == true)
-                ifTrue: [
-                    model withCmd: ((FolderPicker pickInitial: 'userProfile')
-                        toCmdKey: #pickFolder
-                        onSuccess: [ :folder | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPicked. #folder -> folder. #includeFileCount -> false } } ]
-                        onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPickFailed. #error -> err } } ])
-                ]
-                ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
+            ((model at: #permissionsGranted) == true) ifTrue: [
+                model withCmd: ((FolderPicker pickInitial: 'userProfile') toCmdKey: #pickFolder onSuccess: [ :folder |
+                    #{
+                        #type -> #sampleMsg.
+                        #msg -> #{
+                            #type -> #folderPicked.
+                            #folder -> folder.
+                            #includeFileCount -> false
+                        }
+                    }
+                ] onError: [ :err |
+                    #{
+                        #type -> #sampleMsg.
+                        #msg -> #{
+                            #type -> #folderPickFailed.
+                            #error -> err
+                        }
+                    }
+                ])
+            ] ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
         ].
         #pickFolderStatic -> [
-            ((model at: #permissionsGranted) == true)
-                ifTrue: [
-                    model withCmd: ((FolderPicker pickInitial: 'DCIM')
-                        toCmdKey: #pickFolderStatic
-                        onSuccess: [ :folder | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPicked. #folder -> folder. #includeFileCount -> true } } ]
-                        onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPickFailed. #error -> err } } ])
-                ]
-                ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
+            ((model at: #permissionsGranted) == true) ifTrue: [
+                model withCmd: ((FolderPicker pickInitial: 'DCIM') toCmdKey: #pickFolderStatic onSuccess: [ :folder |
+                    #{
+                        #type -> #sampleMsg.
+                        #msg -> #{
+                            #type -> #folderPicked.
+                            #folder -> folder.
+                            #includeFileCount -> true
+                        }
+                    }
+                ] onError: [ :err |
+                    #{
+                        #type -> #sampleMsg.
+                        #msg -> #{
+                            #type -> #folderPickFailed.
+                            #error -> err
+                        }
+                    }
+                ])
+            ] ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
         ].
         #pickFolderInstance -> [
-            ((model at: #permissionsGranted) == true)
-                ifTrue: [
-                    model withCmd: ((FolderPicker pick)
-                        toCmdKey: #pickFolderInstance
-                        onSuccess: [ :folder | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPicked. #folder -> folder. #includeFileCount -> false } } ]
-                        onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPickFailed. #error -> err } } ])
-                ]
-                ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
+            ((model at: #permissionsGranted) == true) ifTrue: [
+                model withCmd: ((FolderPicker pick) toCmdKey: #pickFolderInstance onSuccess: [ :folder |
+                    #{
+                        #type -> #sampleMsg.
+                        #msg -> #{
+                            #type -> #folderPicked.
+                            #folder -> folder.
+                            #includeFileCount -> false
+                        }
+                    }
+                ] onError: [ :err |
+                    #{
+                        #type -> #sampleMsg.
+                        #msg -> #{
+                            #type -> #folderPickFailed.
+                            #error -> err
+                        }
+                    }
+                ])
+            ] ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
         ].
         #folderPicked -> [
             | folder name path body next count |
             folder := msg at: #folder.
             name := ((folder at: #name) == nil) ifTrue: [ '' ] ifFalse: [ (folder at: #name) asString ].
             path := ((folder at: #path) == nil) ifTrue: [ '' ] ifFalse: [ (folder at: #path) asString ].
-            body := 'Name: ' , name , '
-Path: ' , path.
+            body := (('Name: ' , name) , '
+Path: ') , path.
             ((msg at: #includeFileCount) == true) ifTrue: [
                 count := FolderPicker countFiles: path.
-                body := body , '
-Files count: ' , count asString
+                body := (body , '
+Files count: ') , (count asString)
             ].
             next := model at: #pickedFolder putImmutable: path.
             next := next at: #status putImmutable: ('Folder is picked: ' , path).
@@ -5508,12 +6974,12 @@ Files count: ' , count asString
             next := next at: #alertBody putImmutable: err.
             next at: #isAlertOpen putImmutable: true
         ].
-        #closeAlert -> [
-            model at: #isAlertOpen putImmutable: false
-        ].
+        #closeAlert -> [ model at: #isAlertOpen putImmutable: false ].
         #_ -> [ model ]
     }
 ]
+
+
 
 FolderPickerPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -5521,7 +6987,11 @@ FolderPickerPageApp >> view: model dispatch: dispatch [
     body := VerticalStack new
         spacing: 12;
         padding: 12;
-        add: (Label new text: 'FolderPicker allows you to pick a folder from the device'; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: 'FolderPicker allows you to pick a folder from the device';
+            alignment: #center;
+            color: #black;
+            yourself);
         add: (Button new
             text: 'Pick Folder using FolderPicker from DI Container';
             padding: 14;
@@ -5565,8 +7035,17 @@ FolderPickerPageApp >> view: model dispatch: dispatch [
                 width: 360;
                 add: (VerticalStack new
                     spacing: 12;
-                    add: (Label new text: (model at: #alertTitle) asString; fontSize: 18; bold; color: #black; yourself);
-                    add: (Label new text: (model at: #alertBody) asString; fontSize: 14; color: #black; yourself);
+                    add: (Label new
+                        text: ((model at: #alertTitle) asString);
+                        fontSize: 18;
+                        bold;
+                        color: #black;
+                        yourself);
+                    add: (Label new
+                        text: ((model at: #alertBody) asString);
+                        fontSize: 14;
+                        color: #black;
+                        yourself);
                     add: (Button new
                         text: 'OK';
                         padding: 12;
@@ -5582,6 +7061,8 @@ FolderPickerPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI OfflineSpeechToTextPage.xaml + OfflineSpeechToTextViewModel"
 SmalltalkMVUApp subclass: #OfflineSpeechToTextPageApp
     instanceVariableNames: ''
@@ -5596,9 +7077,11 @@ OfflineSpeechToTextPageApp >> init [
         #state -> ''.
         #status -> ''.
         #currentLocale -> 'en-US'.
-        #onDeviceRecognition -> true.
+        #onDeviceRecognition -> true
     }
 ]
+
+
 
 OfflineSpeechToTextPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -5618,10 +7101,23 @@ OfflineSpeechToTextPageApp >> update: msg model: model [
             next := next at: #state putImmutable: 'Listening'.
             next := next at: #recognitionText putImmutable: 'Begin speaking…'.
             next := next at: #status putImmutable: 'Listen started'.
-            next withCmd: ((SpeechToText startLocale: locale onDevice: onDevice)
-                toCmdKey: #speechListen
-                onSuccess: [ :text | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speechCompleted. #text -> text } } ]
-                onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speechFailed. #error -> err } } ])
+            next withCmd: ((SpeechToText startLocale: locale onDevice: onDevice) toCmdKey: #speechListen onSuccess: [ :text |
+                #{
+                    #type -> #sampleMsg.
+                    #msg -> #{
+                        #type -> #speechCompleted.
+                        #text -> text
+                    }
+                }
+            ] onError: [ :err |
+                #{
+                    #type -> #sampleMsg.
+                    #msg -> #{
+                        #type -> #speechFailed.
+                        #error -> err
+                    }
+                }
+            ])
         ].
         #stopListen -> [
             | next |
@@ -5657,9 +7153,7 @@ OfflineSpeechToTextPageApp >> update: msg model: model [
             next := next at: #state putImmutable: 'Error'.
             next at: #status putImmutable: err
         ].
-        #play -> [
-            model at: #status putImmutable: 'play'
-        ].
+        #play -> [ model at: #status putImmutable: 'play' ].
         #stopListenWithCanceledToken -> [
             | next |
             next := model at: #isWaitingForSpeech putImmutable: false.
@@ -5673,17 +7167,41 @@ OfflineSpeechToTextPageApp >> update: msg model: model [
     }
 ]
 
+
+
 OfflineSpeechToTextPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
             padding: 30;
             spacing: 20;
-            add: (Label new text: 'OfflineSpeechToText allows the user to convert speech to text in real time in offline.'; alignment: #center; color: #black; yourself);
-            add: (Label new text: 'State'; bold; color: #black; yourself);
-            add: (Label new text: (model at: #state) asString; alignment: #center; fontSize: 18; color: #black; yourself);
-            add: (Label new text: 'Language Output'; bold; color: #black; yourself);
-            add: (Label new text: (model at: #recognitionText) asString; alignment: #center; fontSize: 18; color: #black; yourself);
+            add: (Label new
+                text: 'OfflineSpeechToText allows the user to convert speech to text in real time in offline.';
+                alignment: #center;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: 'State';
+                bold;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ((model at: #state) asString);
+                alignment: #center;
+                fontSize: 18;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: 'Language Output';
+                bold;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ((model at: #recognitionText) asString);
+                alignment: #center;
+                fontSize: 18;
+                color: #black;
+                yourself);
             add: (Card new
                 padding: 12;
                 add: (VerticalStack new
@@ -5711,12 +7229,19 @@ OfflineSpeechToTextPageApp >> view: model dispatch: dispatch [
                             onTap: [ dispatch value: #stopListen ];
                             yourself);
                         yourself);
-                    add: (Label new text: 'The `StartListenAsync` API starts the speech-to-text service and shares the results using `RecognitionResultUpdated` event and `RecognitionResultCompleted` event.'; alignment: #center; fontSize: 12; color: #black; yourself);
+                    add: (Label new
+                        text: 'The `StartListenAsync` API starts the speech-to-text service and shares the results using `RecognitionResultUpdated` event and `RecognitionResultCompleted` event.';
+                        alignment: #center;
+                        fontSize: 12;
+                        color: #black;
+                        yourself);
                     yourself);
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI SpeechToTextPage.xaml + SpeechToTextViewModel"
 SmalltalkMVUApp subclass: #SpeechToTextPageApp
@@ -5734,9 +7259,11 @@ SpeechToTextPageApp >> init [
         #canStopListenExecute -> false.
         #status -> ''.
         #state -> ''.
-        #onDeviceRecognition -> false.
+        #onDeviceRecognition -> false
     }
 ]
+
+
 
 SpeechToTextPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -5747,7 +7274,7 @@ SpeechToTextPageApp >> update: msg model: model [
         #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #setLocales -> [
             | next |
-            next := model at: #locales putImmutable: SpeechToText locales.
+            next := model at: #locales putImmutable: (SpeechToText locales).
             next := next at: #currentLocale putImmutable: 'en-US'.
             next at: #status putImmutable: 'Locales loaded'
         ].
@@ -5757,10 +7284,20 @@ SpeechToTextPageApp >> update: msg model: model [
             spoken := (spoken = '') ifTrue: [ 'Welcome to .NET MAUI Community Toolkit!' ] ifFalse: [ spoken ].
             next := model at: #status putImmutable: ('Speak: ' , spoken).
             next := next at: #state putImmutable: 'Playing'.
-            next withCmd: ((TextToSpeech speak: spoken)
-                toCmdKey: #speak
-                onSuccess: [ :_ | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speakDone } } ]
-                onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speechFailed. #error -> err } } ])
+            next withCmd: ((TextToSpeech speak: spoken) toCmdKey: #speak onSuccess: [ :_ |
+                #{
+                    #type -> #sampleMsg.
+                    #msg -> #{ #type -> #speakDone }
+                }
+            ] onError: [ :err |
+                #{
+                    #type -> #sampleMsg.
+                    #msg -> #{
+                        #type -> #speechFailed.
+                        #error -> err
+                    }
+                }
+            ])
         ].
         #speakDone -> [
             | next |
@@ -5777,12 +7314,25 @@ SpeechToTextPageApp >> update: msg model: model [
             next := next at: #isWaitingForSpeech putImmutable: true.
             next := next at: #state putImmutable: 'Listening'.
             next := next at: #recognitionText putImmutable: 'Begin speaking…'.
-            next := next at: #locales putImmutable: SpeechToText locales.
+            next := next at: #locales putImmutable: (SpeechToText locales).
             next := next at: #status putImmutable: 'Listen started'.
-            next withCmd: ((SpeechToText startLocale: locale onDevice: onDevice)
-                toCmdKey: #speechListen
-                onSuccess: [ :text | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speechCompleted. #text -> text } } ]
-                onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speechFailed. #error -> err } } ])
+            next withCmd: ((SpeechToText startLocale: locale onDevice: onDevice) toCmdKey: #speechListen onSuccess: [ :text |
+                #{
+                    #type -> #sampleMsg.
+                    #msg -> #{
+                        #type -> #speechCompleted.
+                        #text -> text
+                    }
+                }
+            ] onError: [ :err |
+                #{
+                    #type -> #sampleMsg.
+                    #msg -> #{
+                        #type -> #speechFailed.
+                        #error -> err
+                    }
+                }
+            ])
         ].
         #stopListen -> [
             | next |
@@ -5831,20 +7381,55 @@ SpeechToTextPageApp >> update: msg model: model [
     }
 ]
 
+
+
 SpeechToTextPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
             padding: 30;
             spacing: 20;
-            add: (Label new text: 'SpeechToText allows the user to convert speech to text in real time'; alignment: #center; color: #black; yourself);
-            add: (Label new text: 'Locale'; bold; color: #black; yourself);
-            add: (ListView new items: (model at: #locales); spacing: 4; yourself);
-            add: (Label new text: 'State'; bold; color: #black; yourself);
-            add: (Label new text: (model at: #state) asString; alignment: #center; fontSize: 18; color: #black; yourself);
-            add: (Label new text: 'Language Output'; bold; color: #black; yourself);
-            add: (Label new text: (model at: #recognitionText) asString; alignment: #center; fontSize: 18; color: #black; yourself);
-            add: (Label new text: (model at: #status) asString; alignment: #center; color: '#666666'; yourself);
+            add: (Label new
+                text: 'SpeechToText allows the user to convert speech to text in real time';
+                alignment: #center;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: 'Locale';
+                bold;
+                color: #black;
+                yourself);
+            add: (ListView new
+                items: (model at: #locales);
+                spacing: 4;
+                yourself);
+            add: (Label new
+                text: 'State';
+                bold;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ((model at: #state) asString);
+                alignment: #center;
+                fontSize: 18;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: 'Language Output';
+                bold;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ((model at: #recognitionText) asString);
+                alignment: #center;
+                fontSize: 18;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                alignment: #center;
+                color: '#666666';
+                yourself);
             add: (Button new
                 text: 'Play';
                 padding: 14;
@@ -5882,7 +7467,12 @@ SpeechToTextPageApp >> view: model dispatch: dispatch [
                             onTap: [ dispatch value: #stopListen ];
                             yourself);
                         yourself);
-                    add: (Label new text: 'The `StartListenAsync` API starts the speech-to-text service and shares the results using `RecognitionResultUpdated` event and `RecognitionResultCompleted` event.'; alignment: #center; fontSize: 12; color: #black; yourself);
+                    add: (Label new
+                        text: 'The `StartListenAsync` API starts the speech-to-text service and shares the results using `RecognitionResultUpdated` event and `RecognitionResultCompleted` event.';
+                        alignment: #center;
+                        fontSize: 12;
+                        color: #black;
+                        yourself);
                     yourself);
                 yourself);
             add: (Card new
@@ -5899,12 +7489,19 @@ SpeechToTextPageApp >> view: model dispatch: dispatch [
                         foregroundColor: '#FFFFFF';
                         onTap: [ dispatch value: #stopListenWithCanceledToken ];
                         yourself);
-                    add: (Label new text: 'While the recognizer listens, `StopListenAsync` is called with a token that is already canceled. Windows ignores the token and releases the recognizer. Android, iOS and Mac Catalyst throw an `OperationCanceledException` before they stop anything, so the recognizer keeps listening.'; alignment: #center; fontSize: 12; color: #black; yourself);
+                    add: (Label new
+                        text: 'While the recognizer listens, `StopListenAsync` is called with a token that is already canceled. Windows ignores the token and releases the recognizer. Android, iOS and Mac Catalyst throw an `OperationCanceledException` before they stop anything, so the recognizer keeps listening.';
+                        alignment: #center;
+                        fontSize: 12;
+                        color: #black;
+                        yourself);
                     yourself);
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI ColorAnimationExtensionsPage.xaml + ColorAnimationExtensionsViewModel"
 SmalltalkMVUApp subclass: #ColorAnimationExtensionsPageApp
@@ -5915,7 +7512,17 @@ ColorAnimationExtensionsPageApp >> init [
     ^ #{
         #colorNames -> ('' mauiColorNames).
         #selectedColor -> 'DarkGreen'.
-        #easingNames -> #( 'Linear' 'SinIn' 'SinOut' 'CubicIn' 'CubicOut' 'BounceIn' 'BounceOut' 'SpringIn' 'SpringOut' ).
+        #easingNames -> #(
+            'Linear'
+            'SinIn'
+            'SinOut'
+            'CubicIn'
+            'CubicOut'
+            'BounceIn'
+            'BounceOut'
+            'SpringIn'
+            'SpringOut'
+        ).
         #selectedEasing -> 'Linear'.
         #rateMs -> '16'.
         #durationMs -> '1500'.
@@ -5931,11 +7538,18 @@ ColorAnimationExtensionsPageApp >> init [
     }
 ]
 
+
+
 ColorAnimationExtensionsPageApp >> sampleDelay: ms key: key msg: inner [
     <protocol: 'mvu-lifecycle'>
     "Wrap so AppShellApp can forward the timed msg into this sample."
-    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+    ^ Cmd delay: ms key: key msg: #{
+        #type -> #sampleMsg.
+        #msg -> inner
+    }
 ]
+
+
 
 ColorAnimationExtensionsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -5944,18 +7558,10 @@ ColorAnimationExtensionsPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #sampleMsg -> [ self update: (msg at: #msg) model: model ].
-        #selectColor -> [
-            model at: #selectedColor putImmutable: (msg at: #value) asString
-        ].
-        #selectEasing -> [
-            model at: #selectedEasing putImmutable: (msg at: #value) asString
-        ].
-        #setRateMs -> [
-            model at: #rateMs putImmutable: (msg at: #value) asString
-        ].
-        #setDurationMs -> [
-            model at: #durationMs putImmutable: (msg at: #value) asString
-        ].
+        #selectColor -> [ model at: #selectedColor putImmutable: ((msg at: #value) asString) ].
+        #selectEasing -> [ model at: #selectedEasing putImmutable: ((msg at: #value) asString) ].
+        #setRateMs -> [ model at: #rateMs putImmutable: ((msg at: #value) asString) ].
+        #setDurationMs -> [ model at: #durationMs putImmutable: ((msg at: #value) asString) ].
         #animate -> [
             | next metrics name ms rate easing |
             name := (model at: #selectedColor) asString.
@@ -5968,14 +7574,14 @@ ColorAnimationExtensionsPageApp >> update: msg model: model [
             (easing = '') ifTrue: [ easing := 'Linear' ].
             metrics := name colorConverterMetrics.
             "Keep current painted colors; host tweens via Cmd animate: using #animTarget* specs."
-            next := model at: #rateMs putImmutable: rate asString.
-            next := next at: #durationMs putImmutable: ms asString.
+            next := model at: #rateMs putImmutable: (rate asString).
+            next := next at: #durationMs putImmutable: (ms asString).
             next := next at: #animTargetHex putImmutable: (metrics at: #hex).
             next := next at: #animTargetTextHex putImmutable: (metrics at: #colorForTextHex).
             next := next at: #animMs putImmutable: ms.
             next := next at: #animRate putImmutable: rate.
             next := next at: #animEasing putImmutable: easing.
-            next := next at: #status putImmutable: ('Animating… (' , easing , ', ' , ms asString , 'ms)').
+            next := next at: #status putImmutable: (((('Animating… (' , easing) , ', ') , (ms asString)) , 'ms)').
             next withCmd: (Cmd batch: #(
                 (Cmd animate: #colorBorder)
                 (Cmd animate: #colorDescription)
@@ -5987,30 +7593,28 @@ ColorAnimationExtensionsPageApp >> update: msg model: model [
             name := (model at: #selectedColor) asString.
             (name = '') ifTrue: [ name := 'DarkGreen' ].
             metrics := name colorConverterMetrics.
-            hex := ((model at: #animTargetHex) asString = '')
-                ifTrue: [ metrics at: #hex ]
-                ifFalse: [ (model at: #animTargetHex) asString ].
-            textHex := ((model at: #animTargetTextHex) asString = '')
-                ifTrue: [ metrics at: #colorForTextHex ]
-                ifFalse: [ (model at: #animTargetTextHex) asString ].
+            hex := ((model at: #animTargetHex) asString = '') ifTrue: [ metrics at: #hex ] ifFalse: [ (model at: #animTargetHex) asString ].
+            textHex := ((model at: #animTargetTextHex) asString = '') ifTrue: [ metrics at: #colorForTextHex ] ifFalse: [ (model at: #animTargetTextHex) asString ].
             next := model at: #borderBackground putImmutable: hex.
             next := next at: #labelColor putImmutable: textHex.
             next := next at: #descriptionColor putImmutable: hex.
             next := next at: #animTargetHex putImmutable: ''.
             next := next at: #animTargetTextHex putImmutable: ''.
-            next := next at: #status putImmutable: ('Animated to ' , name , ' (' , (model at: #selectedEasing) asString , ', ' , (model at: #durationMs) asString , 'ms)').
+            next := next at: #status putImmutable: (((((('Animated to ' , name) , ' (') , ((model at: #selectedEasing) asString)) , ', ') , ((model at: #durationMs) asString)) , 'ms)').
             "MAUI SetPickersRandomValue — next Animate must target a different color/easing."
             colors := model at: #colorNames.
             easings := model at: #easingNames.
             nextColor := colors atRandom.
             ((nextColor asString) = name) ifTrue: [ nextColor := colors atRandom ].
             nextEasing := easings atRandom.
-            next := next at: #selectedColor putImmutable: nextColor asString.
-            next at: #selectedEasing putImmutable: nextEasing asString
+            next := next at: #selectedColor putImmutable: (nextColor asString).
+            next at: #selectedEasing putImmutable: (nextEasing asString)
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 ColorAnimationExtensionsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -6020,47 +7624,88 @@ ColorAnimationExtensionsPageApp >> view: model dispatch: dispatch [
     ms := model at: #animMs.
     rate := model at: #animRate.
     easing := (model at: #animEasing) asString.
-    borderAnim := (targetHex = '')
-        ifTrue: [ nil ]
-        ifFalse: [ Anim backgroundColorTo: targetHex textColor: targetText ms: ms easing: easing rate: rate ].
-    descAnim := (targetHex = '')
-        ifTrue: [ nil ]
-        ifFalse: [ Anim textColorTo: targetHex ms: ms easing: easing rate: rate ].
+    borderAnim := (targetHex = '') ifTrue: [ nil ] ifFalse: [
+        Anim backgroundColorTo: targetHex textColor: targetText ms: ms easing: easing rate: rate
+    ].
+    descAnim := (targetHex = '') ifTrue: [ nil ] ifFalse: [ Anim textColorTo: targetHex ms: ms easing: easing rate: rate ].
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
-            add: (Label new text: 'The BackgroundColorTo extension method provides an easy way to have an animation to change the BackgroundColor of a VisualElement'; color: #black; yourself);
+            add: (Label new
+                text: 'The BackgroundColorTo extension method provides an easy way to have an animation to change the BackgroundColor of a VisualElement';
+                color: #black;
+                yourself);
             add: (Label new
                 text: 'The TextColorTo extension method provides an easy way to have an animation to change the TextColor of an element that implements ITextStyle';
                 color: (model at: #descriptionColor);
                 animationKey: #colorDescription;
                 animate: descAnim;
                 yourself);
-            add: (Label new text: 'Color:'; alignment: #end; fontSize: 12; color: #black; yourself);
+            add: (Label new
+                text: 'Color:';
+                alignment: #end;
+                fontSize: 12;
+                color: #black;
+                yourself);
             add: (Picker new
                 items: (model at: #colorNames);
                 selectedItem: (model at: #selectedColor);
-                onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ];
+                onSelect: [ :item |
+                    dispatch value: #{
+                        #type -> #selectColor.
+                        #value -> (item asString)
+                    }
+                ];
                 yourself);
-            add: (Label new text: 'Rate (ms):'; alignment: #end; fontSize: 12; color: #black; yourself);
+            add: (Label new
+                text: 'Rate (ms):';
+                alignment: #end;
+                fontSize: 12;
+                color: #black;
+                yourself);
             add: (TextField new
-                text: (model at: #rateMs) asString;
+                text: ((model at: #rateMs) asString);
                 backgroundColor: '#FAFAFA';
                 foregroundColor: '#000000';
-                onChange: [ :val | dispatch value: #{ #type -> #setRateMs. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setRateMs.
+                        #value -> val
+                    }
+                ];
                 yourself);
-            add: (Label new text: 'Duration (ms):'; alignment: #end; fontSize: 12; color: #black; yourself);
+            add: (Label new
+                text: 'Duration (ms):';
+                alignment: #end;
+                fontSize: 12;
+                color: #black;
+                yourself);
             add: (TextField new
-                text: (model at: #durationMs) asString;
+                text: ((model at: #durationMs) asString);
                 backgroundColor: '#FAFAFA';
                 foregroundColor: '#000000';
-                onChange: [ :val | dispatch value: #{ #type -> #setDurationMs. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setDurationMs.
+                        #value -> val
+                    }
+                ];
                 yourself);
-            add: (Label new text: 'Easing function:'; alignment: #end; fontSize: 12; color: #black; yourself);
+            add: (Label new
+                text: 'Easing function:';
+                alignment: #end;
+                fontSize: 12;
+                color: #black;
+                yourself);
             add: (Picker new
                 items: (model at: #easingNames);
                 selectedItem: (model at: #selectedEasing);
-                onSelect: [ :item | dispatch value: #{ #type -> #selectEasing. #value -> item asString } ];
+                onSelect: [ :item |
+                    dispatch value: #{
+                        #type -> #selectEasing.
+                        #value -> (item asString)
+                    }
+                ];
                 yourself);
             add: (Button new
                 text: 'Animate';
@@ -6084,10 +7729,15 @@ ColorAnimationExtensionsPageApp >> view: model dispatch: dispatch [
                     color: (model at: #labelColor);
                     yourself);
                 yourself);
-            add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                color: #black;
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI KeyboardExtensionsPage.xaml + KeyboardExtensionsViewModel"
 SmalltalkMVUApp subclass: #KeyboardExtensionsPageApp
@@ -6104,47 +7754,59 @@ KeyboardExtensionsPageApp >> init [
     }
 ]
 
+
+
 KeyboardExtensionsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setEntryText -> [
-            model at: #entryText putImmutable: (msg at: #value)
-        ].
+        #setEntryText -> [ model at: #entryText putImmutable: (msg at: #value) ].
         #isKeyboardShowing -> [
-            ((model at: #isKeyboardShowing) == true)
-                ifTrue: [ model at: #operationResult putImmutable: 'Soft Input Is Currently Showing' ]
-                ifFalse: [ model at: #operationResult putImmutable: 'Soft Input Is Currently Hidden' ]
+            ((model at: #isKeyboardShowing) == true) ifTrue: [
+                model at: #operationResult putImmutable: 'Soft Input Is Currently Showing'
+            ] ifFalse: [
+                model at: #operationResult putImmutable: 'Soft Input Is Currently Hidden'
+            ]
         ].
         #hideKeyboard -> [
-            (model
-                at: #isKeyboardShowing putImmutable: false)
-                at: #operationResult putImmutable: 'Hide Succeeded'
+            (model at: #isKeyboardShowing putImmutable: false) at: #operationResult putImmutable: 'Hide Succeeded'
         ].
         #showKeyboard -> [
-            (model
-                at: #isKeyboardShowing putImmutable: true)
-                at: #operationResult putImmutable: 'Show Succeeded'
+            (model at: #isKeyboardShowing putImmutable: true) at: #operationResult putImmutable: 'Show Succeeded'
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 KeyboardExtensionsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
-            add: (Label new text: 'The Keyboard extension method provides an easy way to open and close the SoftInput Keyboard device on platforms that support it.'; alignment: #center; color: #black; yourself);
-            add: (Label new text: (model at: #operationResult) asString; color: #black; yourself);
+            add: (Label new
+                text: 'The Keyboard extension method provides an easy way to open and close the SoftInput Keyboard device on platforms that support it.';
+                alignment: #center;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ((model at: #operationResult) asString);
+                color: #black;
+                yourself);
             add: (TextField new
-                text: (model at: #entryText) asString;
+                text: ((model at: #entryText) asString);
                 backgroundColor: '#FAFAFA';
                 foregroundColor: '#000000';
                 focusKey: #entryToFocus;
-                onChange: [ :val | dispatch value: #{ #type -> #setEntryText. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setEntryText.
+                        #value -> val
+                    }
+                ];
                 yourself);
             add: (Button new
                 text: 'Show Keyboard';
@@ -6180,6 +7842,8 @@ KeyboardExtensionsPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI GravatarImageSourcePage.xaml + GravatarImageSourceViewModel"
 SmalltalkMVUApp subclass: #GravatarImageSourcePageApp
     instanceVariableNames: ''
@@ -6193,18 +7857,31 @@ GravatarImageSourcePageApp >> init [
         #email -> ''.
         #enableCache -> true.
         #cacheBust -> 0.
-        #defaultGravatarItems -> #( 'MysteryPerson' 'FileNotFound' 'Identicon' 'MonsterId' 'Retro' 'Robohash' 'Wavatar' 'Blank' ).
+        #defaultGravatarItems -> #(
+            'MysteryPerson'
+            'FileNotFound'
+            'Identicon'
+            'MonsterId'
+            'Retro'
+            'Robohash'
+            'Wavatar'
+            'Blank'
+        ).
         #status -> ''
     }
 ]
+
+
 
 GravatarImageSourcePageApp >> gravatarSource: model [
     <protocol: 'ui-views'>
     | src |
     src := (((model at: #email) asString) gravatarUrlDefault: ((model at: #defaultGravatarSelected) asString)).
     ((model at: #enableCache) == true) ifTrue: [ ^ src ].
-    ^ src , '&nocache=' , (model at: #cacheBust) asString
+    ^ (src , '&nocache=') , ((model at: #cacheBust) asString)
 ]
+
+
 
 GravatarImageSourcePageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -6224,15 +7901,15 @@ GravatarImageSourcePageApp >> update: msg model: model [
         ].
         #selectDefaultGravatar -> [
             | next |
-            next := model at: #defaultGravatarSelected putImmutable: (msg at: #value) asString.
+            next := model at: #defaultGravatarSelected putImmutable: ((msg at: #value) asString).
             next at: #cacheBust putImmutable: (((model at: #cacheBust) asInteger) + 1)
         ].
-        #setCacheValidityInDays -> [
-            model at: #cacheValidityInDays putImmutable: (msg at: #value) asNumber
-        ].
+        #setCacheValidityInDays -> [ model at: #cacheValidityInDays putImmutable: ((msg at: #value) asNumber) ].
         #_ -> [ model ]
     }
 ]
+
+
 
 GravatarImageSourcePageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -6243,10 +7920,25 @@ GravatarImageSourcePageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             padding: 12;
-            add: (Label new text: 'GravatarImageSource allows you to use as an Image source, a users Gravatar registered image via their email address.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Label new text: 'with Image control'; color: #black; yourself);
-            add: (Image new source: gravatarSrc; width: 128; height: 128; yourself);
-            add: (Label new text: 'with Button control'; color: #black; yourself);
+            add: (Label new
+                text: 'GravatarImageSource allows you to use as an Image source, a users Gravatar registered image via their email address.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: 'with Image control';
+                color: #black;
+                yourself);
+            add: (Image new
+                source: gravatarSrc;
+                width: 128;
+                height: 128;
+                yourself);
+            add: (Label new
+                text: 'with Button control';
+                color: #black;
+                yourself);
             add: (Button new
                 text: 'Button';
                 imageSource: gravatarSrc;
@@ -6258,11 +7950,21 @@ GravatarImageSourcePageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
-                animateOnTap: Anim fadePulse;
+                animateOnTap: (Anim fadePulse);
                 yourself);
-            add: (Label new text: 'with ImageButton control'; color: #black; yourself);
-            add: (ImageButton new source: gravatarSrc; width: 72; height: 73; yourself);
-            add: (Label new text: 'with AvatarView Control'; color: #black; yourself);
+            add: (Label new
+                text: 'with ImageButton control';
+                color: #black;
+                yourself);
+            add: (ImageButton new
+                source: gravatarSrc;
+                width: 72;
+                height: 73;
+                yourself);
+            add: (Label new
+                text: 'with AvatarView Control';
+                color: #black;
+                yourself);
             add: (AvatarView new
                 source: gravatarSrc;
                 width: 128;
@@ -6272,35 +7974,69 @@ GravatarImageSourcePageApp >> view: model dispatch: dispatch [
                 borderBrushStart: 'Blue';
                 borderBrushEnd: 'Red';
                 yourself);
-            add: (Label new text: 'Email:'; color: #black; yourself);
+            add: (Label new
+                text: 'Email:';
+                color: #black;
+                yourself);
             add: (TextField new
-                text: (model at: #email) asString;
+                text: ((model at: #email) asString);
                 placeholder: 'email@example.com';
                 backgroundColor: '#FAFAFA';
-                onChange: [ :val | dispatch value: #{ #type -> #setEmail. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setEmail.
+                        #value -> val
+                    }
+                ];
                 foregroundColor: '#000000';
                 yourself);
-            add: (Label new text: 'Default Image:'; color: #black; yourself);
+            add: (Label new
+                text: 'Default Image:';
+                color: #black;
+                yourself);
             add: (Picker new
                 items: (model at: #defaultGravatarItems);
                 selectedItem: (model at: #defaultGravatarSelected);
-                onSelect: [ :item | dispatch value: #{ #type -> #selectDefaultGravatar. #value -> item asString } ];
+                onSelect: [ :item |
+                    dispatch value: #{
+                        #type -> #selectDefaultGravatar.
+                        #value -> (item asString)
+                    }
+                ];
                 yourself);
-            add: (Label new text: 'Enable cache:'; color: #black; yourself);
-            add: (Switch new isOn: (model at: #enableCache); onChange: [ :val | dispatch value: #{ #type -> #setEnableCache. #value -> val } ]; yourself);
             add: (Label new
-                text: ('Cache Validity (in days): ''' , (model at: #cacheValidityInDays) asString , '''');
+                text: 'Enable cache:';
+                color: #black;
+                yourself);
+            add: (Switch new
+                isOn: (model at: #enableCache);
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setEnableCache.
+                        #value -> val
+                    }
+                ];
+                yourself);
+            add: (Label new
+                text: (('Cache Validity (in days): ''' , ((model at: #cacheValidityInDays) asString)) , '''');
                 color: #black;
                 yourself);
             add: (Slider new
-                value: (model at: #cacheValidityInDays) asNumber;
+                value: ((model at: #cacheValidityInDays) asNumber);
                 min: 1;
                 max: 365;
-                onChange: [ :val | dispatch value: #{ #type -> #setCacheValidityInDays. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setCacheValidityInDays.
+                        #value -> val
+                    }
+                ];
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI DockLayoutPage.xaml + DockLayoutViewModel"
 SmalltalkMVUApp subclass: #DockLayoutPageApp
@@ -6312,15 +8048,17 @@ DockLayoutPageApp >> init [
     ^ #{ }
 ]
 
+
+
 DockLayoutPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 "MAUI DockLayout → TalkDSL DockPanel (dock: edges; last child fills)."
 DockLayoutPageApp >> dockChip: text [
@@ -6335,6 +8073,8 @@ DockLayoutPageApp >> dockChip: text [
         yourself
 ]
 
+
+
 DockLayoutPageApp >> simpleDockDemo [
     <protocol: 'ui-views'>
     ^ Card new
@@ -6346,14 +8086,28 @@ DockLayoutPageApp >> simpleDockDemo [
             lastChildFill: true;
             horizontalSpacing: 15;
             verticalSpacing: 10;
-            add: ((self dockChip: 'Top') dock: #top; height: 50; yourself);
-            add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
-            add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
-            add: ((self dockChip: 'Right') dock: #right; width: 90; yourself);
+            add: ((self dockChip: 'Top')
+                dock: #top;
+                height: 50;
+                yourself);
+            add: ((self dockChip: 'Bottom')
+                dock: #bottom;
+                height: 70;
+                yourself);
+            add: ((self dockChip: 'Left')
+                dock: #left;
+                width: 80;
+                yourself);
+            add: ((self dockChip: 'Right')
+                dock: #right;
+                width: 90;
+                yourself);
             add: (self dockChip: 'Center');
             yourself);
         yourself
 ]
+
+
 
 DockLayoutPageApp >> multiTopDockDemo [
     <protocol: 'ui-views'>
@@ -6366,16 +8120,36 @@ DockLayoutPageApp >> multiTopDockDemo [
             lastChildFill: true;
             horizontalSpacing: 15;
             verticalSpacing: 10;
-            add: ((self dockChip: 'Top1') dock: #top; height: 50; yourself);
-            add: ((self dockChip: 'Top2') dock: #top; height: 50; yourself);
-            add: ((self dockChip: 'Top3') dock: #top; height: 50; yourself);
-            add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
-            add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
-            add: ((self dockChip: 'Right') dock: #right; width: 90; yourself);
+            add: ((self dockChip: 'Top1')
+                dock: #top;
+                height: 50;
+                yourself);
+            add: ((self dockChip: 'Top2')
+                dock: #top;
+                height: 50;
+                yourself);
+            add: ((self dockChip: 'Top3')
+                dock: #top;
+                height: 50;
+                yourself);
+            add: ((self dockChip: 'Bottom')
+                dock: #bottom;
+                height: 70;
+                yourself);
+            add: ((self dockChip: 'Left')
+                dock: #left;
+                width: 80;
+                yourself);
+            add: ((self dockChip: 'Right')
+                dock: #right;
+                width: 90;
+                yourself);
             add: (self dockChip: 'Center');
             yourself);
         yourself
 ]
+
+
 
 DockLayoutPageApp >> multiCenterDockDemo [
     <protocol: 'ui-views'>
@@ -6389,20 +8163,38 @@ DockLayoutPageApp >> multiCenterDockDemo [
             lastChildFill: true;
             horizontalSpacing: 15;
             verticalSpacing: 10;
-            add: ((self dockChip: 'Top') dock: #top; height: 50; yourself);
-            add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
-            add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
-            add: ((self dockChip: 'Right') dock: #right; width: 90; yourself);
+            add: ((self dockChip: 'Top')
+                dock: #top;
+                height: 50;
+                yourself);
+            add: ((self dockChip: 'Bottom')
+                dock: #bottom;
+                height: 70;
+                yourself);
+            add: ((self dockChip: 'Left')
+                dock: #left;
+                width: 80;
+                yourself);
+            add: ((self dockChip: 'Right')
+                dock: #right;
+                width: 90;
+                yourself);
             add: (DockPanel new
                 lastChildFill: true;
                 verticalSpacing: 10;
-                add: ((self dockChip: 'Center1') dock: #top; yourself);
-                add: ((self dockChip: 'Center2') dock: #top; yourself);
+                add: ((self dockChip: 'Center1')
+                    dock: #top;
+                    yourself);
+                add: ((self dockChip: 'Center2')
+                    dock: #top;
+                    yourself);
                 add: (self dockChip: 'Center3');
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 DockLayoutPageApp >> noExpandDockDemo [
     <protocol: 'ui-views'>
@@ -6416,14 +8208,31 @@ DockLayoutPageApp >> noExpandDockDemo [
             lastChildFill: false;
             horizontalSpacing: 15;
             verticalSpacing: 10;
-            add: ((self dockChip: 'Top') dock: #top; height: 50; yourself);
-            add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
-            add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
-            add: ((self dockChip: 'Right') dock: #right; width: 90; yourself);
-            add: ((self dockChip: 'Center') dock: #top; height: 50; yourself);
+            add: ((self dockChip: 'Top')
+                dock: #top;
+                height: 50;
+                yourself);
+            add: ((self dockChip: 'Bottom')
+                dock: #bottom;
+                height: 70;
+                yourself);
+            add: ((self dockChip: 'Left')
+                dock: #left;
+                width: 80;
+                yourself);
+            add: ((self dockChip: 'Right')
+                dock: #right;
+                width: 90;
+                yourself);
+            add: ((self dockChip: 'Center')
+                dock: #top;
+                height: 50;
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 DockLayoutPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -6431,17 +8240,35 @@ DockLayoutPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 16;
             padding: 12;
-            add: (Label new text: 'Simple DockLayout'; bold; color: #black; yourself);
-            add: self simpleDockDemo;
-            add: (Label new text: 'DockLayout with multiple items docked at the top'; bold; color: #black; yourself);
-            add: self multiTopDockDemo;
-            add: (Label new text: 'DockLayout with multiple items at the center'; bold; color: #black; yourself);
-            add: self multiCenterDockDemo;
-            add: (Label new text: 'DockLayout where the last child does not fill the remaining space (ShouldExpandLastChild=false)'; bold; color: #black; yourself);
-            add: self noExpandDockDemo;
+            add: (Label new
+                text: 'Simple DockLayout';
+                bold;
+                color: #black;
+                yourself);
+            add: (self simpleDockDemo);
+            add: (Label new
+                text: 'DockLayout with multiple items docked at the top';
+                bold;
+                color: #black;
+                yourself);
+            add: (self multiTopDockDemo);
+            add: (Label new
+                text: 'DockLayout with multiple items at the center';
+                bold;
+                color: #black;
+                yourself);
+            add: (self multiCenterDockDemo);
+            add: (Label new
+                text: 'DockLayout where the last child does not fill the remaining space (ShouldExpandLastChild=false)';
+                bold;
+                color: #black;
+                yourself);
+            add: (self noExpandDockDemo);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI StateContainerPage.xaml + StateContainerViewModel"
 SmalltalkMVUApp subclass: #StateContainerPageApp
@@ -6467,11 +8294,18 @@ StateContainerPageApp >> init [
     }
 ]
 
+
+
 StateContainerPageApp >> sampleDelay: ms key: key msg: inner [
     <protocol: 'mvu-lifecycle'>
     "AppShell forwards timed msgs through #sampleMsg."
-    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+    ^ Cmd delay: ms key: key msg: #{
+        #type -> #sampleMsg.
+        #msg -> inner
+    }
 ]
+
+
 
 StateContainerPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -6500,14 +8334,12 @@ StateContainerPageApp >> update: msg model: model [
             }.
             next := model at: #currentState putImmutable: state.
             next := next at: #status putImmutable: ('State: ' , ((state = '') ifTrue: [ '(default)' ] ifFalse: [ state ])).
-            (state = '')
-                ifTrue: [
-                    next := next at: #canCycleStateChange putImmutable: true.
-                    next withCmd: (Cmd cancel: #cycleStates)
-                ]
-                ifFalse: [
-                    next withCmd: (self sampleDelay: 2000 key: #cycleStates msg: #cycleStatesAdvance)
-                ]
+            (state = '') ifTrue: [
+                next := next at: #canCycleStateChange putImmutable: true.
+                next withCmd: (Cmd cancel: #cycleStates)
+            ] ifFalse: [
+                next withCmd: (self sampleDelay: 2000 key: #cycleStates msg: #cycleStatesAdvance)
+            ]
         ].
         "MAUI GridWithAnimation: fade/scale the color grid (not the blue action button), then swap state."
         #changeStateWithFadeAnimation -> [
@@ -6537,13 +8369,9 @@ StateContainerPageApp >> update: msg model: model [
         #animationGridAfterOut -> [
             | next cur label |
             cur := (model at: #animationGridState) asString.
-            next := (cur == 'ReplaceGrid')
-                ifTrue: [ model at: #animationGridState putImmutable: '' ]
-                ifFalse: [ model at: #animationGridState putImmutable: 'ReplaceGrid' ].
+            next := (cur == 'ReplaceGrid') ifTrue: [ model at: #animationGridState putImmutable: '' ] ifFalse: [ model at: #animationGridState putImmutable: 'ReplaceGrid' ].
             next := next at: #animationPhase putImmutable: 'in'.
-            label := (((model at: #animationKind) asString) == 'custom')
-                ifTrue: [ 'Custom animation → ' ]
-                ifFalse: [ 'Fade animation → ' ].
+            label := (((model at: #animationKind) asString) == 'custom') ifTrue: [ 'Custom animation → ' ] ifFalse: [ 'Fade animation → ' ].
             next := next at: #status putImmutable: (label , ((next at: #animationGridState) asString)).
             next withCmd: (Cmd batch: #(
                 (Cmd animate: #animationGrid)
@@ -6559,10 +8387,8 @@ StateContainerPageApp >> update: msg model: model [
         #toggleGridState -> [
             | next cur |
             cur := (model at: #gridState) asString.
-            next := (cur == 'ReplaceGrid')
-                ifTrue: [ model at: #gridState putImmutable: '' ]
-                ifFalse: [ model at: #gridState putImmutable: 'ReplaceGrid' ].
-            next at: #status putImmutable: ('GridState: ' , (next at: #gridState) asString)
+            next := (cur == 'ReplaceGrid') ifTrue: [ model at: #gridState putImmutable: '' ] ifFalse: [ model at: #gridState putImmutable: 'ReplaceGrid' ].
+            next at: #status putImmutable: ('GridState: ' , ((next at: #gridState) asString))
         ].
         #toggleNotFoundState -> [
             | next cur |
@@ -6575,14 +8401,14 @@ StateContainerPageApp >> update: msg model: model [
         #toggleFullPageState -> [
             | cur next |
             cur := model at: #fullPageState.
-            next := ((cur asString = 'Loading') or: [ cur == #Loading ])
-                ifTrue: [ model at: #fullPageState putImmutable: '' ]
-                ifFalse: [ model at: #fullPageState putImmutable: 'Loading' ].
-            next at: #status putImmutable: ('FullPageState: ' , (next at: #fullPageState) asString)
+            next := ((cur asString = 'Loading') or: [ cur == #Loading ]) ifTrue: [ model at: #fullPageState putImmutable: '' ] ifFalse: [ model at: #fullPageState putImmutable: 'Loading' ].
+            next at: #status putImmutable: ('FullPageState: ' , ((next at: #fullPageState) asString))
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 StateContainerPageApp >> colorButtonGrid [
     <protocol: 'ui-views'>
@@ -6592,30 +8418,79 @@ StateContainerPageApp >> colorButtonGrid [
         padding: 24;
         add: (HorizontalStack new
             spacing: 8;
-            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #red; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
-            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #green; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
-            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #blue; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            add: (Button new
+                text: 'Button';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: #red;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                yourself);
+            add: (Button new
+                text: 'Button';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: #green;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                yourself);
+            add: (Button new
+                text: 'Button';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: #blue;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #purple; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
-            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #yellow; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
-            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #orange; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            add: (Button new
+                text: 'Button';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: #purple;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                yourself);
+            add: (Button new
+                text: 'Button';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: #yellow;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                yourself);
+            add: (Button new
+                text: 'Button';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: #orange;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                yourself);
             yourself);
         yourself
 ]
 
+
+
 StateContainerPageApp >> gridOrReplacement: stateKey [
     <protocol: 'ui-views'>
-    (((stateKey asString) == 'ReplaceGrid'))
-        ifTrue: [
-            ^ Card new
-                padding: 20;
-                add: (Label new text: 'State replacing the Grid content'; alignment: #center; color: #black; yourself);
-                yourself
-        ].
+    (((stateKey asString) == 'ReplaceGrid')) ifTrue: [
+        ^ Card new
+            padding: 20;
+            add: (Label new
+                text: 'State replacing the Grid content';
+                alignment: #center;
+                color: #black;
+                yourself);
+            yourself
+    ].
     ^ self colorButtonGrid
 ]
+
+
 
 StateContainerPageApp >> animationGridAnimFor: model [
     <protocol: 'ui-views'>
@@ -6624,17 +8499,15 @@ StateContainerPageApp >> animationGridAnimFor: model [
     phase := (model at: #animationPhase) asString.
     kind := (model at: #animationKind) asString.
     (phase == 'out') ifTrue: [
-        ^ (kind == 'custom')
-            ifTrue: [ Anim scaleTo: 0 ms: 100 ]
-            ifFalse: [ Anim fadeTo: 0 ms: 250 ]
+        ^ (kind == 'custom') ifTrue: [ Anim scaleTo: 0 ms: 100 ] ifFalse: [ Anim fadeTo: 0 ms: 250 ]
     ].
     (phase == 'in') ifTrue: [
-        ^ (kind == 'custom')
-            ifTrue: [ Anim scaleTo: 1 from: 0 ms: 250 ]
-            ifFalse: [ Anim fadeTo: 1 from: 0 ms: 250 ]
+        ^ (kind == 'custom') ifTrue: [ Anim scaleTo: 1 from: 0 ms: 250 ] ifFalse: [ Anim fadeTo: 1 from: 0 ms: 250 ]
     ].
     ^ nil
 ]
+
+
 
 StateContainerPageApp >> animationGridView: model [
     <protocol: 'ui-views'>
@@ -6644,6 +8517,8 @@ StateContainerPageApp >> animationGridView: model [
         animate: (self animationGridAnimFor: model);
         yourself
 ]
+
+
 
 StateContainerPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -6657,7 +8532,10 @@ StateContainerPageApp >> view: model dispatch: dispatch [
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
-            add: (Label new text: 'The StateContainer properties allow any Layout derived element to become state-aware.'; color: #black; yourself);
+            add: (Label new
+                text: 'The StateContainer properties allow any Layout derived element to become state-aware.';
+                color: #black;
+                yourself);
             add: (Button new
                 text: 'Cycle States Without Animation';
                 padding: 14;
@@ -6668,14 +8546,26 @@ StateContainerPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 onTap: [ dispatch value: #cycleStates ];
                 yourself);
-            add: (Label new text: 'This will show several states at an interval of 2 seconds.'; color: #black; yourself);
-            add: (Label new text: ('Current State: ', (model at: #currentState) asString); alignment: #center; fontSize: 8; color: #black; yourself);
+            add: (Label new
+                text: 'This will show several states at an interval of 2 seconds.';
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ('Current State: ' , ((model at: #currentState) asString));
+                alignment: #center;
+                fontSize: 8;
+                color: #black;
+                yourself);
             add: (VerticalStack new
                 padding: 24;
                 spacing: 0;
                 add: (Card new
                     padding: 20;
-                    add: (Label new text: cycleContent; alignment: #center; color: #black; yourself);
+                    add: (Label new
+                        text: cycleContent;
+                        alignment: #center;
+                        color: #black;
+                        yourself);
                     yourself);
                 yourself);
             add: (Button new
@@ -6688,9 +8578,15 @@ StateContainerPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 onTap: [ dispatch value: #toggleGridState ];
                 yourself);
-            add: (Label new text: 'A state inside a Grid spans its rows and columns.'; color: #black; yourself);
+            add: (Label new
+                text: 'A state inside a Grid spans its rows and columns.';
+                color: #black;
+                yourself);
             add: (self gridOrReplacement: (model at: #gridState));
-            add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                color: #black;
+                yourself);
             add: (Button new
                 text: 'Change State with default fade animation';
                 padding: 14;
@@ -6724,18 +8620,30 @@ StateContainerPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 onTap: [ dispatch value: #toggleNotFoundState ];
                 yourself);
-            add: (Label new text: 'Warning: A StateContainerException is thrown when a StateKey is not found'; color: #red; yourself);
-            add: (Label new text: (model at: #notFoundStateExceptionMessage) asString; color: #red; yourself);
+            add: (Label new
+                text: 'Warning: A StateContainerException is thrown when a StateKey is not found';
+                color: #red;
+                yourself);
+            add: (Label new
+                text: ((model at: #notFoundStateExceptionMessage) asString);
+                color: #red;
+                yourself);
             add: (VerticalStack new
                 spacing: 0;
                 add: (Card new
                     padding: 20;
-                    add: (Label new text: 'This is the default content.'; alignment: #center; color: #black; yourself);
+                    add: (Label new
+                        text: 'This is the default content.';
+                        alignment: #center;
+                        color: #black;
+                        yourself);
                     yourself);
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI UniformItemsLayoutPage.xaml + UniformItemsLayoutViewModel"
 SmalltalkMVUApp subclass: #UniformItemsLayoutPageApp
@@ -6750,10 +8658,18 @@ UniformItemsLayoutPageApp >> init [
     }
 ]
 
+
+
 UniformItemsLayoutPageApp >> colorChip: hex [
     <protocol: 'ui-views'>
-    ^ Card new height: 40; cornerRadius: 4; backgroundColor: hex; yourself
+    ^ Card new
+        height: 40;
+        cornerRadius: 4;
+        backgroundColor: hex;
+        yourself
 ]
+
+
 
 UniformItemsLayoutPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -6762,19 +8678,19 @@ UniformItemsLayoutPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #addItem -> [
-            model at: #items putImmutable: ((model at: #items) addImmutable: ('rnd' , (((model at: #items) size) + 1) asString , '.tmp'))
+            model at: #items putImmutable: ((model at: #items) addImmutable: (('rnd' , ((((model at: #items) size) + 1) asString)) , '.tmp'))
         ].
-        #clearItem -> [
-            model at: #items putImmutable: #( )
-        ].
+        #clearItem -> [ model at: #items putImmutable: #( ) ].
         #handleAddButtonClicked -> [
             | next |
             next := model at: #colorBoxes putImmutable: ((model at: #colorBoxes) addImmutable: '#FFA500').
-            next at: #status putImmutable: ('Color boxes: ' , ((next at: #colorBoxes) size) asString)
+            next at: #status putImmutable: ('Color boxes: ' , (((next at: #colorBoxes) size) asString))
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 UniformItemsLayoutPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -6782,7 +8698,11 @@ UniformItemsLayoutPageApp >> view: model dispatch: dispatch [
         padding: 0;
         add: (VerticalStack new
             spacing: 12;
-            add: (Label new text: 'The UniformItemsLayout creates a grid where each Row and Column will have the same size'; padding: 0; color: #black; yourself);
+            add: (Label new
+                text: 'The UniformItemsLayout creates a grid where each Row and Column will have the same size';
+                padding: 0;
+                color: #black;
+                yourself);
             add: (Button new
                 text: 'Add Color Box To Grids';
                 padding: 8;
@@ -6793,7 +8713,10 @@ UniformItemsLayoutPageApp >> view: model dispatch: dispatch [
                 foregroundColor: '#FFFFFF';
                 onTap: [ dispatch value: #handleAddButtonClicked ];
                 yourself);
-            add: (Label new text: 'UniformItemsLayout with default settings'; color: #black; yourself);
+            add: (Label new
+                text: 'UniformItemsLayout with default settings';
+                color: #black;
+                yourself);
             add: (HorizontalStack new
                 spacing: 8;
                 add: (self colorChip: '#FF0000');
@@ -6801,9 +8724,18 @@ UniformItemsLayoutPageApp >> view: model dispatch: dispatch [
                 add: (self colorChip: '#0000FF');
                 add: (self colorChip: '#FFFF00');
                 yourself);
-            add: (Label new text: ('Extra color boxes: ' , ((model at: #colorBoxes) size) asString); color: #black; yourself);
-            add: (ListView new items: (model at: #colorBoxes); spacing: 4; yourself);
-            add: (Label new text: 'UniformItemsLayout with MaxColumns=1'; color: #black; yourself);
+            add: (Label new
+                text: ('Extra color boxes: ' , (((model at: #colorBoxes) size) asString));
+                color: #black;
+                yourself);
+            add: (ListView new
+                items: (model at: #colorBoxes);
+                spacing: 4;
+                yourself);
+            add: (Label new
+                text: 'UniformItemsLayout with MaxColumns=1';
+                color: #black;
+                yourself);
             add: (VerticalStack new
                 spacing: 8;
                 add: (self colorChip: '#FF0000');
@@ -6831,11 +8763,19 @@ UniformItemsLayoutPageApp >> view: model dispatch: dispatch [
                 foregroundColor: '#FFFFFF';
                 onTap: [ dispatch value: #clearItem ];
                 yourself);
-            add: (ListView new items: (model at: #items); spacing: 4; yourself);
-            add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            add: (ListView new
+                items: (model at: #items);
+                spacing: 4;
+                yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                color: #black;
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI NavigationBarPage.xaml + NavigationBarAndroidViewModel"
 SmalltalkMVUApp subclass: #NavigationBarPageApp
@@ -6852,25 +8792,45 @@ NavigationBarPageApp >> init [
     }
 ]
 
+
+
 NavigationBarPageApp >> hexByte: n [
     <protocol: 'ui-views'>
     | v hi lo digits |
     v := n asNumber asInteger.
     (v < 0) ifTrue: [ v := 0 ].
     (v > 255) ifTrue: [ v := 255 ].
-    digits := #( '0' '1' '2' '3' '4' '5' '6' '7' '8' '9' 'A' 'B' 'C' 'D' 'E' 'F' ).
+    digits := #(
+        '0'
+        '1'
+        '2'
+        '3'
+        '4'
+        '5'
+        '6'
+        '7'
+        '8'
+        '9'
+        'A'
+        'B'
+        'C'
+        'D'
+        'E'
+        'F'
+    ).
     hi := (v / 16) asInteger.
     lo := v - (hi * 16).
     ^ (digits at: (hi + 1)) , (digits at: (lo + 1))
 ]
 
+
+
 NavigationBarPageApp >> hexColorFromModel: model [
     <protocol: 'ui-views'>
-    ^ '#'
-        , (self hexByte: (model at: #redSliderValue))
-        , (self hexByte: (model at: #greenSliderValue))
-        , (self hexByte: (model at: #blueSliderValue))
+    ^ (('#' , (self hexByte: (model at: #redSliderValue))) , (self hexByte: (model at: #greenSliderValue))) , (self hexByte: (model at: #blueSliderValue))
 ]
+
+
 
 NavigationBarPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -6880,17 +8840,17 @@ NavigationBarPageApp >> update: msg model: model [
     ^ msgType match: #{
         #setRed -> [
             | next |
-            next := model at: #redSliderValue putImmutable: (msg at: #value) asNumber asInteger.
+            next := model at: #redSliderValue putImmutable: ((msg at: #value) asNumber asInteger).
             next at: #status putImmutable: ('RGB ' , (self hexColorFromModel: next))
         ].
         #setGreen -> [
             | next |
-            next := model at: #greenSliderValue putImmutable: (msg at: #value) asNumber asInteger.
+            next := model at: #greenSliderValue putImmutable: ((msg at: #value) asNumber asInteger).
             next at: #status putImmutable: ('RGB ' , (self hexColorFromModel: next))
         ].
         #setBlue -> [
             | next |
-            next := model at: #blueSliderValue putImmutable: (msg at: #value) asNumber asInteger.
+            next := model at: #blueSliderValue putImmutable: ((msg at: #value) asNumber asInteger).
             next at: #status putImmutable: ('RGB ' , (self hexColorFromModel: next))
         ].
         #setStyle -> [
@@ -6903,6 +8863,8 @@ NavigationBarPageApp >> update: msg model: model [
     }
 ]
 
+
+
 NavigationBarPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | barColor style |
@@ -6912,35 +8874,69 @@ NavigationBarPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             padding: 15;
             spacing: 16;
-            add: (Label new text: 'Slide to change NavigationBar color'; color: #black; yourself);
+            add: (Label new
+                text: 'Slide to change NavigationBar color';
+                color: #black;
+                yourself);
             add: (Card new
                 height: 48;
                 cornerRadius: 8;
                 backgroundColor: barColor;
-                add: (Label new text: ('Preview ' , barColor); alignment: #center; color: '#FFFFFF'; yourself);
+                add: (Label new
+                    text: ('Preview ' , barColor);
+                    alignment: #center;
+                    color: '#FFFFFF';
+                    yourself);
                 yourself);
-            add: (Label new text: ('Red: ' , (model at: #redSliderValue) asString); color: #black; yourself);
+            add: (Label new
+                text: ('Red: ' , ((model at: #redSliderValue) asString));
+                color: #black;
+                yourself);
             add: (Slider new
                 value: (model at: #redSliderValue);
                 minimum: 0;
                 maximum: 255;
-                onChange: [ :val | dispatch value: #{ #type -> #setRed. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setRed.
+                        #value -> val
+                    }
+                ];
                 yourself);
-            add: (Label new text: ('Green: ' , (model at: #greenSliderValue) asString); color: #black; yourself);
+            add: (Label new
+                text: ('Green: ' , ((model at: #greenSliderValue) asString));
+                color: #black;
+                yourself);
             add: (Slider new
                 value: (model at: #greenSliderValue);
                 minimum: 0;
                 maximum: 255;
-                onChange: [ :val | dispatch value: #{ #type -> #setGreen. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setGreen.
+                        #value -> val
+                    }
+                ];
                 yourself);
-            add: (Label new text: ('Blue: ' , (model at: #blueSliderValue) asString); color: #black; yourself);
+            add: (Label new
+                text: ('Blue: ' , ((model at: #blueSliderValue) asString));
+                color: #black;
+                yourself);
             add: (Slider new
                 value: (model at: #blueSliderValue);
                 minimum: 0;
                 maximum: 255;
-                onChange: [ :val | dispatch value: #{ #type -> #setBlue. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setBlue.
+                        #value -> val
+                    }
+                ];
                 yourself);
-            add: (Label new text: 'Select NavigationBar style'; color: #black; yourself);
+            add: (Label new
+                text: 'Select NavigationBar style';
+                color: #black;
+                yourself);
             add: (HorizontalStack new
                 spacing: 8;
                 add: (Button new
@@ -6949,7 +8945,12 @@ NavigationBarPageApp >> view: model dispatch: dispatch [
                     cornerRadius: 8;
                     backgroundColor: ((style = 'Default') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
                     foregroundColor: '#FFFFFF';
-                    onTap: [ dispatch value: #{ #type -> #setStyle. #value -> 'Default' } ];
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setStyle.
+                            #value -> 'Default'
+                        }
+                    ];
                     yourself);
                 add: (Button new
                     text: 'Light Content';
@@ -6957,7 +8958,12 @@ NavigationBarPageApp >> view: model dispatch: dispatch [
                     cornerRadius: 8;
                     backgroundColor: ((style = 'LightContent') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
                     foregroundColor: '#FFFFFF';
-                    onTap: [ dispatch value: #{ #type -> #setStyle. #value -> 'LightContent' } ];
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setStyle.
+                            #value -> 'LightContent'
+                        }
+                    ];
                     yourself);
                 add: (Button new
                     text: 'Dark Content';
@@ -6965,15 +8971,31 @@ NavigationBarPageApp >> view: model dispatch: dispatch [
                     cornerRadius: 8;
                     backgroundColor: ((style = 'DarkContent') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
                     foregroundColor: '#FFFFFF';
-                    onTap: [ dispatch value: #{ #type -> #setStyle. #value -> 'DarkContent' } ];
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setStyle.
+                            #value -> 'DarkContent'
+                        }
+                    ];
                     yourself);
                 yourself);
-            add: (Label new text: ('Current style: ' , style); color: #black; yourself);
-            add: (Label new text: 'DarkContent shows dark navigation buttons, Default and LightContent light ones. With gesture navigation, Android may tint the gesture handle to contrast with what is behind it, whatever the style.'; color: #black; yourself);
-            add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            add: (Label new
+                text: ('Current style: ' , style);
+                color: #black;
+                yourself);
+            add: (Label new
+                text: 'DarkContent shows dark navigation buttons, Default and LightContent light ones. With gesture navigation, Android may tint the gesture handle to contrast with what is behind it, whatever the style.';
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                color: #black;
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI AvatarViewBindablePropertiesPage.xaml + AvatarViewBindablePropertiesViewModel"
 SmalltalkMVUApp subclass: #AvatarViewBindablePropertiesPageApp
@@ -7069,15 +9091,17 @@ AvatarViewBindablePropertiesPageApp >> init [
     }
 ]
 
+
+
 AvatarViewBindablePropertiesPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 AvatarViewBindablePropertiesPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -7085,8 +9109,15 @@ AvatarViewBindablePropertiesPageApp >> view: model dispatch: dispatch [
     ^ VerticalStack new
         spacing: 12;
         alignment: #center;
-        add: (Label new text: 'AvatarView supports data binding.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-        add: (Spacer new height: 1; yourself);
+        add: (Label new
+            text: 'AvatarView supports data binding.';
+            padding: 4;
+            alignment: #center;
+            color: '#1C1C1E';
+            yourself);
+        add: (Spacer new
+            height: 1;
+            yourself);
         add: (VerticalStack new
             spacing: 8;
             padding: 4;
@@ -7169,6 +9200,8 @@ AvatarViewBindablePropertiesPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI AvatarViewBordersPage.xaml + AvatarViewBordersViewModel"
 SmalltalkMVUApp subclass: #AvatarViewBordersPageApp
     instanceVariableNames: ''
@@ -7179,15 +9212,17 @@ AvatarViewBordersPageApp >> init [
     ^ #{ }
 ]
 
+
+
 AvatarViewBordersPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 AvatarViewBordersPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -7196,8 +9231,15 @@ AvatarViewBordersPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             alignment: #center;
-            add: (Label new text: 'AvatarView supports all border properties.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Label new
+                text: 'AvatarView supports all border properties.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (AvatarView new
                 text: 'ZS';
                 textColor: 'White';
@@ -7246,6 +9288,8 @@ AvatarViewBordersPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI AvatarViewColorsPage.xaml + AvatarViewColorsViewModel"
 SmalltalkMVUApp subclass: #AvatarViewColorsPageApp
     instanceVariableNames: ''
@@ -7256,15 +9300,17 @@ AvatarViewColorsPageApp >> init [
     ^ #{ }
 ]
 
+
+
 AvatarViewColorsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 AvatarViewColorsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -7273,8 +9319,15 @@ AvatarViewColorsPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             alignment: #center;
-            add: (Label new text: 'AvatarView supports all colour properties for border, background and text.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Label new
+                text: 'AvatarView supports all colour properties for border, background and text.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (AvatarView new
                 text: 'ZS';
                 textColor: 'Green';
@@ -7324,6 +9377,8 @@ AvatarViewColorsPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI AvatarViewDayOfWeekPage.xaml + AvatarViewDayOfWeekViewModel"
 SmalltalkMVUApp subclass: #AvatarViewDayOfWeekPageApp
     instanceVariableNames: ''
@@ -7334,15 +9389,17 @@ AvatarViewDayOfWeekPageApp >> init [
     ^ #{ }
 ]
 
+
+
 AvatarViewDayOfWeekPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 AvatarViewDayOfWeekPageApp >> dayAvatar: initials color: color [
     <protocol: 'ui-views'>
@@ -7361,6 +9418,8 @@ AvatarViewDayOfWeekPageApp >> dayAvatar: initials color: color [
         yourself
 ]
 
+
+
 AvatarViewDayOfWeekPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     "Mirror CommunityToolkit AvatarViewDayOfWeekPage.xaml (vertical stack, MON…SUN)."
@@ -7368,8 +9427,15 @@ AvatarViewDayOfWeekPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             alignment: #center;
-            add: (Label new text: 'AvatarView sample as a Day of the Week.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Label new
+                text: 'AvatarView sample as a Day of the Week.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (self dayAvatar: 'MON' color: '#ABDEE6');
             add: (self dayAvatar: 'TUE' color: '#CBAACB');
             add: (self dayAvatar: 'WED' color: '#FFFF85');
@@ -7381,6 +9447,8 @@ AvatarViewDayOfWeekPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI AvatarViewGesturesPage.xaml + AvatarViewGesturesViewModel"
 SmalltalkMVUApp subclass: #AvatarViewGesturesPageApp
     instanceVariableNames: ''
@@ -7388,10 +9456,10 @@ SmalltalkMVUApp subclass: #AvatarViewGesturesPageApp
 
 AvatarViewGesturesPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #status -> ''
-    }
+    ^ #{ #status -> '' }
 ]
+
+
 
 AvatarViewGesturesPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -7399,24 +9467,18 @@ AvatarViewGesturesPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #gesture_DragGestureRecognizer -> [
-            model at: #status putImmutable: 'Drag'
-        ].
-        #gesture_PinchGestureRecognizer -> [
-            model at: #status putImmutable: 'Pinch'
-        ].
-        #gesture_PanGestureRecognizer -> [
-            model at: #status putImmutable: 'Pan'
-        ].
-        #gesture_SwipeGestureRecognizer -> [
-            model at: #status putImmutable: 'Swipe'
-        ].
+        #gesture_DragGestureRecognizer -> [ model at: #status putImmutable: 'Drag' ].
+        #gesture_PinchGestureRecognizer -> [ model at: #status putImmutable: 'Pinch' ].
+        #gesture_PanGestureRecognizer -> [ model at: #status putImmutable: 'Pan' ].
+        #gesture_SwipeGestureRecognizer -> [ model at: #status putImmutable: 'Swipe' ].
         #tapped -> [
-            model at: #status putImmutable: ('Tapped ' , (msg at: #value) asString)
+            model at: #status putImmutable: ('Tapped ' , ((msg at: #value) asString))
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 AvatarViewGesturesPageApp >> gestureAvatar: label color: color dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -7427,17 +9489,39 @@ AvatarViewGesturesPageApp >> gestureAvatar: label color: color dispatch: dispatc
         borderColor: '#FFFFFF';
         backgroundColor: color;
         padding: 8;
-        onTap: [ dispatch value: #{ #type -> #tapped. #value -> label } ];
-        add: (Label new text: label; alignment: #center; fontSize: 12; bold; color: '#FFFFFF'; yourself);
+        onTap: [
+            dispatch value: #{
+                #type -> #tapped.
+                #value -> label
+            }
+        ];
+        add: (Label new
+            text: label;
+            alignment: #center;
+            fontSize: 12;
+            bold;
+            color: '#FFFFFF';
+            yourself);
         yourself
 ]
+
+
 
 AvatarViewGesturesPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 12;
-        add: (Label new text: 'AvatarView supports gestures.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-        add: (Label new text: 'Tap an avatar to simulate a gesture.'; alignment: #center; color: '#1C1C1E'; yourself);
+        add: (Label new
+            text: 'AvatarView supports gestures.';
+            padding: 4;
+            alignment: #center;
+            color: '#1C1C1E';
+            yourself);
+        add: (Label new
+            text: 'Tap an avatar to simulate a gesture.';
+            alignment: #center;
+            color: '#1C1C1E';
+            yourself);
         add: (HorizontalStack new
             spacing: 8;
             alignment: #center;
@@ -7447,9 +9531,17 @@ AvatarViewGesturesPageApp >> view: model dispatch: dispatch [
             add: (self gestureAvatar: 'Pan' color: '#F57C00' dispatch: dispatch);
             add: (self gestureAvatar: 'Swipe' color: '#C62828' dispatch: dispatch);
             yourself);
-        add: (Label new text: (model at: #status) asString; alignment: #center; fontSize: 16; bold; color: '#1C1C1E'; yourself);
+        add: (Label new
+            text: ((model at: #status) asString);
+            alignment: #center;
+            fontSize: 16;
+            bold;
+            color: '#1C1C1E';
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI AvatarViewImagesPage.xaml + AvatarViewImagesViewModel"
 SmalltalkMVUApp subclass: #AvatarViewImagesPageApp
@@ -7463,6 +9555,8 @@ AvatarViewImagesPageApp >> init [
     }
 ]
 
+
+
 AvatarViewImagesPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -7470,12 +9564,13 @@ AvatarViewImagesPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setImageSourceButtonClicked -> [
-            (model at: #delayedSource putImmutable: 'avatar_icon.png')
-                at: #status putImmutable: 'Image Source'
+            (model at: #delayedSource putImmutable: 'avatar_icon.png') at: #status putImmutable: 'Image Source'
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 AvatarViewImagesPageApp >> badge: text color: color [
     <protocol: 'ui-views'>
@@ -7487,9 +9582,16 @@ AvatarViewImagesPageApp >> badge: text color: color [
         backgroundColor: color;
         alignment: #end;
         verticalAlignment: #top;
-        add: (Label new text: text; alignment: #center; fontSize: 11; color: #white; yourself);
+        add: (Label new
+            text: text;
+            alignment: #center;
+            fontSize: 11;
+            color: #white;
+            yourself);
         yourself
 ]
+
+
 
 AvatarViewImagesPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -7500,8 +9602,15 @@ AvatarViewImagesPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             alignment: #center;
-            add: (Label new text: 'AvatarView can use local or URL image sources.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Label new
+                text: 'AvatarView can use local or URL image sources.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (HorizontalStack new
                 spacing: 12;
                 alignment: #center;
@@ -7565,7 +9674,12 @@ AvatarViewImagesPageApp >> view: model dispatch: dispatch [
                     backgroundColor: 'Green';
                     alignment: #end;
                     verticalAlignment: #top;
-                    add: (Label new text: '1200k'; alignment: #center; fontSize: 11; color: #white; yourself);
+                    add: (Label new
+                        text: '1200k';
+                        alignment: #center;
+                        fontSize: 11;
+                        color: #white;
+                        yourself);
                     yourself);
                 yourself);
             add: (Overlay new
@@ -7676,6 +9790,8 @@ AvatarViewImagesPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI AvatarViewKeyboardPage.xaml + AvatarViewKeyboardViewModel"
 SmalltalkMVUApp subclass: #AvatarViewKeyboardPageApp
     instanceVariableNames: ''
@@ -7686,15 +9802,17 @@ AvatarViewKeyboardPageApp >> init [
     ^ #{ }
 ]
 
+
+
 AvatarViewKeyboardPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 AvatarViewKeyboardPageApp >> key: text bg: bg [
     <protocol: 'ui-views'>
@@ -7712,6 +9830,8 @@ AvatarViewKeyboardPageApp >> key: text bg: bg [
         yourself
 ]
 
+
+
 AvatarViewKeyboardPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | num char |
@@ -7722,8 +9842,15 @@ AvatarViewKeyboardPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             alignment: #center;
-            add: (Label new text: 'AvatarView sample as a Keyboard.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Label new
+                text: 'AvatarView sample as a Keyboard.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (Card new
                 padding: 4;
                 spacing: 4;
@@ -7761,6 +9888,8 @@ AvatarViewKeyboardPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI AvatarViewRatingPage.xaml + AvatarViewRatingViewModel"
 SmalltalkMVUApp subclass: #AvatarViewRatingPageApp
     instanceVariableNames: ''
@@ -7771,21 +9900,25 @@ AvatarViewRatingPageApp >> init [
     ^ #{ }
 ]
 
+
+
 AvatarViewRatingPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 AvatarViewRatingPageApp >> starPolyline [
     <protocol: 'ui-views'>
     "MAUI StrokeShape Polyline for a 48x48 star."
     ^ 'Polyline 24,0 29,16 48,18 34,30 38,48 24,37 10,48 14,30 0,18 19,16'
 ]
+
+
 
 AvatarViewRatingPageApp >> ratingStar: text [
     <protocol: 'ui-views'>
@@ -7799,9 +9932,11 @@ AvatarViewRatingPageApp >> ratingStar: text [
         fontSize: 14;
         width: 48;
         height: 48;
-        strokeShape: self starPolyline;
+        strokeShape: (self starPolyline);
         yourself
 ]
+
+
 
 AvatarViewRatingPageApp >> ratingStar: text source: src [
     <protocol: 'ui-views'>
@@ -7815,10 +9950,12 @@ AvatarViewRatingPageApp >> ratingStar: text source: src [
         fontSize: 14;
         width: 48;
         height: 48;
-        strokeShape: self starPolyline;
+        strokeShape: (self starPolyline);
         source: src;
         yourself
 ]
+
+
 
 AvatarViewRatingPageApp >> ratingStarHalf: text [
     <protocol: 'ui-views'>
@@ -7832,10 +9969,12 @@ AvatarViewRatingPageApp >> ratingStarHalf: text [
         fontSize: 14;
         width: 48;
         height: 48;
-        strokeShape: self starPolyline;
+        strokeShape: (self starPolyline);
         clipWidth: 24;
         yourself
 ]
+
+
 
 AvatarViewRatingPageApp >> ratingStarHalf: text source: src [
     <protocol: 'ui-views'>
@@ -7849,11 +9988,13 @@ AvatarViewRatingPageApp >> ratingStarHalf: text source: src [
         fontSize: 14;
         width: 48;
         height: 48;
-        strokeShape: self starPolyline;
+        strokeShape: (self starPolyline);
         source: src;
         clipWidth: 24;
         yourself
 ]
+
+
 
 AvatarViewRatingPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -7862,8 +10003,15 @@ AvatarViewRatingPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             alignment: #center;
-            add: (Label new text: 'AvatarView sample as a Ratings.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Label new
+                text: 'AvatarView sample as a Ratings.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (HorizontalStack new
                 spacing: 4;
                 alignment: #center;
@@ -7884,6 +10032,8 @@ AvatarViewRatingPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI AvatarViewShadowsPage.xaml + AvatarViewShadowsViewModel"
 SmalltalkMVUApp subclass: #AvatarViewShadowsPageApp
     instanceVariableNames: ''
@@ -7894,15 +10044,17 @@ AvatarViewShadowsPageApp >> init [
     ^ #{ }
 ]
 
+
+
 AvatarViewShadowsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 AvatarViewShadowsPageApp >> shadowed: w h: h corners: corners color: color [
     <protocol: 'ui-views'>
@@ -7924,6 +10076,8 @@ AvatarViewShadowsPageApp >> shadowed: w h: h corners: corners color: color [
         yourself
 ]
 
+
+
 AvatarViewShadowsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     "Mirror CommunityToolkit AvatarViewShadowsPage.xaml (colored shadows + rotated pointer)."
@@ -7931,8 +10085,15 @@ AvatarViewShadowsPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             alignment: #center;
-            add: (Label new text: 'AvatarView supports the Shadow property.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Label new
+                text: 'AvatarView supports the Shadow property.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (self shadowed: 48 h: 48 corners: 32 color: 'Red');
             add: (self shadowed: 48 h: 48 corners: 16 color: 'Green');
             add: (self shadowed: 32 h: 48 corners: 32 color: 'Blue');
@@ -7953,10 +10114,14 @@ AvatarViewShadowsPageApp >> view: model dispatch: dispatch [
                 rotation: 45;
                 alignment: #center;
                 yourself);
-            add: (Spacer new height: 36; yourself);
+            add: (Spacer new
+                height: 36;
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI AvatarViewShapesPage.xaml + AvatarViewShapesViewModel"
 SmalltalkMVUApp subclass: #AvatarViewShapesPageApp
@@ -7968,15 +10133,17 @@ AvatarViewShapesPageApp >> init [
     ^ #{ }
 ]
 
+
+
 AvatarViewShapesPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 AvatarViewShapesPageApp >> shape: w h: h corners: corners [
     <protocol: 'ui-views'>
@@ -7993,6 +10160,8 @@ AvatarViewShapesPageApp >> shape: w h: h corners: corners [
         yourself
 ]
 
+
+
 AvatarViewShapesPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     "Mirror CommunityToolkit AvatarViewShapesPage.xaml (CornerRadius shapes)."
@@ -8000,8 +10169,15 @@ AvatarViewShapesPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             alignment: #center;
-            add: (Label new text: 'AvatarView supports the .NET MAUI CornerRadius property to modify its shape.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Label new
+                text: 'AvatarView supports the .NET MAUI CornerRadius property to modify its shape.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (self shape: 48 h: 48 corners: 24);
             add: (self shape: 48 h: 48 corners: 12);
             add: (self shape: 32 h: 48 corners: 24);
@@ -8029,10 +10205,14 @@ AvatarViewShapesPageApp >> view: model dispatch: dispatch [
             add: (self shape: 48 h: 48 corners: '-24,24,-24,24');
             add: (self shape: 48 h: 48 corners: '-24,-24,-24,-24');
             add: (self shape: 48 h: 48 corners: '-24,0,0,-24');
-            add: (Spacer new height: 24; yourself);
+            add: (Spacer new
+                height: 24;
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI AvatarViewSizesPage.xaml + AvatarViewSizesViewModel"
 SmalltalkMVUApp subclass: #AvatarViewSizesPageApp
@@ -8044,15 +10224,17 @@ AvatarViewSizesPageApp >> init [
     ^ #{ }
 ]
 
+
+
 AvatarViewSizesPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 AvatarViewSizesPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -8061,8 +10243,15 @@ AvatarViewSizesPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             alignment: #center;
-            add: (Label new text: 'AvatarView can be set to any size and supports font properties.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Label new
+                text: 'AvatarView can be set to any size and supports font properties.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (AvatarView new
                 text: 'ZS';
                 textColor: 'White';
@@ -8116,6 +10305,8 @@ AvatarViewSizesPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI AvatarViewsPage.xaml + AvatarViewsViewModel"
 SmalltalkMVUApp subclass: #AvatarViewsPageApp
     instanceVariableNames: ''
@@ -8127,6 +10318,8 @@ AvatarViewsPageApp >> init [
         #navigateTo -> ''
     }
 ]
+
+
 
 AvatarViewsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -8192,6 +10385,8 @@ AvatarViewsPageApp >> update: msg model: model [
         #_ -> [ model ]
     }
 ]
+
+
 
 AvatarViewsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -8312,6 +10507,8 @@ AvatarViewsPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI CameraViewPage.xaml + CameraViewViewModel"
 SmalltalkMVUApp subclass: #CameraViewPageApp
     instanceVariableNames: ''
@@ -8338,30 +10535,28 @@ CameraViewPageApp >> init [
     }
 ]
 
+
+
 CameraViewPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #tapped -> [
-            model at: #status putImmutable: 'tapped'
-        ].
-        #setIsTorchOn -> [
-            model at: #isTorchOn putImmutable: (msg at: #value)
-        ].
+        #tapped -> [ model at: #status putImmutable: 'tapped' ].
+        #setIsTorchOn -> [ model at: #isTorchOn putImmutable: (msg at: #value) ].
         #zoomIn -> [
             | next z |
             z := (model at: #currentZoom) + 0.1.
             next := model at: #currentZoom putImmutable: z.
-            next at: #currentZoomText putImmutable: ('Zoom: ' , z asString)
+            next at: #currentZoomText putImmutable: ('Zoom: ' , (z asString))
         ].
         #zoomOut -> [
             | next z |
             z := (model at: #currentZoom) - 0.1.
             (z < 1) ifTrue: [ z := 1 ].
             next := model at: #currentZoom putImmutable: z.
-            next at: #currentZoomText putImmutable: ('Zoom: ' , z asString)
+            next at: #currentZoomText putImmutable: ('Zoom: ' , (z asString))
         ].
         #startCameraPreview -> [
             | next |
@@ -8375,16 +10570,16 @@ CameraViewPageApp >> update: msg model: model [
         ].
         #captureImage -> [
             | next seq |
-            ((model at: #isPreviewing) == true) ifFalse: [
-                ^ model at: #status putImmutable: 'Start preview before capture'
-            ].
+            ((model at: #isPreviewing) == true) ifFalse: [ ^ model at: #status putImmutable: 'Start preview before capture' ].
             seq := ((model at: #captureSeq) asNumber asInteger) + 1.
             next := model at: #captureSeq putImmutable: seq.
-            next at: #status putImmutable: ('Capture #' , seq asString)
+            next at: #status putImmutable: ('Capture #' , (seq asString))
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 CameraViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -8399,23 +10594,69 @@ CameraViewPageApp >> view: model dispatch: dispatch [
                 captureSeq: (model at: #captureSeq);
                 height: 280;
                 yourself);
-            add: (Label new text: (model at: #flashModeText) asString; color: #black; yourself);
-            add: (Label new text: (model at: #resolutionText) asString; color: #black; yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Button new text: 'Start'; padding: 12; cornerRadius: 8; backgroundColor: '#2E7D32'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #startCameraPreview ]; yourself);
-                add: (Button new text: 'Stop'; padding: 12; cornerRadius: 8; backgroundColor: '#C62828'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #stopCameraPreview ]; yourself);
-                add: (Button new text: 'Capture'; padding: 12; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #captureImage ]; yourself);
+            add: (Label new
+                text: ((model at: #flashModeText) asString);
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ((model at: #resolutionText) asString);
+                color: #black;
                 yourself);
             add: (HorizontalStack new
                 spacing: 8;
-                add: (Button new text: 'Zoom -'; padding: 12; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #zoomOut ]; yourself);
-                add: (Button new text: 'Zoom +'; padding: 12; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #zoomIn ]; yourself);
+                add: (Button new
+                    text: 'Start';
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: '#2E7D32';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #startCameraPreview ];
+                    yourself);
+                add: (Button new
+                    text: 'Stop';
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: '#C62828';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #stopCameraPreview ];
+                    yourself);
+                add: (Button new
+                    text: 'Capture';
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #captureImage ];
+                    yourself);
                 yourself);
-            add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            add: (HorizontalStack new
+                spacing: 8;
+                add: (Button new
+                    text: 'Zoom -';
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #zoomOut ];
+                    yourself);
+                add: (Button new
+                    text: 'Zoom +';
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #zoomIn ];
+                    yourself);
+                yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                color: #black;
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI ImageViewPage.xaml + ImageViewPageViewModel"
 SmalltalkMVUApp subclass: #ImageViewPageApp
@@ -8429,6 +10670,8 @@ ImageViewPageApp >> init [
         #status -> 'dotnet_bot.png'
     }
 ]
+
+
 
 ImageViewPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -8446,20 +10689,57 @@ ImageViewPageApp >> update: msg model: model [
     }
 ]
 
+
+
 ImageViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 12;
         padding: 12;
-        add: (Image new source: (model at: #selectedImage); width: 180; height: 180; alignment: #center; yourself);
-        add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+        add: (Image new
+            source: (model at: #selectedImage);
+            width: 180;
+            height: 180;
+            alignment: #center;
+            yourself);
+        add: (Label new
+            text: ((model at: #status) asString);
+            alignment: #center;
+            color: #black;
+            yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Button new text: 'dotnet_bot'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectImage. #value -> 'dotnet_bot.png' } ]; yourself);
-            add: (Button new text: 'shield'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectImage. #value -> 'shield.png' } ]; yourself);
+            add: (Button new
+                text: 'dotnet_bot';
+                padding: 10;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                foregroundColor: '#FFFFFF';
+                onTap: [
+                    dispatch value: #{
+                        #type -> #selectImage.
+                        #value -> 'dotnet_bot.png'
+                    }
+                ];
+                yourself);
+            add: (Button new
+                text: 'shield';
+                padding: 10;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                foregroundColor: '#FFFFFF';
+                onTap: [
+                    dispatch value: #{
+                        #type -> #selectImage.
+                        #value -> 'shield.png'
+                    }
+                ];
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI DrawingViewPage.xaml + DrawingViewViewModel"
 SmalltalkMVUApp subclass: #DrawingViewPageApp
@@ -8485,6 +10765,8 @@ DrawingViewPageApp >> init [
     }
 ]
 
+
+
 DrawingViewPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -8495,71 +10777,65 @@ DrawingViewPageApp >> update: msg model: model [
             | opt summary next |
             opt := model at: #selectedOutputOption.
             summary := (opt asString = 'Lines') ifTrue: [ 'Save: JustLines' ] ifFalse: [ 'Save: FullCanvas' ].
-            next := model at: #logs putImmutable: (summary , '
-' , '
-' , (model at: #logs) asString).
+            next := model at: #logs putImmutable: (((summary , '
+') , '
+') , ((model at: #logs) asString)).
             next at: #status putImmutable: summary
         ].
-        #setClearOnFinish -> [
-            model at: #clearOnFinish putImmutable: (msg at: #value)
-        ].
-        #setMultiLineMode -> [
-            model at: #multiLineMode putImmutable: (msg at: #value)
-        ].
-        #setSelectedOutputOption -> [
-            model at: #selectedOutputOption putImmutable: (msg at: #value)
-        ].
+        #setClearOnFinish -> [ model at: #clearOnFinish putImmutable: (msg at: #value) ].
+        #setMultiLineMode -> [ model at: #multiLineMode putImmutable: (msg at: #value) ].
+        #setSelectedOutputOption -> [ model at: #selectedOutputOption putImmutable: (msg at: #value) ].
         #drawingLineCancelled -> [
             | next |
-            next := model at: #logs putImmutable: ('DrawingLineCancelledCommand executed.' , '
-' , '
-' , (model at: #logs) asString).
+            next := model at: #logs putImmutable: ((('DrawingLineCancelledCommand executed.' , '
+') , '
+') , ((model at: #logs) asString)).
             next at: #status putImmutable: 'Drawing line cancelled'
         ].
         #drawingLineCompleted -> [
             | next count |
             count := ((msg at: #value) == nil) ifTrue: [ 10 ] ifFalse: [ msg at: #value ].
-            next := model at: #logs putImmutable: ('DrawingLineCompletedCommand executed.' , '
-' , 'Line points count: ' , count asString , '
-' , '
-' , (model at: #logs) asString).
+            next := model at: #logs putImmutable: (((((('DrawingLineCompletedCommand executed.' , '
+') , 'Line points count: ') , (count asString)) , '
+') , '
+') , ((model at: #logs) asString)).
             next := next at: #lineCount putImmutable: ((model at: #lineCount) + 1).
-            next at: #status putImmutable: ('Line completed (' , count asString , ' pts)')
+            next at: #status putImmutable: (('Line completed (' , (count asString)) , ' pts)')
         ].
         #clearLines -> [
             | next |
             next := model at: #lineCount putImmutable: 0.
             next := next at: #canvasEpoch putImmutable: ((model at: #canvasEpoch) + 1).
-            next := next at: #logs putImmutable: ('Cleared lines.' , '
-' , '
-' , (model at: #logs) asString).
+            next := next at: #logs putImmutable: ((('Cleared lines.' , '
+') , '
+') , ((model at: #logs) asString)).
             next at: #status putImmutable: 'Cleared lines'
         ].
         #addNewLine -> [
             | next |
             next := model at: #seedNonce putImmutable: ((model at: #seedNonce) + 1).
             next := next at: #lineCount putImmutable: ((model at: #lineCount) + 1).
-            next := next at: #logs putImmutable: ('AddNewLineCommand executed.' , '
-' , '
-' , (model at: #logs) asString).
+            next := next at: #logs putImmutable: ((('AddNewLineCommand executed.' , '
+') , '
+') , ((model at: #logs) asString)).
             next at: #status putImmutable: 'Added random line'
         ].
         #generateImageButtonClicked -> [
             | next |
             next := model at: #previewMode putImmutable: 'random'.
             next := next at: #previewNonce putImmutable: ((model at: #previewNonce) + 1).
-            next := next at: #logs putImmutable: ('Generate Image with Random Lines.' , '
-' , '
-' , (model at: #logs) asString).
+            next := next at: #logs putImmutable: ((('Generate Image with Random Lines.' , '
+') , '
+') , ((model at: #logs) asString)).
             next at: #status putImmutable: 'Generated random-line image'
         ].
         #getCurrentDrawingViewImageClicked -> [
             | next |
             next := model at: #previewMode putImmutable: 'snapshot'.
             next := next at: #previewNonce putImmutable: ((model at: #previewNonce) + 1).
-            next := next at: #logs putImmutable: ('Display current DrawingView image.' , '
-' , '
-' , (model at: #logs) asString).
+            next := next at: #logs putImmutable: ((('Display current DrawingView image.' , '
+') , '
+') , ((model at: #logs) asString)).
             next at: #status putImmutable: 'Current drawing image displayed'
         ].
         #loadPointsButtonClicked -> [
@@ -8567,14 +10843,16 @@ DrawingViewPageApp >> update: msg model: model [
             next := model at: #canvasEpoch putImmutable: ((model at: #canvasEpoch) + 1).
             next := next at: #seedNonce putImmutable: ((model at: #seedNonce) + 2).
             next := next at: #lineCount putImmutable: 2.
-            next := next at: #logs putImmutable: ('Load points (2 lines).' , '
-' , '
-' , (model at: #logs) asString).
+            next := next at: #logs putImmutable: ((('Load points (2 lines).' , '
+') , '
+') , ((model at: #logs) asString)).
             next at: #status putImmutable: 'Loaded 2 sample lines'
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 DrawingViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -8586,23 +10864,45 @@ DrawingViewPageApp >> view: model dispatch: dispatch [
             add: (HorizontalStack new
                 spacing: 8;
                 alignment: #stretch;
-                add: (Label new text: 'Clear on Finish'; width: 160; padding: 0; alignment: #end; color: #black; yourself);
+                add: (Label new
+                    text: 'Clear on Finish';
+                    width: 160;
+                    padding: 0;
+                    alignment: #end;
+                    color: #black;
+                    yourself);
                 add: (Switch new
                     isOn: (model at: #clearOnFinish);
                     alignment: #start;
                     foregroundColor: '#919191';
-                    onChange: [ :v | dispatch value: #{ #type -> #setClearOnFinish. #value -> v } ];
+                    onChange: [ :v |
+                        dispatch value: #{
+                            #type -> #setClearOnFinish.
+                            #value -> v
+                        }
+                    ];
                     yourself);
                 yourself);
             add: (HorizontalStack new
                 spacing: 8;
                 alignment: #stretch;
-                add: (Label new text: 'Multi-Line Mode'; width: 160; padding: 0; alignment: #end; color: #black; yourself);
+                add: (Label new
+                    text: 'Multi-Line Mode';
+                    width: 160;
+                    padding: 0;
+                    alignment: #end;
+                    color: #black;
+                    yourself);
                 add: (Switch new
                     isOn: (model at: #multiLineMode);
                     alignment: #start;
                     foregroundColor: '#919191';
-                    onChange: [ :v | dispatch value: #{ #type -> #setMultiLineMode. #value -> v } ];
+                    onChange: [ :v |
+                        dispatch value: #{
+                            #type -> #setMultiLineMode.
+                            #value -> v
+                        }
+                    ];
                     yourself);
                 yourself);
             add: (Button new
@@ -8658,11 +10958,20 @@ DrawingViewPageApp >> view: model dispatch: dispatch [
             add: (HorizontalStack new
                 spacing: 8;
                 alignment: #stretch;
-                add: (Label new text: 'Output'; width: 80; color: #black; yourself);
+                add: (Label new
+                    text: 'Output';
+                    width: 80;
+                    color: #black;
+                    yourself);
                 add: (Picker new
                     items: (model at: #availableOutputOptions);
                     selectedItem: (model at: #selectedOutputOption);
-                    onSelect: [ :v | dispatch value: #{ #type -> #setSelectedOutputOption. #value -> v } ];
+                    onSelect: [ :v |
+                        dispatch value: #{
+                            #type -> #setSelectedOutputOption.
+                            #value -> v
+                        }
+                    ];
                     yourself);
                 yourself);
             add: (Button new
@@ -8675,7 +10984,10 @@ DrawingViewPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 onTap: [ dispatch value: #save ];
                 yourself);
-            add: (Label new text: 'DrawingView'; color: #black; yourself);
+            add: (Label new
+                text: 'DrawingView';
+                color: #black;
+                yourself);
             add: (DrawingView new
                 drawingKey: 'drawingViewMain';
                 height: 200;
@@ -8689,7 +11001,12 @@ DrawingViewPageApp >> view: model dispatch: dispatch [
                 previewMode: (model at: #previewMode);
                 backgroundBrushStart: 'Blue';
                 backgroundBrushEnd: 'Yellow';
-                onLineCompleted: [ :n | dispatch value: #{ #type -> #drawingLineCompleted. #value -> n } ];
+                onLineCompleted: [ :n |
+                    dispatch value: #{
+                        #type -> #drawingLineCompleted.
+                        #value -> n
+                    }
+                ];
                 onLineCancelled: [ dispatch value: #drawingLineCancelled ];
                 yourself);
             add: (DrawingPreview new
@@ -8698,7 +11015,7 @@ DrawingViewPageApp >> view: model dispatch: dispatch [
                 backgroundColor: 'Gray';
                 yourself);
             add: (Label new
-                text: (model at: #logs) asString;
+                text: ((model at: #logs) asString);
                 backgroundColor: 'Gray';
                 color: #black;
                 height: 100;
@@ -8707,6 +11024,8 @@ DrawingViewPageApp >> view: model dispatch: dispatch [
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI ExpanderPage.xaml + ExpanderViewModel"
 SmalltalkMVUApp subclass: #ExpanderPageApp
@@ -8749,6 +11068,8 @@ ExpanderPageApp >> init [
     }
 ]
 
+
+
 ExpanderPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -8781,6 +11102,8 @@ ExpanderPageApp >> update: msg model: model [
     }
 ]
 
+
+
 ExpanderPageApp >> creatorRow: name model: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | open resource image |
@@ -8796,20 +11119,37 @@ ExpanderPageApp >> creatorRow: name model: model dispatch: dispatch [
             backgroundColor: #white;
             foregroundColor: #black;
             alignment: #stretch;
-            onTap: [ dispatch value: #{ #type -> #toggleCreator. #value -> name } ];
+            onTap: [
+                dispatch value: #{
+                    #type -> #toggleCreator.
+                    #value -> name
+                }
+            ];
             yourself);
-        add: (open
-            ifTrue: [
-                VerticalStack new
-                    spacing: 6;
-                    padding: 8;
-                    add: (Label new text: resource asString; alignment: #center; color: #black; yourself);
-                    add: (Image new source: image asString; width: 100; height: 100; yourself);
-                    yourself
-            ]
-            ifFalse: [ Spacer new height: 0; yourself ]);
+        add: (open ifTrue: [
+            VerticalStack new
+                spacing: 6;
+                padding: 8;
+                add: (Label new
+                    text: (resource asString);
+                    alignment: #center;
+                    color: #black;
+                    yourself);
+                add: (Image new
+                    source: (image asString);
+                    width: 100;
+                    height: 100;
+                    yourself);
+                yourself
+        ] ifFalse: [
+            Spacer new
+                height: 0;
+                yourself
+        ]);
         yourself
 ]
+
+
 
 ExpanderPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -8828,7 +11168,12 @@ ExpanderPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 onTap: [ dispatch value: #goToCSharpSampleClicked ];
                 yourself);
-            add: (Label new text: 'Simple expander'; fontSize: 24; bold; color: #black; yourself);
+            add: (Label new
+                text: 'Simple expander';
+                fontSize: 24;
+                bold;
+                color: #black;
+                yourself);
             add: (VerticalStack new
                 spacing: 4;
                 add: (Button new
@@ -8841,18 +11186,31 @@ ExpanderPageApp >> view: model dispatch: dispatch [
                     alignment: #stretch;
                     onTap: [ dispatch value: #toggleSimpleExpanded ];
                     yourself);
-                add: (((model at: #simpleExpanded) == true)
-                    ifTrue: [
-                        VerticalStack new
-                            spacing: 4;
-                            padding: 8;
-                            add: (Label new text: 'Item 1'; color: #black; yourself);
-                            add: (Label new text: 'Item 2'; color: #black; yourself);
-                            yourself
-                    ]
-                    ifFalse: [ Spacer new height: 0; yourself ]);
+                add: (((model at: #simpleExpanded) == true) ifTrue: [
+                    VerticalStack new
+                        spacing: 4;
+                        padding: 8;
+                        add: (Label new
+                            text: 'Item 1';
+                            color: #black;
+                            yourself);
+                        add: (Label new
+                            text: 'Item 2';
+                            color: #black;
+                            yourself);
+                        yourself
+                ] ifFalse: [
+                    Spacer new
+                        height: 0;
+                        yourself
+                ]);
                 yourself);
-            add: (Label new text: 'Multi-level expander'; fontSize: 24; bold; color: #black; yourself);
+            add: (Label new
+                text: 'Multi-level expander';
+                fontSize: 24;
+                bold;
+                color: #black;
+                yourself);
             add: (VerticalStack new
                 spacing: 4;
                 add: (Button new
@@ -8865,30 +11223,44 @@ ExpanderPageApp >> view: model dispatch: dispatch [
                     alignment: #stretch;
                     onTap: [ dispatch value: #toggleNestedExpanded ];
                     yourself);
-                add: (((model at: #nestedExpanded) == true)
-                    ifTrue: [
-                        VerticalStack new
-                            spacing: 4;
-                            backgroundColor: 'LightGray';
+                add: (((model at: #nestedExpanded) == true) ifTrue: [
+                    VerticalStack new
+                        spacing: 4;
+                        backgroundColor: 'LightGray';
+                        padding: 8;
+                        add: (Button new
+                            text: 'Nested Expander (Tap Me)';
                             padding: 8;
-                            add: (Button new
-                                text: 'Nested Expander (Tap Me)';
-                                padding: 8;
-                                cornerRadius: 0;
-                                backgroundColor: '#E0E0E0';
-                                foregroundColor: #black;
-                                bold;
-                                alignment: #stretch;
-                                onTap: [ dispatch value: #toggleNestedChildExpanded ];
-                                yourself);
-                            add: (((model at: #nestedChildExpanded) == true)
-                                ifTrue: [ Label new text: 'Item 1'; color: #black; yourself ]
-                                ifFalse: [ Spacer new height: 0; yourself ]);
-                            yourself
-                    ]
-                    ifFalse: [ Spacer new height: 0; yourself ]);
+                            cornerRadius: 0;
+                            backgroundColor: '#E0E0E0';
+                            foregroundColor: #black;
+                            bold;
+                            alignment: #stretch;
+                            onTap: [ dispatch value: #toggleNestedChildExpanded ];
+                            yourself);
+                        add: (((model at: #nestedChildExpanded) == true) ifTrue: [
+                            Label new
+                                text: 'Item 1';
+                                color: #black;
+                                yourself
+                        ] ifFalse: [
+                            Spacer new
+                                height: 0;
+                                yourself
+                        ]);
+                        yourself
+                ] ifFalse: [
+                    Spacer new
+                        height: 0;
+                        yourself
+                ]);
                 yourself);
-            add: (Label new text: 'Expander in CollectionView with LinearItemsLayout'; fontSize: 24; bold; color: #black; yourself);
+            add: (Label new
+                text: 'Expander in CollectionView with LinearItemsLayout';
+                fontSize: 24;
+                bold;
+                color: #black;
+                yourself);
             add: (VerticalStack new
                 spacing: 8;
                 add: (self creatorRow: 'Brandon Minnick' model: model dispatch: dispatch);
@@ -8896,16 +11268,26 @@ ExpanderPageApp >> view: model dispatch: dispatch [
                 add: (self creatorRow: 'Jay Cho' model: model dispatch: dispatch);
                 add: (self creatorRow: 'Kym Phillpotts' model: model dispatch: dispatch);
                 yourself);
-            add: (Label new text: 'Expander in CollectionView with GridItemsLayout'; fontSize: 24; bold; color: #black; yourself);
+            add: (Label new
+                text: 'Expander in CollectionView with GridItemsLayout';
+                fontSize: 24;
+                bold;
+                color: #black;
+                yourself);
             add: (VerticalStack new
                 spacing: 8;
                 add: (self creatorRow: 'Pedro Jesus' model: model dispatch: dispatch);
                 add: (self creatorRow: 'Shaun Lawrence' model: model dispatch: dispatch);
                 yourself);
-            add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                color: #black;
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI ExpanderPageCS.cs"
 SmalltalkMVUApp subclass: #ExpanderCSharpPageApp
@@ -8922,24 +11304,24 @@ ExpanderCSharpPageApp >> init [
     }
 ]
 
+
+
 ExpanderCSharpPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setDirection -> [
-            model at: #selectedDirection putImmutable: (msg at: #value)
-        ].
+        #setDirection -> [ model at: #selectedDirection putImmutable: (msg at: #value) ].
         #toggleExpanded -> [
             model at: #isExpanded putImmutable: (((model at: #isExpanded) == true) not)
         ].
-        #learnMore -> [
-            model at: #status putImmutable: 'Learn more: https://dot.net/maui'
-        ].
+        #learnMore -> [ model at: #status putImmutable: 'Learn more: https://dot.net/maui' ].
         #_ -> [ model ]
     }
 ]
+
+
 
 ExpanderCSharpPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -8948,15 +11330,29 @@ ExpanderCSharpPageApp >> view: model dispatch: dispatch [
             spacing: 12;
             padding: 12;
             alignment: #center;
-            add: (Label new text: 'Expander C# Sample'; fontSize: 24; bold; alignment: #center; color: #black; yourself);
+            add: (Label new
+                text: 'Expander C# Sample';
+                fontSize: 24;
+                bold;
+                alignment: #center;
+                color: #black;
+                yourself);
             add: (HorizontalStack new
                 spacing: 8;
                 alignment: #center;
-                add: (Label new text: 'Direction'; color: #black; yourself);
+                add: (Label new
+                    text: 'Direction';
+                    color: #black;
+                    yourself);
                 add: (Picker new
                     items: (model at: #directions);
                     selectedItem: (model at: #selectedDirection);
-                    onSelect: [ :v | dispatch value: #{ #type -> #setDirection. #value -> v } ];
+                    onSelect: [ :v |
+                        dispatch value: #{
+                            #type -> #setDirection.
+                            #value -> v
+                        }
+                    ];
                     yourself);
                 yourself);
             add: (Button new
@@ -8969,35 +11365,43 @@ ExpanderCSharpPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 onTap: [ dispatch value: #toggleExpanded ];
                 yourself);
-            add: (((model at: #isExpanded) == true)
-                ifTrue: [
-                    VerticalStack new
-                        spacing: 10;
+            add: (((model at: #isExpanded) == true) ifTrue: [
+                VerticalStack new
+                    spacing: 10;
+                    padding: 10;
+                    add: (Image new
+                        source: 'https://avatars.githubusercontent.com/u/9011267?v=4';
+                        width: 120;
+                        height: 120;
+                        yourself);
+                    add: (Label new
+                        text: '.NET Multi-platform App UI (.NET MAUI) is a cross-platform framework for creating mobile and desktop apps with C# and XAML.';
+                        italic;
+                        color: #black;
+                        yourself);
+                    add: (Button new
+                        text: 'Learn more';
                         padding: 10;
-                        add: (Image new
-                            source: 'https://avatars.githubusercontent.com/u/9011267?v=4';
-                            width: 120;
-                            height: 120;
-                            yourself);
-                        add: (Label new
-                            text: '.NET Multi-platform App UI (.NET MAUI) is a cross-platform framework for creating mobile and desktop apps with C# and XAML.';
-                            italic;
-                            color: #black;
-                            yourself);
-                        add: (Button new
-                            text: 'Learn more';
-                            padding: 10;
-                            backgroundColor: #white;
-                            foregroundColor: #black;
-                            onTap: [ dispatch value: #learnMore ];
-                            yourself);
-                        yourself
-                ]
-                ifFalse: [ Spacer new height: 0; yourself ]);
-            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+                        backgroundColor: #white;
+                        foregroundColor: #black;
+                        onTap: [ dispatch value: #learnMore ];
+                        yourself);
+                    yourself
+            ] ifFalse: [
+                Spacer new
+                    height: 0;
+                    yourself
+            ]);
+            add: (Label new
+                text: ((model at: #status) asString);
+                alignment: #center;
+                color: #black;
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI LazyViewPage.xaml + LazyViewViewModel"
 SmalltalkMVUApp subclass: #LazyViewPageApp
@@ -9012,6 +11416,8 @@ LazyViewPageApp >> init [
     }
 ]
 
+
+
 LazyViewPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -9019,14 +11425,13 @@ LazyViewPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #loadLazyView_Clicked -> [
-            ((model
-                at: #userLazyViewLoaded putImmutable: true)
-                at: #hasLazyViewLoaded putImmutable: true)
-                at: #status putImmutable: 'Lazy view loaded'
+            ((model at: #userLazyViewLoaded putImmutable: true) at: #hasLazyViewLoaded putImmutable: true) at: #status putImmutable: 'Lazy view loaded'
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 LazyViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -9048,8 +11453,15 @@ LazyViewPageApp >> view: model dispatch: dispatch [
                 fontSize: 12;
                 color: '#1C1C1E';
                 yourself);
-            add: (Card new padding: 8; add: (Label new text: 'MyView (loaded with page)'; yourself); yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Card new
+                padding: 8;
+                add: (Label new
+                    text: 'MyView (loaded with page)';
+                    yourself);
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (Label new
                 text: 'Lazy Loading After Page Activation';
                 padding: 10;
@@ -9058,14 +11470,21 @@ LazyViewPageApp >> view: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (Label new
-                text: ('HasLazyViewLoaded = ' , (model at: #hasLazyViewLoaded) asString);
+                text: ('HasLazyViewLoaded = ' , ((model at: #hasLazyViewLoaded) asString));
                 padding: 10;
                 alignment: #center;
                 fontSize: 12;
                 color: '#1C1C1E';
                 yourself);
-            add: (Card new padding: 8; add: (Label new text: 'MyView (activation lazy)'; yourself); yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Card new
+                padding: 8;
+                add: (Label new
+                    text: 'MyView (activation lazy)';
+                    yourself);
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (Label new
                 text: 'Lazy Loading Based On User Action';
                 padding: 10;
@@ -9074,7 +11493,7 @@ LazyViewPageApp >> view: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (Label new
-                text: ('HasLazyViewLoaded = ' , (model at: #userLazyViewLoaded) asString);
+                text: ('HasLazyViewLoaded = ' , ((model at: #userLazyViewLoaded) asString));
                 padding: 10;
                 alignment: #center;
                 fontSize: 12;
@@ -9091,13 +11510,31 @@ LazyViewPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 onTap: [ dispatch value: #loadLazyView_Clicked ];
                 yourself);
-            add: (((model at: #userLazyViewLoaded) == true)
-                ifTrue: [ Card new padding: 8; add: (Label new text: 'MyView (user-loaded)'; yourself); yourself ]
-                ifFalse: [ Card new padding: 8; add: (Label new text: 'LazyView placeholder'; color: '#9E9E9E'; yourself); yourself ]);
-            add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            add: (((model at: #userLazyViewLoaded) == true) ifTrue: [
+                Card new
+                    padding: 8;
+                    add: (Label new
+                        text: 'MyView (user-loaded)';
+                        yourself);
+                    yourself
+            ] ifFalse: [
+                Card new
+                    padding: 8;
+                    add: (Label new
+                        text: 'LazyView placeholder';
+                        color: '#9E9E9E';
+                        yourself);
+                    yourself
+            ]);
+            add: (Label new
+                text: ((model at: #status) asString);
+                color: #black;
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI MediaElementCarouselViewPage.xaml + MediaElementCarouselViewViewModel"
 SmalltalkMVUApp subclass: #MediaElementCarouselViewPageApp
@@ -9112,6 +11549,8 @@ MediaElementCarouselViewPageApp >> init [
         #status -> 'Big Buck Bunny'
     }
 ]
+
+
 
 MediaElementCarouselViewPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -9129,28 +11568,82 @@ MediaElementCarouselViewPageApp >> update: msg model: model [
     }
 ]
 
+
+
 MediaElementCarouselViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 12;
         padding: 12;
-        add: (Label new text: 'This page demonstrates that the MediaElement can be used inside of a DataTemplate'; padding: 12; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: 'This page demonstrates that the MediaElement can be used inside of a DataTemplate';
+            padding: 12;
+            alignment: #center;
+            color: #black;
+            yourself);
         add: (Card new
             height: 160;
             cornerRadius: 8;
             backgroundColor: '#1C1C1E';
             padding: 12;
-            add: (Label new text: (model at: #status) asString; alignment: #center; color: '#FFFFFF'; yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                alignment: #center;
+                color: '#FFFFFF';
+                yourself);
             yourself);
         add: (VerticalStack new
             spacing: 6;
-            add: (Button new text: 'Big Buck Bunny'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectItem. #value -> 'Big Buck Bunny' } ]; yourself);
-            add: (Button new text: 'Elephant Dream'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectItem. #value -> 'Elephant Dream' } ]; yourself);
-            add: (Button new text: 'Sintel'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectItem. #value -> 'Sintel' } ]; yourself);
+            add: (Button new
+                text: 'Big Buck Bunny';
+                padding: 10;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                foregroundColor: '#FFFFFF';
+                onTap: [
+                    dispatch value: #{
+                        #type -> #selectItem.
+                        #value -> 'Big Buck Bunny'
+                    }
+                ];
+                yourself);
+            add: (Button new
+                text: 'Elephant Dream';
+                padding: 10;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                foregroundColor: '#FFFFFF';
+                onTap: [
+                    dispatch value: #{
+                        #type -> #selectItem.
+                        #value -> 'Elephant Dream'
+                    }
+                ];
+                yourself);
+            add: (Button new
+                text: 'Sintel';
+                padding: 10;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                foregroundColor: '#FFFFFF';
+                onTap: [
+                    dispatch value: #{
+                        #type -> #selectItem.
+                        #value -> 'Sintel'
+                    }
+                ];
+                yourself);
             yourself);
-        add: (Label new text: 'Swipe Left or Right to see next video'; alignment: #center; italic; color: #black; yourself);
+        add: (Label new
+            text: 'Swipe Left or Right to see next video';
+            alignment: #center;
+            italic;
+            color: #black;
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI MediaElementCollectionViewPage.xaml + MediaElementCollectionViewViewModel"
 SmalltalkMVUApp subclass: #MediaElementCollectionViewPageApp
@@ -9165,6 +11658,8 @@ MediaElementCollectionViewPageApp >> init [
         #status -> 'Clip A'
     }
 ]
+
+
 
 MediaElementCollectionViewPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -9182,28 +11677,92 @@ MediaElementCollectionViewPageApp >> update: msg model: model [
     }
 ]
 
+
+
 MediaElementCollectionViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
             padding: 12;
-            add: (Label new text: 'This page demonstrates that the MediaElement can be used inside of a DataTemplate'; padding: 12; alignment: #center; color: #black; yourself);
+            add: (Label new
+                text: 'This page demonstrates that the MediaElement can be used inside of a DataTemplate';
+                padding: 12;
+                alignment: #center;
+                color: #black;
+                yourself);
             add: (Card new
                 height: 140;
                 cornerRadius: 8;
                 backgroundColor: '#1C1C1E';
                 padding: 12;
-                add: (Label new text: (model at: #selectedClip) asString; alignment: #center; color: '#FFFFFF'; yourself);
+                add: (Label new
+                    text: ((model at: #selectedClip) asString);
+                    alignment: #center;
+                    color: '#FFFFFF';
+                    yourself);
                 yourself);
-            add: (Button new text: 'Clip A'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectClip. #value -> 'Clip A' } ]; yourself);
-            add: (Button new text: 'Clip B'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectClip. #value -> 'Clip B' } ]; yourself);
-            add: (Button new text: 'Clip C'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectClip. #value -> 'Clip C' } ]; yourself);
-            add: (Button new text: 'Clip D'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectClip. #value -> 'Clip D' } ]; yourself);
-            add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            add: (Button new
+                text: 'Clip A';
+                padding: 10;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                foregroundColor: '#FFFFFF';
+                onTap: [
+                    dispatch value: #{
+                        #type -> #selectClip.
+                        #value -> 'Clip A'
+                    }
+                ];
+                yourself);
+            add: (Button new
+                text: 'Clip B';
+                padding: 10;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                foregroundColor: '#FFFFFF';
+                onTap: [
+                    dispatch value: #{
+                        #type -> #selectClip.
+                        #value -> 'Clip B'
+                    }
+                ];
+                yourself);
+            add: (Button new
+                text: 'Clip C';
+                padding: 10;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                foregroundColor: '#FFFFFF';
+                onTap: [
+                    dispatch value: #{
+                        #type -> #selectClip.
+                        #value -> 'Clip C'
+                    }
+                ];
+                yourself);
+            add: (Button new
+                text: 'Clip D';
+                padding: 10;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                foregroundColor: '#FFFFFF';
+                onTap: [
+                    dispatch value: #{
+                        #type -> #selectClip.
+                        #value -> 'Clip D'
+                    }
+                ];
+                yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                color: #black;
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI MediaElementFromStreamPage.xaml + MediaElementFromStreamViewModel"
 SmalltalkMVUApp subclass: #MediaElementFromStreamPageApp
@@ -9224,24 +11783,18 @@ MediaElementFromStreamPageApp >> init [
     }
 ]
 
+
+
 MediaElementFromStreamPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setShouldKeepScreenOn -> [
-            model at: #shouldKeepScreenOn putImmutable: (msg at: #value)
-        ].
-        #setShouldLoopPlayback -> [
-            model at: #shouldLoopPlayback putImmutable: (msg at: #value)
-        ].
-        #setShouldShowPlaybackControls -> [
-            model at: #shouldShowPlaybackControls putImmutable: (msg at: #value)
-        ].
-        #changeAspectClicked -> [
-            model at: #status putImmutable: 'Aspect toggled'
-        ].
+        #setShouldKeepScreenOn -> [ model at: #shouldKeepScreenOn putImmutable: (msg at: #value) ].
+        #setShouldLoopPlayback -> [ model at: #shouldLoopPlayback putImmutable: (msg at: #value) ].
+        #setShouldShowPlaybackControls -> [ model at: #shouldShowPlaybackControls putImmutable: (msg at: #value) ].
+        #changeAspectClicked -> [ model at: #status putImmutable: 'Aspect toggled' ].
         #muteClicked -> [
             | next muted |
             muted := ((model at: #shouldMute) == true) not.
@@ -9268,37 +11821,45 @@ MediaElementFromStreamPageApp >> update: msg model: model [
             next := model at: #sourceLabel putImmutable: 'Recorded stream'.
             next at: #status putImmutable: 'Recording simulated'
         ].
-        #speedMinusClicked -> [
-            model at: #status putImmutable: 'Speed -'
-        ].
-        #speedPlusClicked -> [
-            model at: #status putImmutable: 'Speed +'
-        ].
+        #speedMinusClicked -> [ model at: #status putImmutable: 'Speed -' ].
+        #speedPlusClicked -> [ model at: #status putImmutable: 'Speed +' ].
         #stopClicked -> [
             | next |
             next := model at: #isPlaying putImmutable: false.
             next := next at: #position putImmutable: '0:00'.
             next at: #status putImmutable: 'Stopped'
         ].
-        #volumeMinusClicked -> [
-            model at: #status putImmutable: 'Volume -'
-        ].
-        #volumePlusClicked -> [
-            model at: #status putImmutable: 'Volume +'
-        ].
+        #volumeMinusClicked -> [ model at: #status putImmutable: 'Volume -' ].
+        #volumePlusClicked -> [ model at: #status putImmutable: 'Volume +' ].
         #_ -> [ model ]
     }
 ]
+
+
 
 MediaElementFromStreamPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 8;
-            add: (Card new height: 160; cornerRadius: 8; backgroundColor: '#1C1C1E'; padding: 12; add: (Label new text: 'Media'; alignment: #center; color: '#FFFFFF'; yourself); yourself);
+            add: (Card new
+                height: 160;
+                cornerRadius: 8;
+                backgroundColor: '#1C1C1E';
+                padding: 12;
+                add: (Label new
+                    text: 'Media';
+                    alignment: #center;
+                    color: '#FFFFFF';
+                    yourself);
+                yourself);
             add: (HorizontalStack new
                 padding: 0;
-                add: (Label new text: ''; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: '';
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 yourself);
             add: (VerticalStack new
                 spacing: 8;
@@ -9336,52 +11897,82 @@ MediaElementFromStreamPageApp >> view: model dispatch: dispatch [
                         onTap: [ dispatch value: #stopClicked ];
                         yourself);
                     add: ((model at: #shouldMuteTrigger) match: #{
-                            #Normal -> [
-                                Button new
-                                    text: 'Mute';
-                                    padding: 14;
-                                    cornerRadius: 8;
-                                    backgroundColor: '#1976D2';
-                                    fontSize: 14;
-                                    foregroundColor: '#FFFFFF';
-                                    alignment: #stretch;
-                                    onTap: [ dispatch value: #muteClicked ];
-                                    yourself
-                            ].
-                            #Triggered -> [
-                                Button new
-                                    text: 'Mute';
-                                    padding: 14;
-                                    cornerRadius: 8;
-                                    backgroundColor: '#1976D2';
-                                    fontSize: 14;
-                                    foregroundColor: '#FFFFFF';
-                                    alignment: #stretch;
-                                    onTap: [ dispatch value: #muteClicked ];
-                                    yourself
-                            ].
-                            #_ -> [
-                                Button new
-                                    text: 'Mute';
-                                    padding: 14;
-                                    cornerRadius: 8;
-                                    backgroundColor: '#1976D2';
-                                    fontSize: 14;
-                                    foregroundColor: '#FFFFFF';
-                                    alignment: #stretch;
-                                    onTap: [ dispatch value: #muteClicked ];
-                                    yourself
-                            ]
-                        });
+                        #Normal -> [
+                            Button new
+                                text: 'Mute';
+                                padding: 14;
+                                cornerRadius: 8;
+                                backgroundColor: '#1976D2';
+                                fontSize: 14;
+                                foregroundColor: '#FFFFFF';
+                                alignment: #stretch;
+                                onTap: [ dispatch value: #muteClicked ];
+                                yourself
+                        ].
+                        #Triggered -> [
+                            Button new
+                                text: 'Mute';
+                                padding: 14;
+                                cornerRadius: 8;
+                                backgroundColor: '#1976D2';
+                                fontSize: 14;
+                                foregroundColor: '#FFFFFF';
+                                alignment: #stretch;
+                                onTap: [ dispatch value: #muteClicked ];
+                                yourself
+                        ].
+                        #_ -> [
+                            Button new
+                                text: 'Mute';
+                                padding: 14;
+                                cornerRadius: 8;
+                                backgroundColor: '#1976D2';
+                                fontSize: 14;
+                                foregroundColor: '#FFFFFF';
+                                alignment: #stretch;
+                                onTap: [ dispatch value: #muteClicked ];
+                                yourself
+                        ]
+                    });
                     yourself);
                 yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: 'Vol -'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #volumeMinusClicked ]; yourself); add: (Label new text: 'Volume'; alignment: #center; yourself); add: (Button new text: 'Vol +'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #volumePlusClicked ]; yourself); yourself);
+            add: (HorizontalStack new
+                spacing: 8;
+                add: (Button new
+                    text: 'Vol -';
+                    padding: 8;
+                    cornerRadius: 6;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #volumeMinusClicked ];
+                    yourself);
+                add: (Label new
+                    text: 'Volume';
+                    alignment: #center;
+                    yourself);
+                add: (Button new
+                    text: 'Vol +';
+                    padding: 8;
+                    cornerRadius: 6;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #volumePlusClicked ];
+                    yourself);
+                yourself);
             add: (VerticalStack new
                 spacing: 8;
                 add: (HorizontalStack new
                     spacing: 8;
-                    add: (Label new text: (model at: #position) asString; alignment: #start; color: #black; yourself);
-                    add: (Label new text: (model at: #duration) asString; alignment: #end; color: #black; yourself);
+                    add: (Label new
+                        text: ((model at: #position) asString);
+                        alignment: #start;
+                        color: #black;
+                        yourself);
+                    add: (Label new
+                        text: ((model at: #duration) asString);
+                        alignment: #end;
+                        color: #black;
+                        yourself);
                     yourself);
                 yourself);
             add: (VerticalStack new
@@ -9425,7 +12016,11 @@ MediaElementFromStreamPageApp >> view: model dispatch: dispatch [
             add: (HorizontalStack new
                 padding: 0;
                 spacing: 5;
-                add: (Label new text: 'Speed:'; padding: 20; color: #black; yourself);
+                add: (Label new
+                    text: 'Speed:';
+                    padding: 20;
+                    color: #black;
+                    yourself);
                 add: (Button new
                     text: '-';
                     padding: 14;
@@ -9450,7 +12045,11 @@ MediaElementFromStreamPageApp >> view: model dispatch: dispatch [
             add: (HorizontalStack new
                 padding: 0;
                 spacing: 5;
-                add: (Label new text: 'Volume:'; padding: 20; color: #black; yourself);
+                add: (Label new
+                    text: 'Volume:';
+                    padding: 20;
+                    color: #black;
+                    yourself);
                 add: (Button new
                     text: '-';
                     padding: 14;
@@ -9476,22 +12075,66 @@ MediaElementFromStreamPageApp >> view: model dispatch: dispatch [
                 spacing: 0;
                 add: (HorizontalStack new
                     padding: 0;
-                    add: (Switch new isOn: (model at: #shouldShowPlaybackControls); padding: 0; onChange: [ :val | dispatch value: #{ #type -> #setShouldShowPlaybackControls. #value -> val } ]; foregroundColor: 'LimeGreen'; yourself);
-                    add: (Label new text: 'Show playback controls'; alignment: #center; color: #black; yourself);
+                    add: (Switch new
+                        isOn: (model at: #shouldShowPlaybackControls);
+                        padding: 0;
+                        onChange: [ :val |
+                            dispatch value: #{
+                                #type -> #setShouldShowPlaybackControls.
+                                #value -> val
+                            }
+                        ];
+                        foregroundColor: 'LimeGreen';
+                        yourself);
+                    add: (Label new
+                        text: 'Show playback controls';
+                        alignment: #center;
+                        color: #black;
+                        yourself);
                     yourself);
                 add: (HorizontalStack new
                     padding: 0;
-                    add: (Switch new isOn: (model at: #shouldLoopPlayback); padding: 0; onChange: [ :val | dispatch value: #{ #type -> #setShouldLoopPlayback. #value -> val } ]; foregroundColor: 'LimeGreen'; yourself);
-                    add: (Label new text: 'Loop media'; alignment: #center; color: #black; yourself);
+                    add: (Switch new
+                        isOn: (model at: #shouldLoopPlayback);
+                        padding: 0;
+                        onChange: [ :val |
+                            dispatch value: #{
+                                #type -> #setShouldLoopPlayback.
+                                #value -> val
+                            }
+                        ];
+                        foregroundColor: 'LimeGreen';
+                        yourself);
+                    add: (Label new
+                        text: 'Loop media';
+                        alignment: #center;
+                        color: #black;
+                        yourself);
                     yourself);
                 add: (HorizontalStack new
-                    add: (Switch new isOn: (model at: #shouldKeepScreenOn); padding: 0; onChange: [ :val | dispatch value: #{ #type -> #setShouldKeepScreenOn. #value -> val } ]; foregroundColor: 'LimeGreen'; yourself);
-                    add: (Label new text: 'Keep screen on'; alignment: #center; color: #black; yourself);
+                    add: (Switch new
+                        isOn: (model at: #shouldKeepScreenOn);
+                        padding: 0;
+                        onChange: [ :val |
+                            dispatch value: #{
+                                #type -> #setShouldKeepScreenOn.
+                                #value -> val
+                            }
+                        ];
+                        foregroundColor: 'LimeGreen';
+                        yourself);
+                    add: (Label new
+                        text: 'Keep screen on';
+                        alignment: #center;
+                        color: #black;
+                        yourself);
                     yourself);
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI MediaElementPage.xaml + MediaElementViewModel"
 SmalltalkMVUApp subclass: #MediaElementPageApp
@@ -9515,42 +12158,28 @@ MediaElementPageApp >> init [
     }
 ]
 
+
+
 MediaElementPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setShouldKeepScreenOn -> [
-            model at: #shouldKeepScreenOn putImmutable: (msg at: #value)
-        ].
-        #setShouldLoopPlayback -> [
-            model at: #shouldLoopPlayback putImmutable: (msg at: #value)
-        ].
-        #setShouldShowPlaybackControls -> [
-            model at: #shouldShowPlaybackControls putImmutable: (msg at: #value)
-        ].
-        #addHeaderClicked -> [
-            model at: #status putImmutable: 'Header added'
-        ].
-        #changeAspectClicked -> [
-            model at: #status putImmutable: 'Aspect toggled'
-        ].
+        #setShouldKeepScreenOn -> [ model at: #shouldKeepScreenOn putImmutable: (msg at: #value) ].
+        #setShouldLoopPlayback -> [ model at: #shouldLoopPlayback putImmutable: (msg at: #value) ].
+        #setShouldShowPlaybackControls -> [ model at: #shouldShowPlaybackControls putImmutable: (msg at: #value) ].
+        #addHeaderClicked -> [ model at: #status putImmutable: 'Header added' ].
+        #changeAspectClicked -> [ model at: #status putImmutable: 'Aspect toggled' ].
         #changeSourceClicked -> [
             | next label |
             label := (((model at: #sourceLabel) asString) = 'Big Buck Bunny') ifTrue: [ 'Elephant Dream' ] ifFalse: [ 'Big Buck Bunny' ].
             next := model at: #sourceLabel putImmutable: label.
             next at: #status putImmutable: ('Source: ' , label)
         ].
-        #clearHeadersClicked -> [
-            model at: #status putImmutable: 'Headers cleared'
-        ].
-        #customUrlLoadButtonClicked -> [
-            model at: #status putImmutable: 'Custom URL load requested'
-        ].
-        #displayPopup -> [
-            model at: #status putImmutable: 'Media popup requested'
-        ].
+        #clearHeadersClicked -> [ model at: #status putImmutable: 'Headers cleared' ].
+        #customUrlLoadButtonClicked -> [ model at: #status putImmutable: 'Custom URL load requested' ].
+        #displayPopup -> [ model at: #status putImmutable: 'Media popup requested' ].
         #muteClicked -> [
             | next muted |
             muted := ((model at: #shouldMute) == true) not.
@@ -9572,14 +12201,14 @@ MediaElementPageApp >> update: msg model: model [
             speed := (model at: #playbackSpeed) - 0.25.
             (speed < 0.25) ifTrue: [ speed := 0.25 ].
             next := model at: #playbackSpeed putImmutable: speed.
-            next at: #status putImmutable: ('Speed ' , speed asString)
+            next at: #status putImmutable: ('Speed ' , (speed asString))
         ].
         #speedPlusClicked -> [
             | next speed |
             speed := (model at: #playbackSpeed) + 0.25.
             (speed > 2.0) ifTrue: [ speed := 2.0 ].
             next := model at: #playbackSpeed putImmutable: speed.
-            next at: #status putImmutable: ('Speed ' , speed asString)
+            next at: #status putImmutable: ('Speed ' , (speed asString))
         ].
         #stopClicked -> [
             | next |
@@ -9592,28 +12221,44 @@ MediaElementPageApp >> update: msg model: model [
             vol := (model at: #volume) - 0.1.
             (vol < 0) ifTrue: [ vol := 0 ].
             next := model at: #volume putImmutable: vol.
-            next at: #status putImmutable: ('Volume ' , vol asString)
+            next at: #status putImmutable: ('Volume ' , (vol asString))
         ].
         #volumePlusClicked -> [
             | next vol |
             vol := (model at: #volume) + 0.1.
             (vol > 1) ifTrue: [ vol := 1 ].
             next := model at: #volume putImmutable: vol.
-            next at: #status putImmutable: ('Volume ' , vol asString)
+            next at: #status putImmutable: ('Volume ' , (vol asString))
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 MediaElementPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 8;
-            add: (Card new height: 160; cornerRadius: 8; backgroundColor: '#1C1C1E'; padding: 12; add: (Label new text: 'Media'; alignment: #center; color: '#FFFFFF'; yourself); yourself);
+            add: (Card new
+                height: 160;
+                cornerRadius: 8;
+                backgroundColor: '#1C1C1E';
+                padding: 12;
+                add: (Label new
+                    text: 'Media';
+                    alignment: #center;
+                    color: '#FFFFFF';
+                    yourself);
+                yourself);
             add: (HorizontalStack new
                 padding: 0;
-                add: (Label new text: ''; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: '';
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 yourself);
             add: (VerticalStack new
                 spacing: 8;
@@ -9651,43 +12296,43 @@ MediaElementPageApp >> view: model dispatch: dispatch [
                         onTap: [ dispatch value: #stopClicked ];
                         yourself);
                     add: ((model at: #shouldMuteTrigger) match: #{
-                            #Normal -> [
-                                Button new
-                                    text: 'Mute';
-                                    padding: 14;
-                                    cornerRadius: 8;
-                                    backgroundColor: '#1976D2';
-                                    fontSize: 14;
-                                    foregroundColor: '#FFFFFF';
-                                    alignment: #stretch;
-                                    onTap: [ dispatch value: #muteClicked ];
-                                    yourself
-                            ].
-                            #Triggered -> [
-                                Button new
-                                    text: 'Mute';
-                                    padding: 14;
-                                    cornerRadius: 8;
-                                    backgroundColor: '#1976D2';
-                                    fontSize: 14;
-                                    foregroundColor: '#FFFFFF';
-                                    alignment: #stretch;
-                                    onTap: [ dispatch value: #muteClicked ];
-                                    yourself
-                            ].
-                            #_ -> [
-                                Button new
-                                    text: 'Mute';
-                                    padding: 14;
-                                    cornerRadius: 8;
-                                    backgroundColor: '#1976D2';
-                                    fontSize: 14;
-                                    foregroundColor: '#FFFFFF';
-                                    alignment: #stretch;
-                                    onTap: [ dispatch value: #muteClicked ];
-                                    yourself
-                            ]
-                        });
+                        #Normal -> [
+                            Button new
+                                text: 'Mute';
+                                padding: 14;
+                                cornerRadius: 8;
+                                backgroundColor: '#1976D2';
+                                fontSize: 14;
+                                foregroundColor: '#FFFFFF';
+                                alignment: #stretch;
+                                onTap: [ dispatch value: #muteClicked ];
+                                yourself
+                        ].
+                        #Triggered -> [
+                            Button new
+                                text: 'Mute';
+                                padding: 14;
+                                cornerRadius: 8;
+                                backgroundColor: '#1976D2';
+                                fontSize: 14;
+                                foregroundColor: '#FFFFFF';
+                                alignment: #stretch;
+                                onTap: [ dispatch value: #muteClicked ];
+                                yourself
+                        ].
+                        #_ -> [
+                            Button new
+                                text: 'Mute';
+                                padding: 14;
+                                cornerRadius: 8;
+                                backgroundColor: '#1976D2';
+                                fontSize: 14;
+                                foregroundColor: '#FFFFFF';
+                                alignment: #stretch;
+                                onTap: [ dispatch value: #muteClicked ];
+                                yourself
+                        ]
+                    });
                     add: (Button new
                         text: 'Popup';
                         padding: 14;
@@ -9700,13 +12345,43 @@ MediaElementPageApp >> view: model dispatch: dispatch [
                         yourself);
                     yourself);
                 yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: 'Vol -'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #volumeMinusClicked ]; yourself); add: (Label new text: 'Volume'; alignment: #center; yourself); add: (Button new text: 'Vol +'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #volumePlusClicked ]; yourself); yourself);
+            add: (HorizontalStack new
+                spacing: 8;
+                add: (Button new
+                    text: 'Vol -';
+                    padding: 8;
+                    cornerRadius: 6;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #volumeMinusClicked ];
+                    yourself);
+                add: (Label new
+                    text: 'Volume';
+                    alignment: #center;
+                    yourself);
+                add: (Button new
+                    text: 'Vol +';
+                    padding: 8;
+                    cornerRadius: 6;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #volumePlusClicked ];
+                    yourself);
+                yourself);
             add: (VerticalStack new
                 spacing: 8;
                 add: (HorizontalStack new
                     spacing: 8;
-                    add: (Label new text: (model at: #position) asString; alignment: #start; color: #black; yourself);
-                    add: (Label new text: (model at: #duration) asString; alignment: #end; color: #black; yourself);
+                    add: (Label new
+                        text: ((model at: #position) asString);
+                        alignment: #start;
+                        color: #black;
+                        yourself);
+                    add: (Label new
+                        text: ((model at: #duration) asString);
+                        alignment: #end;
+                        color: #black;
+                        yourself);
                     yourself);
                 yourself);
             add: (VerticalStack new
@@ -9726,7 +12401,12 @@ MediaElementPageApp >> view: model dispatch: dispatch [
                     spacing: 8;
                     add: (HorizontalStack new
                         spacing: 5;
-                        add: (TextField new backgroundColor: '#FAFAFA'; alignment: #stretch; placeholder: 'Enter URL'; foregroundColor: '#000000'; yourself);
+                        add: (TextField new
+                            backgroundColor: '#FAFAFA';
+                            alignment: #stretch;
+                            placeholder: 'Enter URL';
+                            foregroundColor: '#000000';
+                            yourself);
                         add: (Button new
                             text: 'Load';
                             padding: 14;
@@ -9753,7 +12433,11 @@ MediaElementPageApp >> view: model dispatch: dispatch [
             add: (HorizontalStack new
                 padding: 0;
                 spacing: 5;
-                add: (Label new text: 'Speed:'; padding: 20; color: #black; yourself);
+                add: (Label new
+                    text: 'Speed:';
+                    padding: 20;
+                    color: #black;
+                    yourself);
                 add: (Button new
                     text: '-';
                     padding: 14;
@@ -9778,7 +12462,11 @@ MediaElementPageApp >> view: model dispatch: dispatch [
             add: (HorizontalStack new
                 padding: 0;
                 spacing: 5;
-                add: (Label new text: 'Volume:'; padding: 20; color: #black; yourself);
+                add: (Label new
+                    text: 'Volume:';
+                    padding: 20;
+                    color: #black;
+                    yourself);
                 add: (Button new
                     text: '-';
                     padding: 14;
@@ -9804,22 +12492,78 @@ MediaElementPageApp >> view: model dispatch: dispatch [
                 spacing: 0;
                 add: (HorizontalStack new
                     padding: 0;
-                    add: (Switch new isOn: (model at: #shouldShowPlaybackControls); padding: 0; onChange: [ :val | dispatch value: #{ #type -> #setShouldShowPlaybackControls. #value -> val } ]; foregroundColor: 'LimeGreen'; yourself);
-                    add: (Label new text: 'Show playback controls'; alignment: #center; color: #black; yourself);
+                    add: (Switch new
+                        isOn: (model at: #shouldShowPlaybackControls);
+                        padding: 0;
+                        onChange: [ :val |
+                            dispatch value: #{
+                                #type -> #setShouldShowPlaybackControls.
+                                #value -> val
+                            }
+                        ];
+                        foregroundColor: 'LimeGreen';
+                        yourself);
+                    add: (Label new
+                        text: 'Show playback controls';
+                        alignment: #center;
+                        color: #black;
+                        yourself);
                     yourself);
                 add: (HorizontalStack new
                     padding: 0;
-                    add: (Switch new isOn: (model at: #shouldLoopPlayback); padding: 0; onChange: [ :val | dispatch value: #{ #type -> #setShouldLoopPlayback. #value -> val } ]; foregroundColor: 'LimeGreen'; yourself);
-                    add: (Label new text: 'Loop media'; alignment: #center; color: #black; yourself);
+                    add: (Switch new
+                        isOn: (model at: #shouldLoopPlayback);
+                        padding: 0;
+                        onChange: [ :val |
+                            dispatch value: #{
+                                #type -> #setShouldLoopPlayback.
+                                #value -> val
+                            }
+                        ];
+                        foregroundColor: 'LimeGreen';
+                        yourself);
+                    add: (Label new
+                        text: 'Loop media';
+                        alignment: #center;
+                        color: #black;
+                        yourself);
                     yourself);
                 add: (HorizontalStack new
-                    add: (Switch new isOn: (model at: #shouldKeepScreenOn); padding: 0; onChange: [ :val | dispatch value: #{ #type -> #setShouldKeepScreenOn. #value -> val } ]; foregroundColor: 'LimeGreen'; yourself);
-                    add: (Label new text: 'Keep screen on'; alignment: #center; color: #black; yourself);
+                    add: (Switch new
+                        isOn: (model at: #shouldKeepScreenOn);
+                        padding: 0;
+                        onChange: [ :val |
+                            dispatch value: #{
+                                #type -> #setShouldKeepScreenOn.
+                                #value -> val
+                            }
+                        ];
+                        foregroundColor: 'LimeGreen';
+                        yourself);
+                    add: (Label new
+                        text: 'Keep screen on';
+                        alignment: #center;
+                        color: #black;
+                        yourself);
                     yourself);
                 add: (HorizontalStack new
                     padding: 0;
-                    add: (Switch new isOn: false; padding: 0; onChange: [ :val | dispatch value: #{ #type -> #customHeadersToggled. #value -> val } ]; foregroundColor: 'LimeGreen'; yourself);
-                    add: (Label new text: 'Custom HTTP headers'; alignment: #center; color: #black; yourself);
+                    add: (Switch new
+                        isOn: false;
+                        padding: 0;
+                        onChange: [ :val |
+                            dispatch value: #{
+                                #type -> #customHeadersToggled.
+                                #value -> val
+                            }
+                        ];
+                        foregroundColor: 'LimeGreen';
+                        yourself);
+                    add: (Label new
+                        text: 'Custom HTTP headers';
+                        alignment: #center;
+                        color: #black;
+                        yourself);
                     yourself);
                 add: (VerticalStack new
                     padding: 0;
@@ -9829,8 +12573,18 @@ MediaElementPageApp >> view: model dispatch: dispatch [
                         spacing: 8;
                         add: (HorizontalStack new
                             spacing: 5;
-                            add: (TextField new backgroundColor: '#FAFAFA'; alignment: #stretch; placeholder: 'Header name'; foregroundColor: '#000000'; yourself);
-                            add: (TextField new backgroundColor: '#FAFAFA'; alignment: #stretch; placeholder: 'Header value'; foregroundColor: '#000000'; yourself);
+                            add: (TextField new
+                                backgroundColor: '#FAFAFA';
+                                alignment: #stretch;
+                                placeholder: 'Header name';
+                                foregroundColor: '#000000';
+                                yourself);
+                            add: (TextField new
+                                backgroundColor: '#FAFAFA';
+                                alignment: #stretch;
+                                placeholder: 'Header value';
+                                foregroundColor: '#000000';
+                                yourself);
                             add: (Button new
                                 text: '+';
                                 padding: 14;
@@ -9843,7 +12597,11 @@ MediaElementPageApp >> view: model dispatch: dispatch [
                                 yourself);
                             yourself);
                         yourself);
-                    add: (Label new text: 'No headers defined'; fontSize: 12; color: #gray; yourself);
+                    add: (Label new
+                        text: 'No headers defined';
+                        fontSize: 12;
+                        color: #gray;
+                        yourself);
                     add: (Button new
                         text: 'Clear All Headers';
                         padding: 14;
@@ -9860,6 +12618,8 @@ MediaElementPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI MediaElementsPage.xaml + MediaElementsViewModel"
 SmalltalkMVUApp subclass: #MediaElementsPageApp
     instanceVariableNames: ''
@@ -9871,6 +12631,8 @@ MediaElementsPageApp >> init [
         #navigateTo -> ''
     }
 ]
+
+
 
 MediaElementsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -9898,12 +12660,12 @@ MediaElementsPageApp >> update: msg model: model [
             next := model at: #status putImmutable: 'Open MediaElementFromStream'.
             next at: #navigateTo putImmutable: 'MediaElementFromStream'
         ].
-        #handleMediaElementMultipleWindowsButtonClicked -> [
-            model at: #status putImmutable: 'Media Element Multiple Windows'
-        ].
+        #handleMediaElementMultipleWindowsButtonClicked -> [ model at: #status putImmutable: 'Media Element Multiple Windows' ].
         #_ -> [ model ]
     }
 ]
+
+
 
 MediaElementsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -9964,6 +12726,8 @@ MediaElementsPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI PopupLayoutAlignmentPage.xaml + PopupLayoutAlignmentViewModel"
 SmalltalkMVUApp subclass: #PopupLayoutAlignmentPageApp
     instanceVariableNames: ''
@@ -9981,6 +12745,8 @@ PopupLayoutAlignmentPageApp >> init [
     }
 ]
 
+
+
 PopupLayoutAlignmentPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -9997,13 +12763,13 @@ PopupLayoutAlignmentPageApp >> update: msg model: model [
             next at: #status putImmutable: 'Popup'
         ].
         #closePopup -> [
-            (model
-                at: #isPopupOpen putImmutable: false)
-                at: #status putImmutable: 'Popup closed'
+            (model at: #isPopupOpen putImmutable: false) at: #status putImmutable: 'Popup closed'
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 PopupLayoutAlignmentPageApp >> alignSymbol: name [
     <protocol: 'ui-views'>
@@ -10015,6 +12781,8 @@ PopupLayoutAlignmentPageApp >> alignSymbol: name [
     }
 ]
 
+
+
 PopupLayoutAlignmentPageApp >> radio: label selected: selected group: groupName msg: msgSymbol value: value dispatch: dispatch [
     <protocol: 'ui-views'>
     "MAUI RadioButton + Content caption; exclusive via group:."
@@ -10023,9 +12791,18 @@ PopupLayoutAlignmentPageApp >> radio: label selected: selected group: groupName 
         isChecked: selected;
         group: groupName;
         color: '#1C1C1E';
-        onChange: [ :on | (on == true) ifTrue: [ dispatch value: #{ #type -> msgSymbol. #value -> value } ] ];
+        onChange: [ :on |
+            (on == true) ifTrue: [
+                dispatch value: #{
+                    #type -> msgSymbol.
+                    #value -> value
+                }
+            ]
+        ];
         yourself
 ]
+
+
 
 PopupLayoutAlignmentPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -10035,22 +12812,64 @@ PopupLayoutAlignmentPageApp >> view: model dispatch: dispatch [
     body := VerticalStack new
         spacing: 8;
         padding: 20;
-        add: (Label new text: 'Popup allows you to position it on the page using its HorizontalOptions and VerticalOptions'; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: 'Popup allows you to position it on the page using its HorizontalOptions and VerticalOptions';
+            alignment: #center;
+            color: #black;
+            yourself);
         add: (HorizontalStack new
             spacing: 5;
-            add: (Label new text: 'Width'; fontSize: 12; bold; color: #black; yourself);
-            add: (TextField new text: w; backgroundColor: '#FAFAFA'; foregroundColor: '#000000'; onChange: [ :v | dispatch value: #{ #type -> #setWidth. #value -> v } ]; yourself);
-            add: (Label new text: 'Height'; fontSize: 12; bold; color: #black; yourself);
-            add: (TextField new text: h; backgroundColor: '#FAFAFA'; foregroundColor: '#000000'; onChange: [ :v | dispatch value: #{ #type -> #setHeight. #value -> v } ]; yourself);
+            add: (Label new
+                text: 'Width';
+                fontSize: 12;
+                bold;
+                color: #black;
+                yourself);
+            add: (TextField new
+                text: w;
+                backgroundColor: '#FAFAFA';
+                foregroundColor: '#000000';
+                onChange: [ :v |
+                    dispatch value: #{
+                        #type -> #setWidth.
+                        #value -> v
+                    }
+                ];
+                yourself);
+            add: (Label new
+                text: 'Height';
+                fontSize: 12;
+                bold;
+                color: #black;
+                yourself);
+            add: (TextField new
+                text: h;
+                backgroundColor: '#FAFAFA';
+                foregroundColor: '#000000';
+                onChange: [ :v |
+                    dispatch value: #{
+                        #type -> #setHeight.
+                        #value -> v
+                    }
+                ];
+                yourself);
             yourself);
-        add: (Label new text: 'HorizontalOptions'; bold; color: #black; yourself);
+        add: (Label new
+            text: 'HorizontalOptions';
+            bold;
+            color: #black;
+            yourself);
         add: (HorizontalStack new
             spacing: 24;
             add: (self radio: 'Start' selected: (((model at: #horizontal) asString) = 'Start') group: 'HorizontalLayoutOptions' msg: #setHorizontal value: 'Start' dispatch: dispatch);
             add: (self radio: 'Center' selected: (((model at: #horizontal) asString) = 'Center') group: 'HorizontalLayoutOptions' msg: #setHorizontal value: 'Center' dispatch: dispatch);
             add: (self radio: 'End' selected: (((model at: #horizontal) asString) = 'End') group: 'HorizontalLayoutOptions' msg: #setHorizontal value: 'End' dispatch: dispatch);
             yourself);
-        add: (Label new text: 'VerticalOptions'; bold; color: #black; yourself);
+        add: (Label new
+            text: 'VerticalOptions';
+            bold;
+            color: #black;
+            yourself);
         add: (HorizontalStack new
             spacing: 24;
             add: (self radio: 'Start' selected: (((model at: #vertical) asString) = 'Start') group: 'VerticalLayoutOptions' msg: #setVertical value: 'Start' dispatch: dispatch);
@@ -10066,7 +12885,10 @@ PopupLayoutAlignmentPageApp >> view: model dispatch: dispatch [
             foregroundColor: #white;
             onTap: [ dispatch value: #showPopupButtonClicked ];
             yourself);
-        add: (Label new text: (model at: #status) asString; color: #black; yourself);
+        add: (Label new
+            text: ((model at: #status) asString);
+            color: #black;
+            yourself);
         yourself.
     ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
     layer := ModalLayer new
@@ -10081,7 +12903,11 @@ PopupLayoutAlignmentPageApp >> view: model dispatch: dispatch [
             cornerRadius: 4;
             backgroundColor: '#FFFFFF';
             borderThickness: 0;
-            add: (Label new text: 'Popup'; alignment: #center; color: #black; yourself);
+            add: (Label new
+                text: 'Popup';
+                alignment: #center;
+                color: #black;
+                yourself);
             yourself);
         yourself.
     ^ Overlay new
@@ -10089,6 +12915,8 @@ PopupLayoutAlignmentPageApp >> view: model dispatch: dispatch [
         add: layer;
         yourself
 ]
+
+
 
 "Migrated from MAUI PopupPositionPage.xaml + PopupPositionViewModel"
 SmalltalkMVUApp subclass: #PopupPositionPageApp
@@ -10104,6 +12932,8 @@ PopupPositionPageApp >> init [
     }
 ]
 
+
+
 PopupPositionPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -10118,29 +12948,81 @@ PopupPositionPageApp >> update: msg model: model [
             next at: #status putImmutable: ('Popup at ' , pos)
         ].
         #closePopup -> [
-            (model
-                at: #isPopupOpen putImmutable: false)
-                at: #status putImmutable: 'Popup closed'
+            (model at: #isPopupOpen putImmutable: false) at: #status putImmutable: 'Popup closed'
         ].
         #_ -> [ model ]
     }
 ]
 
+
+
 PopupPositionPageApp >> alignFor: pos [
     <protocol: 'ui-views'>
     ^ pos asString match: #{
-        'TopLeft' -> [ #{ #h -> #start. #v -> #top } ].
-        'Top' -> [ #{ #h -> #center. #v -> #top } ].
-        'TopRight' -> [ #{ #h -> #end. #v -> #top } ].
-        'Left' -> [ #{ #h -> #start. #v -> #center } ].
-        'Center' -> [ #{ #h -> #center. #v -> #center } ].
-        'Right' -> [ #{ #h -> #end. #v -> #center } ].
-        'BottomLeft' -> [ #{ #h -> #start. #v -> #bottom } ].
-        'Bottom' -> [ #{ #h -> #center. #v -> #bottom } ].
-        'BottomRight' -> [ #{ #h -> #end. #v -> #bottom } ].
-        #_ -> [ #{ #h -> #center. #v -> #center } ]
+        'TopLeft' -> [
+            #{
+                #h -> #start.
+                #v -> #top
+            }
+        ].
+        'Top' -> [
+            #{
+                #h -> #center.
+                #v -> #top
+            }
+        ].
+        'TopRight' -> [
+            #{
+                #h -> #end.
+                #v -> #top
+            }
+        ].
+        'Left' -> [
+            #{
+                #h -> #start.
+                #v -> #center
+            }
+        ].
+        'Center' -> [
+            #{
+                #h -> #center.
+                #v -> #center
+            }
+        ].
+        'Right' -> [
+            #{
+                #h -> #end.
+                #v -> #center
+            }
+        ].
+        'BottomLeft' -> [
+            #{
+                #h -> #start.
+                #v -> #bottom
+            }
+        ].
+        'Bottom' -> [
+            #{
+                #h -> #center.
+                #v -> #bottom
+            }
+        ].
+        'BottomRight' -> [
+            #{
+                #h -> #end.
+                #v -> #bottom
+            }
+        ].
+        #_ -> [
+            #{
+                #h -> #center.
+                #v -> #center
+            }
+        ]
     }
 ]
+
+
 
 PopupPositionPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -10152,29 +13034,155 @@ PopupPositionPageApp >> view: model dispatch: dispatch [
             spacing: 12;
             padding: 12;
             alignment: #center;
-            add: (Label new text: 'Popups can be positioned anywhere on the screen using VerticalOptions and HorizontalOptions. Tap the arrows below to see how this works.'; padding: 15; alignment: #center; color: #black; yourself);
-            add: (HorizontalStack new
-                spacing: 12;
+            add: (Label new
+                text: 'Popups can be positioned anywhere on the screen using VerticalOptions and HorizontalOptions. Tap the arrows below to see how this works.';
+                padding: 15;
                 alignment: #center;
-                add: (Button new text: '↖'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'TopLeft' } ]; yourself);
-                add: (Button new text: '↑'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Top' } ]; yourself);
-                add: (Button new text: '↗'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'TopRight' } ]; yourself);
+                color: #black;
                 yourself);
             add: (HorizontalStack new
                 spacing: 12;
                 alignment: #center;
-                add: (Button new text: '←'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Left' } ]; yourself);
-                add: (Button new text: '⚬'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Center' } ]; yourself);
-                add: (Button new text: '→'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Right' } ]; yourself);
+                add: (Button new
+                    text: '↖';
+                    padding: 14;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    fontSize: 18;
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #displayPopup.
+                            #value -> 'TopLeft'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: '↑';
+                    padding: 14;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    fontSize: 18;
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #displayPopup.
+                            #value -> 'Top'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: '↗';
+                    padding: 14;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    fontSize: 18;
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #displayPopup.
+                            #value -> 'TopRight'
+                        }
+                    ];
+                    yourself);
                 yourself);
             add: (HorizontalStack new
                 spacing: 12;
                 alignment: #center;
-                add: (Button new text: '↙'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'BottomLeft' } ]; yourself);
-                add: (Button new text: '↓'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Bottom' } ]; yourself);
-                add: (Button new text: '↘'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'BottomRight' } ]; yourself);
+                add: (Button new
+                    text: '←';
+                    padding: 14;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    fontSize: 18;
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #displayPopup.
+                            #value -> 'Left'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: '⚬';
+                    padding: 14;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    fontSize: 18;
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #displayPopup.
+                            #value -> 'Center'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: '→';
+                    padding: 14;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    fontSize: 18;
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #displayPopup.
+                            #value -> 'Right'
+                        }
+                    ];
+                    yourself);
                 yourself);
-            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+            add: (HorizontalStack new
+                spacing: 12;
+                alignment: #center;
+                add: (Button new
+                    text: '↙';
+                    padding: 14;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    fontSize: 18;
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #displayPopup.
+                            #value -> 'BottomLeft'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: '↓';
+                    padding: 14;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    fontSize: 18;
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #displayPopup.
+                            #value -> 'Bottom'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: '↘';
+                    padding: 14;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    fontSize: 18;
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #displayPopup.
+                            #value -> 'BottomRight'
+                        }
+                    ];
+                    yourself);
+                yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                alignment: #center;
+                color: #black;
+                yourself);
             yourself);
         yourself.
     ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
@@ -10210,6 +13218,8 @@ PopupPositionPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI PopupSizingIssuesPage.xaml + PopupSizingIssuesViewModel"
 SmalltalkMVUApp subclass: #PopupSizingIssuesPageApp
     instanceVariableNames: ''
@@ -10218,7 +13228,13 @@ SmalltalkMVUApp subclass: #PopupSizingIssuesPageApp
 PopupSizingIssuesPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #containers -> #( 'HorizontalStackLayout' 'VerticalStackLayout' 'Border' 'Grid' 'CollectionView' ).
+        #containers -> #(
+            'HorizontalStackLayout'
+            'VerticalStackLayout'
+            'Border'
+            'Grid'
+            'CollectionView'
+        ).
         #selectedContainer -> 'VerticalStackLayout'.
         #padding -> 6.
         #margin -> 12.
@@ -10227,18 +13243,16 @@ PopupSizingIssuesPageApp >> init [
     }
 ]
 
+
+
 PopupSizingIssuesPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setMargin -> [
-            model at: #margin putImmutable: (msg at: #value)
-        ].
-        #setPadding -> [
-            model at: #padding putImmutable: (msg at: #value)
-        ].
+        #setMargin -> [ model at: #margin putImmutable: (msg at: #value) ].
+        #setPadding -> [ model at: #padding putImmutable: (msg at: #value) ].
         #selectContainer -> [
             | next name |
             name := (msg at: #value) asString.
@@ -10248,16 +13262,16 @@ PopupSizingIssuesPageApp >> update: msg model: model [
         #showPopup -> [
             | next |
             next := model at: #isPopupOpen putImmutable: true.
-            next at: #status putImmutable: ('Popup in ' , (model at: #selectedContainer) asString)
+            next at: #status putImmutable: ('Popup in ' , ((model at: #selectedContainer) asString))
         ].
         #closePopup -> [
-            (model
-                at: #isPopupOpen putImmutable: false)
-                at: #status putImmutable: 'Popup closed'
+            (model at: #isPopupOpen putImmutable: false) at: #status putImmutable: 'Popup closed'
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 PopupSizingIssuesPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -10270,19 +13284,108 @@ PopupSizingIssuesPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             padding: 12;
-            add: (Label new text: 'Select a container to show a popup'; color: #black; yourself);
+            add: (Label new
+                text: 'Select a container to show a popup';
+                color: #black;
+                yourself);
             add: (VerticalStack new
                 spacing: 6;
-                add: (Button new text: 'HorizontalStackLayout'; padding: 10; cornerRadius: 8; backgroundColor: ((selected = 'HorizontalStackLayout') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectContainer. #value -> 'HorizontalStackLayout' } ]; yourself);
-                add: (Button new text: 'VerticalStackLayout'; padding: 10; cornerRadius: 8; backgroundColor: ((selected = 'VerticalStackLayout') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectContainer. #value -> 'VerticalStackLayout' } ]; yourself);
-                add: (Button new text: 'Border'; padding: 10; cornerRadius: 8; backgroundColor: ((selected = 'Border') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectContainer. #value -> 'Border' } ]; yourself);
-                add: (Button new text: 'Grid'; padding: 10; cornerRadius: 8; backgroundColor: ((selected = 'Grid') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectContainer. #value -> 'Grid' } ]; yourself);
-                add: (Button new text: 'CollectionView'; padding: 10; cornerRadius: 8; backgroundColor: ((selected = 'CollectionView') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectContainer. #value -> 'CollectionView' } ]; yourself);
+                add: (Button new
+                    text: 'HorizontalStackLayout';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: ((selected = 'HorizontalStackLayout') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #selectContainer.
+                            #value -> 'HorizontalStackLayout'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: 'VerticalStackLayout';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: ((selected = 'VerticalStackLayout') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #selectContainer.
+                            #value -> 'VerticalStackLayout'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: 'Border';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: ((selected = 'Border') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #selectContainer.
+                            #value -> 'Border'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: 'Grid';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: ((selected = 'Grid') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #selectContainer.
+                            #value -> 'Grid'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: 'CollectionView';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: ((selected = 'CollectionView') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #selectContainer.
+                            #value -> 'CollectionView'
+                        }
+                    ];
+                    yourself);
                 yourself);
-            add: (Label new text: ('Padding: ' , pad asString); color: #black; yourself);
-            add: (Slider new value: pad; minimum: 0; maximum: 40; onChange: [ :val | dispatch value: #{ #type -> #setPadding. #value -> val } ]; yourself);
-            add: (Label new text: ('Margin: ' , marg asString); color: #black; yourself);
-            add: (Slider new value: marg; minimum: 0; maximum: 40; onChange: [ :val | dispatch value: #{ #type -> #setMargin. #value -> val } ]; yourself);
+            add: (Label new
+                text: ('Padding: ' , (pad asString));
+                color: #black;
+                yourself);
+            add: (Slider new
+                value: pad;
+                minimum: 0;
+                maximum: 40;
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setPadding.
+                        #value -> val
+                    }
+                ];
+                yourself);
+            add: (Label new
+                text: ('Margin: ' , (marg asString));
+                color: #black;
+                yourself);
+            add: (Slider new
+                value: marg;
+                minimum: 0;
+                maximum: 40;
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setMargin.
+                        #value -> val
+                    }
+                ];
+                yourself);
             add: (Button new
                 text: 'Show Popup';
                 padding: 14;
@@ -10293,7 +13396,10 @@ PopupSizingIssuesPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 onTap: [ dispatch value: #showPopup ];
                 yourself);
-            add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                color: #black;
+                yourself);
             yourself);
         yourself.
     ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
@@ -10307,9 +13413,22 @@ PopupSizingIssuesPageApp >> view: model dispatch: dispatch [
             borderThickness: 0;
             add: (VerticalStack new
                 spacing: 8;
-                add: (Label new text: ('Container: ' , selected); alignment: #center; bold; color: #black; yourself);
-                add: (Label new text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.'; alignment: #center; color: #black; yourself);
-                add: (Label new text: ('Padding ' , pad asString , ' / Margin ' , marg asString); alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: ('Container: ' , selected);
+                    alignment: #center;
+                    bold;
+                    color: #black;
+                    yourself);
+                add: (Label new
+                    text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.';
+                    alignment: #center;
+                    color: #black;
+                    yourself);
+                add: (Label new
+                    text: ((('Padding ' , (pad asString)) , ' / Margin ') , (marg asString));
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (Button new
                     text: 'Close';
                     padding: 12;
@@ -10326,6 +13445,8 @@ PopupSizingIssuesPageApp >> view: model dispatch: dispatch [
         add: layer;
         yourself
 ]
+
+
 
 "Migrated from MAUI PopupsPage.xaml + PopupsViewModel"
 SmalltalkMVUApp subclass: #PopupsPageApp
@@ -10363,6 +13484,8 @@ PopupsPageApp >> init [
     }
 ]
 
+
+
 PopupsPageApp >> openKind: kind title: title body: body outside: outside model: model [
     <protocol: 'mvu-lifecycle'>
     | next |
@@ -10380,22 +13503,31 @@ PopupsPageApp >> openKind: kind title: title body: body outside: outside model: 
     ^ next at: #status putImmutable: title
 ]
 
+
+
 PopupsPageApp >> sampleDelay: ms key: key msg: inner [
     <protocol: 'mvu-lifecycle'>
     "AppShell forwards timed msgs through #sampleMsg. A bare symbol never reaches this page."
-    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+    ^ Cmd delay: ms key: key msg: #{
+        #type -> #sampleMsg.
+        #msg -> inner
+    }
 ]
+
+
 
 PopupsPageApp >> showReturnResultAlert: result model: model [
     <protocol: 'mvu-lifecycle'>
     "MAUI HandleReturnResultPopupButtonClicked: DisplayAlert after ShowPopupAsync returns."
     | next body |
-    body := 'Result: ' , result asString.
+    body := 'Result: ' , (result asString).
     next := model at: #isAlertOpen putImmutable: true.
     next := next at: #alertTitle putImmutable: 'Popup Result Returned'.
     next := next at: #alertBody putImmutable: body.
     ^ next at: #status putImmutable: ('Popup Result Returned — ' , body)
 ]
+
+
 
 PopupsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -10409,23 +13541,19 @@ PopupsPageApp >> update: msg model: model [
         #sampleMsg -> [
             | nav |
             nav := ((model at: #navigateTo) == nil) ifTrue: [ '' ] ifFalse: [ (model at: #navigateTo) asString ].
-            (nav size > 0)
-                ifTrue: [ self forwardDrillMsg: (msg at: #msg) model: model ]
-                ifFalse: [ self update: (msg at: #msg) model: model ]
+            (nav size > 0) ifTrue: [ self forwardDrillMsg: (msg at: #msg) model: model ] ifFalse: [ self update: (msg at: #msg) model: model ]
         ].
         #closePopup -> [
-            (model
-                at: #isPopupOpen putImmutable: false)
-                at: #status putImmutable: 'Popup closed'
+            (model at: #isPopupOpen putImmutable: false) at: #status putImmutable: 'Popup closed'
         ].
         #closePopupOutside -> [
             | kind next |
             kind := (model at: #popupKind) asString.
             next := model at: #isPopupOpen putImmutable: false.
-            (kind = 'returnResult')
-                ifTrue: [ ^ self showReturnResultAlert: 'Closed without the CLOSE button' model: next ].
-            (kind = 'collection')
-                ifTrue: [ ^ next at: #status putImmutable: 'Popup closed' ].
+            (kind = 'returnResult') ifTrue: [
+                ^ self showReturnResultAlert: 'Closed without the CLOSE button' model: next
+            ].
+            (kind = 'collection') ifTrue: [ ^ next at: #status putImmutable: 'Popup closed' ].
             next at: #status putImmutable: 'Popup closed'
         ].
         #closeReturnResult -> [
@@ -10435,16 +13563,13 @@ PopupsPageApp >> update: msg model: model [
             self showReturnResultAlert: 'Close button tapped' model: next
         ].
         #closeAlert -> [
-            (model
-                at: #isAlertOpen putImmutable: false)
-                at: #status putImmutable: (model at: #alertBody)
+            (model at: #isAlertOpen putImmutable: false) at: #status putImmutable: (model at: #alertBody)
         ].
         #closeCollectionResult -> [
             | sel next |
             sel := (model at: #selectedCollectionItem) asString.
             next := model at: #isPopupOpen putImmutable: false.
-            (sel isEmpty)
-                ifTrue: [ ^ next at: #status putImmutable: 'Popup closed' ].
+            (sel isEmpty) ifTrue: [ ^ next at: #status putImmutable: 'Popup closed' ].
             next at: #status putImmutable: ('You selected ' , sel)
         ].
         #closeComplexResult -> [
@@ -10456,12 +13581,8 @@ PopupsPageApp >> update: msg model: model [
         #togglePopupSize -> [
             model at: #popupWide putImmutable: (((model at: #popupWide) == true) not)
         ].
-        #setPopupEntry -> [
-            model at: #popupEntry putImmutable: (msg at: #value)
-        ].
-        #selectCollectionItem -> [
-            model at: #selectedCollectionItem putImmutable: (msg at: #value)
-        ].
+        #setPopupEntry -> [ model at: #popupEntry putImmutable: (msg at: #value) ].
+        #selectCollectionItem -> [ model at: #selectedCollectionItem putImmutable: (msg at: #value) ].
         #openedEventTick -> [
             | next kind |
             ((model at: #isPopupOpen) == true) ifFalse: [ ^ model ].
@@ -10479,19 +13600,26 @@ PopupsPageApp >> update: msg model: model [
             idx := ((model at: #popupUpdateIndex) asNumber asInteger) + 1.
             (idx > total) ifTrue: [
                 next := model at: #popupProgress putImmutable: 1.
-                next := next at: #popupBody putImmutable: ('Completed ' , total asString , ' updates').
+                next := next at: #popupBody putImmutable: (('Completed ' , (total asString)) , ' updates').
                 ^ next
             ].
             next := model at: #popupUpdateIndex putImmutable: idx.
             next := next at: #popupProgress putImmutable: (idx / (total + 1)).
-            next := next at: #popupBody putImmutable: ('Updating ' , idx asString , ' of ' , total asString).
+            next := next at: #popupBody putImmutable: ((('Updating ' , (idx asString)) , ' of ') , (total asString)).
             next withCmd: (self sampleDelay: 1000 key: #updatingTick msg: #tickUpdatingPopup)
         ].
         #tickComplexOverlay -> [
             | next colors idx color |
             ((model at: #isPopupOpen) == true) ifFalse: [ ^ model ].
             (((model at: #popupKind) asString) = 'complex') ifFalse: [ ^ model ].
-            colors := #( '#33FFA500' '#33800080' '#330080FF' '#3300AA00' '#33FF4444' '#330000AA' ).
+            colors := #(
+                '#33FFA500'
+                '#33800080'
+                '#330080FF'
+                '#3300AA00'
+                '#33FF4444'
+                '#330000AA'
+            ).
             idx := ((model at: #complexOverlayIndex) asNumber asInteger) + 1.
             (idx > (colors size)) ifTrue: [ idx := 1 ].
             color := colors at: idx.
@@ -10523,9 +13651,7 @@ PopupsPageApp >> update: msg model: model [
             next at: #status putImmutable: 'Modal navigation page'
         ].
         #closeModalNav -> [
-            (model
-                at: #modalNavOpen putImmutable: false)
-                at: #status putImmutable: 'Modal page closed'
+            (model at: #modalNavOpen putImmutable: false) at: #status putImmutable: 'Modal page closed'
         ].
         #handleSimplePopupButtonClicked -> [
             self openKind: 'simple' title: 'Simple Popup' body: 'This is a popup where this text is being passed in using IQueryAttributable' outside: true model: model
@@ -10555,12 +13681,7 @@ PopupsPageApp >> update: msg model: model [
         #handleOpenedEventSimplePopupButtonClicked -> [
             | next |
             "MAUI OpenedEventSimplePopup: show, then Opened → Delay 1s → mutate Title/Message."
-      
-            next := self openKind: 'openedEvent'
-                title: 'This Title Is About To Change'
-                body: 'This sample changes the title and message one second after the Popup''s Opened event'
-                outside: true
-                model: model.
+            next := self openKind: 'openedEvent' title: 'This Title Is About To Change' body: 'This sample changes the title and message one second after the Popup''s Opened event' outside: true model: model.
             next := next at: #pageOverlayBackgroundColor putImmutable: '#4D000000'.
             next withCmd: (self sampleDelay: 1000 key: #openedEvent msg: #openedEventTick)
         ].
@@ -10581,9 +13702,7 @@ PopupsPageApp >> update: msg model: model [
         #showPopupContent -> [
             self openKind: 'content' title: 'Popup Content' body: 'Hello from Popup content.' outside: true model: model
         ].
-        #handleModalPopupInCustomNavigationPage -> [
-            self openModalNavFrom: model
-        ].
+        #handleModalPopupInCustomNavigationPage -> [ self openModalNavFrom: model ].
         #handlePopupPositionButtonClicked -> [
             self openDrill: 'PopupPosition' status: 'Open PopupPosition' model: model
         ].
@@ -10596,12 +13715,8 @@ PopupsPageApp >> update: msg model: model [
         #handleShowPopupInAppearingButtonClicked -> [
             self openDrill: 'ShowPopupInOnAppearing' status: 'Open ShowPopupInOnAppearing' model: model
         ].
-        #handleStylePopupButtonClicked -> [
-            self openDrill: 'StylePopup' status: 'Open StylePopup' model: model
-        ].
-        #drillMsg -> [
-            self forwardDrillMsg: (msg at: #msg) model: model
-        ].
+        #handleStylePopupButtonClicked -> [ self openDrill: 'StylePopup' status: 'Open StylePopup' model: model ].
+        #drillMsg -> [ self forwardDrillMsg: (msg at: #msg) model: model ].
         #closeDrill -> [
             | next |
             next := model at: #navigateTo putImmutable: ''.
@@ -10633,6 +13748,8 @@ PopupsPageApp >> update: msg model: model [
     }
 ]
 
+
+
 PopupsPageApp >> openModalNavFrom: model [
     <protocol: 'mvu-lifecycle'>
     | next |
@@ -10640,6 +13757,8 @@ PopupsPageApp >> openModalNavFrom: model [
     next := next at: #isPopupOpen putImmutable: false.
     ^ next at: #status putImmutable: 'Modal navigation page'
 ]
+
+
 
 PopupsPageApp >> drillClassFor: name [
     <protocol: 'ui-views'>
@@ -10654,6 +13773,8 @@ PopupsPageApp >> drillClassFor: name [
     }
 ]
 
+
+
 PopupsPageApp >> openDrill: name status: statusText model: model [
     <protocol: 'mvu-lifecycle'>
     | page next |
@@ -10666,6 +13787,8 @@ PopupsPageApp >> openDrill: name status: statusText model: model [
     (page == nil) ifTrue: [ ^ next at: #drillModel putImmutable: nil ].
     ^ next at: #drillModel putImmutable: (page new init)
 ]
+
+
 
 PopupsPageApp >> forwardDrillMsg: inner model: model [
     <protocol: 'mvu-lifecycle'>
@@ -10682,16 +13805,24 @@ PopupsPageApp >> forwardDrillMsg: inner model: model [
     ^ next withCmd: cmd
 ]
 
+
+
 PopupsPageApp >> drillView: name model: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | page body |
     page := self drillClassFor: name.
     (page == nil) ifTrue: [
-        ^ Label new text: ('Unknown drill ' , name); color: '#B00020'; yourself
+        ^ Label new
+            text: ('Unknown drill ' , name);
+            color: '#B00020';
+            yourself
     ].
-    body := page new
-        view: (model at: #drillModel)
-        dispatch: [ :m | dispatch value: #{ #type -> #drillMsg. #msg -> m } ].
+    body := page new view: (model at: #drillModel) dispatch: [ :m |
+        dispatch value: #{
+            #type -> #drillMsg.
+            #msg -> m
+        }
+    ].
     ^ DockPanel new
         backgroundColor: '#FFFFFF';
         add: (HorizontalStack new
@@ -10707,11 +13838,19 @@ PopupsPageApp >> drillView: name model: model dispatch: dispatch [
                 foregroundColor: '#1C1C1E';
                 onTap: [ dispatch value: #closeDrill ];
                 yourself);
-            add: (Label new text: name; alignment: #center; fontSize: 17; bold; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: name;
+                alignment: #center;
+                fontSize: 17;
+                bold;
+                color: '#1C1C1E';
+                yourself);
             yourself);
         add: body;
         yourself
 ]
+
+
 
 PopupsPageApp >> galleryButton: label msg: msgSymbol dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -10723,11 +13862,11 @@ PopupsPageApp >> galleryButton: label msg: msgSymbol dispatch: dispatch [
         fontSize: 14;
         foregroundColor: '#FFFFFF';
         alignment: #stretch;
-        onTap: [    
-                dispatch value: msgSymbol 
-               ];
+        onTap: [ dispatch value: msgSymbol ];
         yourself
 ]
+
+
 
 PopupsPageApp >> popupDivider [
     <protocol: 'ui-views'>
@@ -10742,10 +13881,14 @@ PopupsPageApp >> popupDivider [
         yourself
 ]
 
+
+
 PopupsPageApp >> popupFrame: bg content: content [
     <protocol: 'ui-views'>
     ^ self popupFrame: bg width: nil height: nil content: content
 ]
+
+
 
 PopupsPageApp >> popupFrame: bg width: width height: height content: content [
     <protocol: 'ui-views'>
@@ -10770,6 +13913,8 @@ PopupsPageApp >> popupFrame: bg width: width height: height content: content [
     ^ card
 ]
 
+
+
 PopupsPageApp >> sampleButton: label align: align msg: msgSymbol dispatch: dispatch [
     <protocol: 'ui-views'>
     "Styles.xaml implicit Button: background #1976D2, white text, radius 8, padding 14, font 14."
@@ -10785,16 +13930,29 @@ PopupsPageApp >> sampleButton: label align: align msg: msgSymbol dispatch: dispa
         yourself
 ]
 
+
+
 PopupsPageApp >> standardSheet: title body: body bg: bg button: buttonLabel msg: msgSymbol dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ self popupFrame: bg content: (VerticalStack new
         spacing: 6;
-        add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: title;
+            fontSize: 26;
+            bold;
+            alignment: #center;
+            color: #black;
+            yourself);
         add: (self popupDivider);
-        add: (Label new text: body; color: #black; yourself);
+        add: (Label new
+            text: body;
+            color: #black;
+            yourself);
         add: (self sampleButton: buttonLabel align: #stretch msg: msgSymbol dispatch: dispatch);
         yourself)
 ]
+
+
 
 PopupsPageApp >> popupSheet: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -10809,9 +13967,19 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
         'simple' -> [
             self popupFrame: 'MediumPurple' content: (VerticalStack new
                 spacing: 6;
-                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: title;
+                    fontSize: 26;
+                    bold;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (self popupDivider);
-                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: body;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 yourself)
         ].
         'selfClosing' -> [
@@ -10827,7 +13995,11 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
                 shadowRadius: 40;
                 shadowOffset: '20,20';
                 alignment: #center;
-                add: (Label new text: body; color: #black; wrap: false; yourself);
+                add: (Label new
+                    text: body;
+                    color: #black;
+                    wrap: false;
+                    yourself);
                 yourself
         ].
         'button' -> [
@@ -10836,9 +14008,18 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
         'multiple' -> [
             self popupFrame: '#FFFFFF' content: (VerticalStack new
                 spacing: 6;
-                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: title;
+                    fontSize: 26;
+                    bold;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (self popupDivider);
-                add: (Label new text: body; color: #black; yourself);
+                add: (Label new
+                    text: body;
+                    color: #black;
+                    yourself);
                 add: (HorizontalStack new
                     spacing: 20;
                     alignment: #center;
@@ -10865,9 +14046,18 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
         'toggleSize' -> [
             self popupFrame: '#FFFFFF' width: (wide ifTrue: [ 375 ] ifFalse: [ 300 ]) height: (wide ifTrue: [ 375 ] ifFalse: [ 300 ]) content: (VerticalStack new
                 spacing: 6;
-                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: title;
+                    fontSize: 26;
+                    bold;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (self popupDivider);
-                add: (Label new text: body; color: #black; yourself);
+                add: (Label new
+                    text: body;
+                    color: #black;
+                    yourself);
                 add: (self sampleButton: 'Toggle Size' align: #stretch msg: #togglePopupSize dispatch: dispatch);
                 yourself)
         ].
@@ -10875,8 +14065,14 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
             "MAUI TransparentPopup: Transparent fill; default PopupOptions LightGray stroke thickness 2."
             self popupFrame: '#00000000' content: (VerticalStack new
                 spacing: 24;
-                add: (Label new text: body; alignment: #center; color: #black; yourself);
-                add: (Spacer new height: 40; yourself);
+                add: (Label new
+                    text: body;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
+                add: (Spacer new
+                    height: 40;
+                    yourself);
                 add: (self sampleButton: 'Close' align: #stretch msg: #closePopup dispatch: dispatch);
                 yourself)
         ].
@@ -10922,26 +14118,56 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
         'xamlBinding' -> [
             self popupFrame: '#FFFFFF' content: (VerticalStack new
                 spacing: 6;
-                add: (Label new text: (model at: #xamlBindingTitle); fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: (model at: #xamlBindingTitle);
+                    fontSize: 26;
+                    bold;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (self popupDivider);
-                add: (Label new text: (model at: #xamlBindingMessage); alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: (model at: #xamlBindingMessage);
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 yourself)
         ].
         'csharpBinding' -> [
             self popupFrame: '#FFFFFF' content: (VerticalStack new
                 spacing: 6;
-                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: title;
+                    fontSize: 26;
+                    bold;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (self popupDivider);
-                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: body;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 yourself)
         ].
         'updating' -> [
             "MAUI UpdatingPopup: content-sized VerticalStack, MinimumHeightRequest 350, centered buttons."
             self popupFrame: '#FFFFFF' width: 320 height: 350 content: (VerticalStack new
                 spacing: 6;
-                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: title;
+                    fontSize: 26;
+                    bold;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (self popupDivider);
-                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: body;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (ProgressBar new
                     progress: (model at: #popupProgress);
                     height: 8;
@@ -10965,14 +14191,29 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
         'complex' -> [
             self popupFrame: '#FFFFFF' content: (VerticalStack new
                 spacing: 12;
-                add: (Label new text: title; fontSize: 24; bold; alignment: #center; color: #black; yourself);
-                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: title;
+                    fontSize: 24;
+                    bold;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
+                add: (Label new
+                    text: body;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (TextField new
-                    text: (model at: #popupEntry) asString;
+                    text: ((model at: #popupEntry) asString);
                     placeholder: 'Enter text here then click Return';
                     backgroundColor: '#FAFAFA';
                     foregroundColor: '#000000';
-                    onChange: [ :v | dispatch value: #{ #type -> #setPopupEntry. #value -> v } ];
+                    onChange: [ :v |
+                        dispatch value: #{
+                            #type -> #setPopupEntry.
+                            #value -> v
+                        }
+                    ];
                     yourself);
                 add: (self sampleButton: 'Return' align: #stretch msg: #closeComplexResult dispatch: dispatch);
                 yourself)
@@ -10980,7 +14221,13 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
         'collection' -> [
             self popupFrame: '#FFFFFF' content: (VerticalStack new
                 spacing: 8;
-                add: (Label new text: title; fontSize: 24; bold; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: title;
+                    fontSize: 24;
+                    bold;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (VerticalStack new
                     spacing: 4;
                     add: (self collectionRow: 'Welcome, Program.' model: model dispatch: dispatch);
@@ -10993,13 +14240,24 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
         'softInput' -> [
             self popupFrame: '#FFFFFF' content: (VerticalStack new
                 spacing: 12;
-                add: (Label new text: title; fontSize: 18; bold; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: title;
+                    fontSize: 18;
+                    bold;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (TextField new
-                    text: (model at: #popupEntry) asString;
+                    text: ((model at: #popupEntry) asString);
                     placeholder: body;
                     backgroundColor: '#FAFAFA';
                     foregroundColor: '#000000';
-                    onChange: [ :v | dispatch value: #{ #type -> #setPopupEntry. #value -> v } ];
+                    onChange: [ :v |
+                        dispatch value: #{
+                            #type -> #setPopupEntry.
+                            #value -> v
+                        }
+                    ];
                     yourself);
                 add: (self sampleButton: 'Close' align: #stretch msg: #closePopup dispatch: dispatch);
                 yourself)
@@ -11007,11 +14265,59 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
         'appTheme' -> [
             self popupFrame: chrome width: 280 height: nil content: (VerticalStack new
                 spacing: 12;
-                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-                add: (Label new text: body; color: #black; yourself);
-                add: (Button new text: 'Light'; padding: 10; cornerRadius: 8; backgroundColor: '#EEEEEE'; foregroundColor: '#000000'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'Light' } ]; yourself);
-                add: (Button new text: 'Dark'; padding: 10; cornerRadius: 8; backgroundColor: '#424242'; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'Dark' } ]; yourself);
-                add: (Button new text: 'Use System Theme'; padding: 10; cornerRadius: 8; backgroundColor: '#BDBDBD'; foregroundColor: '#000000'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'System' } ]; yourself);
+                add: (Label new
+                    text: title;
+                    fontSize: 26;
+                    bold;
+                    alignment: #center;
+                    color: #black;
+                    yourself);
+                add: (Label new
+                    text: body;
+                    color: #black;
+                    yourself);
+                add: (Button new
+                    text: 'Light';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: '#EEEEEE';
+                    foregroundColor: '#000000';
+                    alignment: #stretch;
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setThemeMode.
+                            #value -> 'Light'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: 'Dark';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: '#424242';
+                    foregroundColor: '#FFFFFF';
+                    alignment: #stretch;
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setThemeMode.
+                            #value -> 'Dark'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: 'Use System Theme';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: '#BDBDBD';
+                    foregroundColor: '#000000';
+                    alignment: #stretch;
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setThemeMode.
+                            #value -> 'System'
+                        }
+                    ];
+                    yourself);
                 add: (self sampleButton: 'Close' align: #stretch msg: #closePopup dispatch: dispatch);
                 yourself)
         ].
@@ -11020,6 +14326,8 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
         ]
     }
 ]
+
+
 
 PopupsPageApp >> collectionRow: name model: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -11032,9 +14340,16 @@ PopupsPageApp >> collectionRow: name model: model dispatch: dispatch [
         backgroundColor: (selected ifTrue: [ '#90CAF9' ] ifFalse: [ '#D3D3D3' ]);
         foregroundColor: '#000000';
         alignment: #stretch;
-        onTap: [ dispatch value: #{ #type -> #selectCollectionItem. #value -> name } ];
+        onTap: [
+            dispatch value: #{
+                #type -> #selectCollectionItem.
+                #value -> name
+            }
+        ];
         yourself
 ]
+
+
 
 PopupsPageApp >> modalNavSheet: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -11047,7 +14362,13 @@ PopupsPageApp >> modalNavSheet: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 24;
             alignment: #center;
-            add: (Label new text: 'Custom Navigation Page'; fontSize: 18; bold; alignment: #center; color: #black; yourself);
+            add: (Label new
+                text: 'Custom Navigation Page';
+                fontSize: 18;
+                bold;
+                alignment: #center;
+                color: #black;
+                yourself);
             add: (Button new
                 text: 'Show Popup';
                 padding: 14;
@@ -11070,6 +14391,8 @@ PopupsPageApp >> modalNavSheet: model dispatch: dispatch [
         yourself
 ]
 
+
+
 PopupsPageApp >> resultAlertSheet: model dispatch: dispatch [
     <protocol: 'ui-views'>
     "MAUI DisplayAlert('Popup Result Returned', body, 'OK') stand-in."
@@ -11081,8 +14404,17 @@ PopupsPageApp >> resultAlertSheet: model dispatch: dispatch [
         alignment: #center;
         add: (VerticalStack new
             spacing: 12;
-            add: (Label new text: (model at: #alertTitle) asString; fontSize: 18; bold; color: #black; yourself);
-            add: (Label new text: (model at: #alertBody) asString; fontSize: 14; color: #black; yourself);
+            add: (Label new
+                text: ((model at: #alertTitle) asString);
+                fontSize: 18;
+                bold;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ((model at: #alertBody) asString);
+                fontSize: 14;
+                color: #black;
+                yourself);
             add: (Button new
                 text: 'OK';
                 padding: 12;
@@ -11096,6 +14428,8 @@ PopupsPageApp >> resultAlertSheet: model dispatch: dispatch [
         yourself
 ]
 
+
+
 PopupsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | body base nav |
@@ -11108,7 +14442,11 @@ PopupsPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             padding: 12;
-            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                alignment: #center;
+                color: #black;
+                yourself);
             add: (self galleryButton: 'Simple Popup' msg: #handleSimplePopupButtonClicked dispatch: dispatch);
             add: (self galleryButton: 'Self Closing Popup' msg: #handleSelfClosingPopupButtonClicked dispatch: dispatch);
             add: (self galleryButton: 'Button Popup' msg: #handleButtonPopupButtonClicked dispatch: dispatch);
@@ -11137,45 +14475,39 @@ PopupsPageApp >> view: model dispatch: dispatch [
         yourself.
     base := body.
     "Blocks capture a copy of temps — assign via ifTrue:ifFalse: return values, not base := inside."
-    base := ((model at: #modalNavOpen) == true)
-        ifTrue: [
-            Overlay new
-                add: body;
-                add: (ModalLayer new
-                    backgroundColor: '#99000000';
-                    add: (self modalNavSheet: model dispatch: dispatch);
-                    yourself);
-                yourself
-        ]
-        ifFalse: [ body ].
-    base := ((model at: #isPopupOpen) == true)
-        ifTrue: [
-            | popupLayer |
-            popupLayer := ModalLayer new
-                backgroundColor: (model at: #pageOverlayBackgroundColor);
-                add: (self popupSheet: model dispatch: dispatch);
-                yourself.
-            ((model at: #allowOutsideDismiss) == true) ifTrue: [
-                popupLayer onDismiss: [ dispatch value: #closePopupOutside ]
-            ].
-            Overlay new
-                add: base;
-                add: popupLayer;
-                yourself
-        ]
-        ifFalse: [ base ].
-    ^ ((model at: #isAlertOpen) == true)
-        ifTrue: [
-            Overlay new
-                add: base;
-                add: (ModalLayer new
-                    backgroundColor: '#66000000';
-                    add: (self resultAlertSheet: model dispatch: dispatch);
-                    yourself);
-                yourself
-        ]
-        ifFalse: [ base ]
+    base := ((model at: #modalNavOpen) == true) ifTrue: [
+        Overlay new
+            add: body;
+            add: (ModalLayer new
+                backgroundColor: '#99000000';
+                add: (self modalNavSheet: model dispatch: dispatch);
+                yourself);
+            yourself
+    ] ifFalse: [ body ].
+    base := ((model at: #isPopupOpen) == true) ifTrue: [
+        | popupLayer |
+        popupLayer := ModalLayer new
+            backgroundColor: (model at: #pageOverlayBackgroundColor);
+            add: (self popupSheet: model dispatch: dispatch);
+            yourself.
+        ((model at: #allowOutsideDismiss) == true) ifTrue: [ popupLayer onDismiss: [ dispatch value: #closePopupOutside ] ].
+        Overlay new
+            add: base;
+            add: popupLayer;
+            yourself
+    ] ifFalse: [ base ].
+    ^ ((model at: #isAlertOpen) == true) ifTrue: [
+        Overlay new
+            add: base;
+            add: (ModalLayer new
+                backgroundColor: '#66000000';
+                add: (self resultAlertSheet: model dispatch: dispatch);
+                yourself);
+            yourself
+    ] ifFalse: [ base ]
 ]
+
+
 
 "Migrated from MAUI ShowPopupInOnAppearingPage.xaml + ShowPopupInOnAppearingPageViewModel"
 SmalltalkMVUApp subclass: #ShowPopupInOnAppearingPageApp
@@ -11191,6 +14523,8 @@ ShowPopupInOnAppearingPageApp >> init [
     } withCmd: (Cmd delay: 50 key: #appearPopup msg: #showAppearingPopup)
 ]
 
+
+
 ShowPopupInOnAppearingPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -11205,13 +14539,13 @@ ShowPopupInOnAppearingPageApp >> update: msg model: model [
             next at: #status putImmutable: 'Appearing popup shown once'
         ].
         #closePopup -> [
-            (model
-                at: #isPopupOpen putImmutable: false)
-                at: #status putImmutable: 'Popup closed (will not re-show)'
+            (model at: #isPopupOpen putImmutable: false) at: #status putImmutable: 'Popup closed (will not re-show)'
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 ShowPopupInOnAppearingPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -11219,10 +14553,22 @@ ShowPopupInOnAppearingPageApp >> view: model dispatch: dispatch [
     body := VerticalStack new
         spacing: 12;
         padding: 12;
-        add: (Label new text: 'This page demonstrates that we now support showing a popup before the platform is even ready.'; color: #black; yourself);
-        add: (Label new text: 'Be careful displaying Popup in OnAppearing because OnAppearing will fire again when the Popup is closed.'; color: #black; yourself);
-        add: (Label new text: 'In this sample, we add hasPopupBeenShown to ensure we only display the Popup once in the OnAppearing method.'; color: #black; yourself);
-        add: (Label new text: (model at: #status) asString; color: #black; yourself);
+        add: (Label new
+            text: 'This page demonstrates that we now support showing a popup before the platform is even ready.';
+            color: #black;
+            yourself);
+        add: (Label new
+            text: 'Be careful displaying Popup in OnAppearing because OnAppearing will fire again when the Popup is closed.';
+            color: #black;
+            yourself);
+        add: (Label new
+            text: 'In this sample, we add hasPopupBeenShown to ensure we only display the Popup once in the OnAppearing method.';
+            color: #black;
+            yourself);
+        add: (Label new
+            text: ((model at: #status) asString);
+            color: #black;
+            yourself);
         yourself.
     ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
     layer := ModalLayer new
@@ -11235,8 +14581,17 @@ ShowPopupInOnAppearingPageApp >> view: model dispatch: dispatch [
             borderThickness: 0;
             add: (VerticalStack new
                 spacing: 12;
-                add: (Label new text: 'Shown on appear'; alignment: #center; bold; color: #black; yourself);
-                add: (Label new text: 'This popup opened once via an appear delay.'; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: 'Shown on appear';
+                    alignment: #center;
+                    bold;
+                    color: #black;
+                    yourself);
+                add: (Label new
+                    text: 'This popup opened once via an appear delay.';
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (Button new
                     text: 'Close';
                     padding: 12;
@@ -11254,6 +14609,8 @@ ShowPopupInOnAppearingPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI StylePopupPage.xaml + StylePopupViewModel"
 SmalltalkMVUApp subclass: #StylePopupPageApp
     instanceVariableNames: ''
@@ -11270,6 +14627,8 @@ StylePopupPageApp >> init [
     }
 ]
 
+
+
 StylePopupPageApp >> openStylePopup: title body: body accent: accent model: model [
     <protocol: 'mvu-lifecycle'>
     | next |
@@ -11280,6 +14639,8 @@ StylePopupPageApp >> openStylePopup: title body: body accent: accent model: mode
     ^ next at: #status putImmutable: title
 ]
 
+
+
 StylePopupPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -11287,9 +14648,7 @@ StylePopupPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #closePopup -> [
-            (model
-                at: #isPopupOpen putImmutable: false)
-                at: #status putImmutable: 'Popup closed'
+            (model at: #isPopupOpen putImmutable: false) at: #status putImmutable: 'Popup closed'
         ].
         #displayImplicitStylePopup -> [
             self openStylePopup: 'Implicit Style' body: 'Styled via implicit Popup Style resource.' accent: '#1565C0' model: model
@@ -11316,6 +14675,8 @@ StylePopupPageApp >> update: msg model: model [
     }
 ]
 
+
+
 StylePopupPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | body layer |
@@ -11324,15 +14685,86 @@ StylePopupPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 5;
             padding: 12;
-            add: (Label new text: 'This sample demonstrates various ways of using applying a Style to a Popup'; alignment: #center; color: #black; yourself);
-            add: (Button new text: 'Implicit Style'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayImplicitStylePopup ]; yourself);
-            add: (Button new text: 'Explicit Style'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayExplicitStylePopup ]; yourself);
-            add: (Button new text: 'Dynamic Style'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayDynamicStylePopup ]; yourself);
-            add: (Button new text: 'ApplyToDerivedTypes'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayApplyToDerivedTypesPopup ]; yourself);
-            add: (Button new text: 'Style Inheritance'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayStyleInheritancePopup ]; yourself);
-            add: (Button new text: 'Dynamic Style Inheritance'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayDynamicStyleInheritancePopup ]; yourself);
-            add: (Button new text: 'Style Class'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayStyleClassPopup ]; yourself);
-            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+            add: (Label new
+                text: 'This sample demonstrates various ways of using applying a Style to a Popup';
+                alignment: #center;
+                color: #black;
+                yourself);
+            add: (Button new
+                text: 'Implicit Style';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                fontSize: 14;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                onTap: [ dispatch value: #displayImplicitStylePopup ];
+                yourself);
+            add: (Button new
+                text: 'Explicit Style';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                fontSize: 14;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                onTap: [ dispatch value: #displayExplicitStylePopup ];
+                yourself);
+            add: (Button new
+                text: 'Dynamic Style';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                fontSize: 14;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                onTap: [ dispatch value: #displayDynamicStylePopup ];
+                yourself);
+            add: (Button new
+                text: 'ApplyToDerivedTypes';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                fontSize: 14;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                onTap: [ dispatch value: #displayApplyToDerivedTypesPopup ];
+                yourself);
+            add: (Button new
+                text: 'Style Inheritance';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                fontSize: 14;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                onTap: [ dispatch value: #displayStyleInheritancePopup ];
+                yourself);
+            add: (Button new
+                text: 'Dynamic Style Inheritance';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                fontSize: 14;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                onTap: [ dispatch value: #displayDynamicStyleInheritancePopup ];
+                yourself);
+            add: (Button new
+                text: 'Style Class';
+                padding: 14;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                fontSize: 14;
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                onTap: [ dispatch value: #displayStyleClassPopup ];
+                yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                alignment: #center;
+                color: #black;
+                yourself);
             yourself);
         yourself.
     ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
@@ -11347,8 +14779,17 @@ StylePopupPageApp >> view: model dispatch: dispatch [
             borderThickness: 3;
             add: (VerticalStack new
                 spacing: 12;
-                add: (Label new text: (model at: #popupTitle) asString; alignment: #center; bold; color: (model at: #popupAccent); yourself);
-                add: (Label new text: (model at: #popupBody) asString; alignment: #center; color: #black; yourself);
+                add: (Label new
+                    text: ((model at: #popupTitle) asString);
+                    alignment: #center;
+                    bold;
+                    color: (model at: #popupAccent);
+                    yourself);
+                add: (Label new
+                    text: ((model at: #popupBody) asString);
+                    alignment: #center;
+                    color: #black;
+                    yourself);
                 add: (Button new
                     text: 'OK';
                     padding: 12;
@@ -11365,6 +14806,8 @@ StylePopupPageApp >> view: model dispatch: dispatch [
         add: layer;
         yourself
 ]
+
+
 
 "Migrated from MAUI RatingViewShowcasePage.xaml + RatingViewShowcaseViewModel"
 SmalltalkMVUApp subclass: #RatingViewShowcasePageApp
@@ -11383,16 +14826,34 @@ RatingViewShowcasePageApp >> init [
     }
 ]
 
+
+
 RatingViewShowcasePageApp >> ratingStars: value [
     <protocol: 'ui-views'>
     | n filled empty |
     n := value asNumber asInteger.
     (n < 0) ifTrue: [ n := 0 ].
     (n > 5) ifTrue: [ n := 5 ].
-    filled := #( '' '★' '★★' '★★★' '★★★★' '★★★★★' ) at: (n + 1).
-    empty := #( '☆☆☆☆☆' '☆☆☆☆' '☆☆☆' '☆☆' '☆' '' ) at: (n + 1).
+    filled := #(
+        ''
+        '★'
+        '★★'
+        '★★★'
+        '★★★★'
+        '★★★★★'
+    ) at: (n + 1).
+    empty := #(
+        '☆☆☆☆☆'
+        '☆☆☆☆'
+        '☆☆☆'
+        '☆☆'
+        '☆'
+        ''
+    ) at: (n + 1).
     ^ filled , empty
 ]
+
+
 
 RatingViewShowcasePageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -11408,11 +14869,13 @@ RatingViewShowcasePageApp >> update: msg model: model [
             next := model at: #userRating putImmutable: rating.
             next := next at: #reviewSummaryCount putImmutable: count.
             next := next at: #reviewSummaryAverage putImmutable: avg.
-            next at: #status putImmutable: ('Rated ' , rating asString)
+            next at: #status putImmutable: ('Rated ' , (rating asString))
         ].
         #_ -> [ model ]
     }
 ]
+
+
 
 RatingViewShowcasePageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -11421,35 +14884,125 @@ RatingViewShowcasePageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             padding: 0;
             spacing: 12;
-            add: (Spacer new height: 1; yourself);
-            add: (Label new text: 'User add review and show Review summary'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
+            add: (Label new
+                text: 'User add review and show Review summary';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (VerticalStack new
                 spacing: 8;
-                add: (Label new text: '.NET MAUI Community Toolkit'; fontSize: 12; color: #black; yourself);
-                add: (Label new text: ('Reviews: ' , (model at: #reviewSummaryCount) asString , ' | Average'); color: #black; yourself);
+                add: (Label new
+                    text: '.NET MAUI Community Toolkit';
+                    fontSize: 12;
+                    color: #black;
+                    yourself);
+                add: (Label new
+                    text: (('Reviews: ' , ((model at: #reviewSummaryCount) asString)) , ' | Average');
+                    color: #black;
+                    yourself);
                 add: (HorizontalStack new
                     spacing: 8;
-                    add: (Label new text: (self ratingStars: (model at: #reviewSummaryAverage)); alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-                    add: (Label new text: ((model at: #reviewSummaryAverage) asString); alignment: #center; color: #black; yourself);
+                    add: (Label new
+                        text: (self ratingStars: (model at: #reviewSummaryAverage));
+                        alignment: #center;
+                        fontSize: 18;
+                        color: '#F9A825';
+                        yourself);
+                    add: (Label new
+                        text: ((model at: #reviewSummaryAverage) asString);
+                        alignment: #center;
+                        color: #black;
+                        yourself);
                     yourself);
                 yourself);
-            add: (Label new text: 'Provide a rating:'; alignment: #center; color: #black; yourself);
+            add: (Label new
+                text: 'Provide a rating:';
+                alignment: #center;
+                color: #black;
+                yourself);
             add: (HorizontalStack new
                 spacing: 8;
                 alignment: #center;
-                add: (Button new text: '1'; onTap: [ dispatch value: #{ #type -> #setUserRating. #value -> 1 } ]; yourself);
-                add: (Button new text: '2'; onTap: [ dispatch value: #{ #type -> #setUserRating. #value -> 2 } ]; yourself);
-                add: (Button new text: '3'; onTap: [ dispatch value: #{ #type -> #setUserRating. #value -> 3 } ]; yourself);
-                add: (Button new text: '4'; onTap: [ dispatch value: #{ #type -> #setUserRating. #value -> 4 } ]; yourself);
-                add: (Button new text: '5'; onTap: [ dispatch value: #{ #type -> #setUserRating. #value -> 5 } ]; yourself);
+                add: (Button new
+                    text: '1';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setUserRating.
+                            #value -> 1
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: '2';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setUserRating.
+                            #value -> 2
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: '3';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setUserRating.
+                            #value -> 3
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: '4';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setUserRating.
+                            #value -> 4
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: '5';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setUserRating.
+                            #value -> 5
+                        }
+                    ];
+                    yourself);
                 yourself);
-            add: (Label new text: (self ratingStars: (model at: #userRating)); alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
-            add: (Spacer new height: 1; yourself);
-            add: (Label new text: 'RatingView styled like a trusted review.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
-            add: (Label new text: 'A trust review 4.5 out of 5 mock-up'; color: #black; yourself);
+            add: (Label new
+                text: (self ratingStars: (model at: #userRating));
+                alignment: #center;
+                fontSize: 18;
+                color: '#F9A825';
+                yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                alignment: #center;
+                color: #black;
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
+            add: (Label new
+                text: 'RatingView styled like a trusted review.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
+            add: (Label new
+                text: 'A trust review 4.5 out of 5 mock-up';
+                color: #black;
+                yourself);
             add: (Card new
                 padding: 10;
                 cornerRadius: 10;
@@ -11458,22 +15011,93 @@ RatingViewShowcasePageApp >> view: model dispatch: dispatch [
                     spacing: 10;
                     add: (HorizontalStack new
                         spacing: 8;
-                        add: (Card new width: 96; height: 96; cornerRadius: 48; borderColor: #black; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 48; width: 96; height: 96; backgroundColor: #blue; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                        add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
+                        add: (Card new
+                            width: 96;
+                            height: 96;
+                            cornerRadius: 48;
+                            borderColor: #black;
+                            backgroundColor: '#E3F2FD';
+                            padding: 8;
+                            cornerRadius: 48;
+                            width: 96;
+                            height: 96;
+                            backgroundColor: #blue;
+                            add: (VerticalStack new
+                                spacing: 4;
+                                add: (Label new
+                                    text: 'Avatar';
+                                    alignment: #center;
+                                    fontSize: 14;
+                                    bold;
+                                    color: '#1565C0';
+                                    yourself);
+                                add: (Label new
+                                    text: 'Avatar';
+                                    alignment: #center;
+                                    fontSize: 10;
+                                    color: '#1C1C1E';
+                                    yourself);
+                                yourself);
+                            yourself);
+                        add: (Label new
+                            text: '★★★★☆';
+                            alignment: #center;
+                            fontSize: 18;
+                            color: '#F9A825';
+                            yourself);
                         yourself);
-                    add: (Label new text: 'Neytirireviewed.NET MAUI Community Toolkit'; color: #black; yourself);
-                    add: (Label new text: '"I have used the .NET MAUI Community Toolkit in all of my cross-platform projects.  It''s everything I could want and the community are great…"'; color: #black; yourself);
+                    add: (Label new
+                        text: 'Neytirireviewed.NET MAUI Community Toolkit';
+                        color: #black;
+                        yourself);
+                    add: (Label new
+                        text: '"I have used the .NET MAUI Community Toolkit in all of my cross-platform projects.  It''s everything I could want and the community are great…"';
+                        color: #black;
+                        yourself);
                     yourself);
                 yourself);
-            add: (Label new text: 'A trust review 4.9 out of 5'; color: #black; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (Label new text: 'A negative trust review 1 out of 5'; color: #black; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (Label new text: 'A positive golden trust review 4.5 out of 5'; color: #black; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (Spacer new height: 1; yourself);
-            add: (Label new text: 'RatingView styled like advice on travel.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Label new
+                text: 'A trust review 4.9 out of 5';
+                color: #black;
+                yourself);
+            add: (Label new
+                text: '★★★★☆';
+                alignment: #center;
+                fontSize: 18;
+                color: '#F9A825';
+                yourself);
+            add: (Label new
+                text: 'A negative trust review 1 out of 5';
+                color: #black;
+                yourself);
+            add: (Label new
+                text: '★★★★☆';
+                alignment: #center;
+                fontSize: 18;
+                color: '#F9A825';
+                yourself);
+            add: (Label new
+                text: 'A positive golden trust review 4.5 out of 5';
+                color: #black;
+                yourself);
+            add: (Label new
+                text: '★★★★☆';
+                alignment: #center;
+                fontSize: 18;
+                color: '#F9A825';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
+            add: (Label new
+                text: 'RatingView styled like advice on travel.';
+                padding: 4;
+                alignment: #center;
+                color: '#1C1C1E';
+                yourself);
+            add: (Spacer new
+                height: 1;
+                yourself);
             add: (VerticalStack new
                 spacing: 8;
                 width: 270;
@@ -11484,29 +15108,67 @@ RatingViewShowcasePageApp >> view: model dispatch: dispatch [
                         spacing: 8;
                         add: (HorizontalStack new
                             spacing: 8;
-                            add: (Image new source: 'dotnet_bot.png'; width: 270; height: 270; backgroundColor: 'LightBlue'; yourself);
+                            add: (Image new
+                                source: 'dotnet_bot.png';
+                                width: 270;
+                                height: 270;
+                                backgroundColor: 'LightBlue';
+                                yourself);
                             add: (Card new
                                 cornerRadius: 20;
                                 width: 40;
                                 height: 40;
                                 backgroundColor: #white;
-                                add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
+                                add: (Label new
+                                    text: '★★★★☆';
+                                    alignment: #center;
+                                    fontSize: 18;
+                                    color: '#F9A825';
+                                    yourself);
                                 yourself);
                             yourself);
                         yourself);
                     yourself);
-                add: (Label new text: '.net MAUI Community Toolkit - 9.0.3'; bold; color: #black; yourself);
-                add: (HorizontalStack new
-                    add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-                    add: (Label new text: '12,732 downloads'; padding: 8; alignment: #start; color: #black; yourself);
+                add: (Label new
+                    text: '.net MAUI Community Toolkit - 9.0.3';
+                    bold;
+                    color: #black;
                     yourself);
-                add: (Label new text: 'from £FREE per developer'; bold; color: #black; yourself);
+                add: (HorizontalStack new
+                    add: (Label new
+                        text: '★★★★☆';
+                        alignment: #center;
+                        fontSize: 18;
+                        color: '#F9A825';
+                        yourself);
+                    add: (Label new
+                        text: '12,732 downloads';
+                        padding: 8;
+                        alignment: #start;
+                        color: #black;
+                        yourself);
+                    yourself);
+                add: (Label new
+                    text: 'from £FREE per developer';
+                    bold;
+                    color: #black;
+                    yourself);
                 yourself);
-            add: (Label new text: 'An advice travel rating of 4.5 out of 5'; color: #black; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
+            add: (Label new
+                text: 'An advice travel rating of 4.5 out of 5';
+                color: #black;
+                yourself);
+            add: (Label new
+                text: '★★★★☆';
+                alignment: #center;
+                fontSize: 18;
+                color: '#F9A825';
+                yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI RatingViewsPage.xaml + RatingViewsViewModel"
 SmalltalkMVUApp subclass: #RatingViewsPageApp
@@ -11519,6 +15181,8 @@ RatingViewsPageApp >> init [
         #navigateTo -> ''
     }
 ]
+
+
 
 RatingViewsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -11544,6 +15208,8 @@ RatingViewsPageApp >> update: msg model: model [
         #_ -> [ model ]
     }
 ]
+
+
 
 RatingViewsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -11585,6 +15251,8 @@ RatingViewsPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI RatingViewXamlPage.xaml + RatingViewXamlViewModel"
 SmalltalkMVUApp subclass: #RatingViewXamlPageApp
     instanceVariableNames: ''
@@ -11599,6 +15267,8 @@ RatingViewXamlPageApp >> init [
     }
 ]
 
+
+
 RatingViewXamlPageApp >> starsFor: rating max: max [
     <protocol: 'ui-views'>
     | n m filled empty fills empties |
@@ -11608,12 +15278,38 @@ RatingViewXamlPageApp >> starsFor: rating max: max [
     (m > 10) ifTrue: [ m := 10 ].
     (n < 0) ifTrue: [ n := 0 ].
     (n > m) ifTrue: [ n := m ].
-    fills := #( '' '★' '★★' '★★★' '★★★★' '★★★★★' '★★★★★★' '★★★★★★★' '★★★★★★★★' '★★★★★★★★★' '★★★★★★★★★★' ).
-    empties := #( '' '☆' '☆☆' '☆☆☆' '☆☆☆☆' '☆☆☆☆☆' '☆☆☆☆☆☆' '☆☆☆☆☆☆☆' '☆☆☆☆☆☆☆☆' '☆☆☆☆☆☆☆☆☆' '☆☆☆☆☆☆☆☆☆☆' ).
+    fills := #(
+        ''
+        '★'
+        '★★'
+        '★★★'
+        '★★★★'
+        '★★★★★'
+        '★★★★★★'
+        '★★★★★★★'
+        '★★★★★★★★'
+        '★★★★★★★★★'
+        '★★★★★★★★★★'
+    ).
+    empties := #(
+        ''
+        '☆'
+        '☆☆'
+        '☆☆☆'
+        '☆☆☆☆'
+        '☆☆☆☆☆'
+        '☆☆☆☆☆☆'
+        '☆☆☆☆☆☆☆'
+        '☆☆☆☆☆☆☆☆'
+        '☆☆☆☆☆☆☆☆☆'
+        '☆☆☆☆☆☆☆☆☆☆'
+    ).
     filled := fills at: (n + 1).
     empty := empties at: ((m - n) + 1).
     ^ filled , empty
 ]
+
+
 
 RatingViewXamlPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -11627,7 +15323,7 @@ RatingViewXamlPageApp >> update: msg model: model [
             r := ((model at: #rating) asNumber asInteger) + 1.
             (r > m) ifTrue: [ r := m ].
             next := model at: #rating putImmutable: r.
-            next at: #status putImmutable: ('Rating ' , r asString , ' / ' , m asString)
+            next at: #status putImmutable: ((('Rating ' , (r asString)) , ' / ') , (m asString))
         ].
         #decRating -> [
             | next r m |
@@ -11635,14 +15331,14 @@ RatingViewXamlPageApp >> update: msg model: model [
             r := ((model at: #rating) asNumber asInteger) - 1.
             (r < 0) ifTrue: [ r := 0 ].
             next := model at: #rating putImmutable: r.
-            next at: #status putImmutable: ('Rating ' , r asString , ' / ' , m asString)
+            next at: #status putImmutable: ((('Rating ' , (r asString)) , ' / ') , (m asString))
         ].
         #incMax -> [
             | next m |
             m := ((model at: #maximumRatings) asNumber asInteger) + 1.
             (m > 10) ifTrue: [ m := 10 ].
             next := model at: #maximumRatings putImmutable: m.
-            next at: #status putImmutable: ('Max ' , m asString)
+            next at: #status putImmutable: ('Max ' , (m asString))
         ].
         #decMax -> [
             | next m r |
@@ -11652,7 +15348,7 @@ RatingViewXamlPageApp >> update: msg model: model [
             (r > m) ifTrue: [ r := m ].
             next := model at: #maximumRatings putImmutable: m.
             next := next at: #rating putImmutable: r.
-            next at: #status putImmutable: ('Max ' , m asString)
+            next at: #status putImmutable: ('Max ' , (m asString))
         ].
         #setShape -> [
             | next shape |
@@ -11663,6 +15359,8 @@ RatingViewXamlPageApp >> update: msg model: model [
         #_ -> [ model ]
     }
 ]
+
+
 
 RatingViewXamlPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -11676,33 +15374,138 @@ RatingViewXamlPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             padding: 12;
-            add: (Label new text: 'Defaults'; alignment: #center; fontSize: 24; bold; color: '#1C1C1E'; yourself);
-            add: (Label new text: stars; alignment: #center; fontSize: 28; color: '#F9A825'; yourself);
-            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
-            add: (Label new text: 'Rating'; alignment: #center; fontSize: 20; bold; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Defaults';
+                alignment: #center;
+                fontSize: 24;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: stars;
+                alignment: #center;
+                fontSize: 28;
+                color: '#F9A825';
+                yourself);
+            add: (Label new
+                text: ((model at: #status) asString);
+                alignment: #center;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: 'Rating';
+                alignment: #center;
+                fontSize: 20;
+                bold;
+                color: '#1C1C1E';
+                yourself);
             add: (HorizontalStack new
                 spacing: 8;
-                add: (Button new text: '−'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #decRating ]; yourself);
-                add: (Label new text: rating asString; alignment: #center; yourself);
-                add: (Button new text: '+'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #incRating ]; yourself);
+                add: (Button new
+                    text: '−';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #decRating ];
+                    yourself);
+                add: (Label new
+                    text: (rating asString);
+                    alignment: #center;
+                    yourself);
+                add: (Button new
+                    text: '+';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #incRating ];
+                    yourself);
                 yourself);
-            add: (Label new text: 'Maximum Ratings'; alignment: #center; fontSize: 20; bold; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Maximum Ratings';
+                alignment: #center;
+                fontSize: 20;
+                bold;
+                color: '#1C1C1E';
+                yourself);
             add: (HorizontalStack new
                 spacing: 8;
-                add: (Button new text: '−'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #decMax ]; yourself);
-                add: (Label new text: max asString; alignment: #center; yourself);
-                add: (Button new text: '+'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #incMax ]; yourself);
+                add: (Button new
+                    text: '−';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #decMax ];
+                    yourself);
+                add: (Label new
+                    text: (max asString);
+                    alignment: #center;
+                    yourself);
+                add: (Button new
+                    text: '+';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #incMax ];
+                    yourself);
                 yourself);
-            add: (Label new text: 'Shapes'; alignment: #center; fontSize: 20; bold; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'Shapes';
+                alignment: #center;
+                fontSize: 20;
+                bold;
+                color: '#1C1C1E';
+                yourself);
             add: (HorizontalStack new
                 spacing: 6;
-                add: (Button new text: 'Star'; padding: 8; cornerRadius: 8; backgroundColor: ((shape = 'Star') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #setShape. #value -> 'Star' } ]; yourself);
-                add: (Button new text: 'Heart'; padding: 8; cornerRadius: 8; backgroundColor: ((shape = 'Heart') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #setShape. #value -> 'Heart' } ]; yourself);
-                add: (Button new text: 'Like'; padding: 8; cornerRadius: 8; backgroundColor: ((shape = 'Like') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #setShape. #value -> 'Like' } ]; yourself);
+                add: (Button new
+                    text: 'Star';
+                    padding: 8;
+                    cornerRadius: 8;
+                    backgroundColor: ((shape = 'Star') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setShape.
+                            #value -> 'Star'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: 'Heart';
+                    padding: 8;
+                    cornerRadius: 8;
+                    backgroundColor: ((shape = 'Heart') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setShape.
+                            #value -> 'Heart'
+                        }
+                    ];
+                    yourself);
+                add: (Button new
+                    text: 'Like';
+                    padding: 8;
+                    cornerRadius: 8;
+                    backgroundColor: ((shape = 'Like') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [
+                        dispatch value: #{
+                            #type -> #setShape.
+                            #value -> 'Like'
+                        }
+                    ];
+                    yourself);
                 yourself);
             yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI SemanticOrderViewPage.xaml + SemanticOrderViewPageViewModel"
 SmalltalkMVUApp subclass: #SemanticOrderViewPageApp
@@ -11716,6 +15519,8 @@ SemanticOrderViewPageApp >> init [
         #status -> 'Default order'
     }
 ]
+
+
 
 SemanticOrderViewPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -11737,6 +15542,8 @@ SemanticOrderViewPageApp >> update: msg model: model [
     }
 ]
 
+
+
 SemanticOrderViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | order |
@@ -11744,15 +15551,46 @@ SemanticOrderViewPageApp >> view: model dispatch: dispatch [
     ^ VerticalStack new
         spacing: 12;
         padding: 12;
-        add: (Label new text: 'SemanticOrderView lets you change the accessibility reading order.'; color: #black; yourself);
-        add: (Label new text: ('1. ' , (order at: 1) asString); color: #black; yourself);
-        add: (Label new text: ('2. ' , (order at: 2) asString); color: #black; yourself);
-        add: (Label new text: ('3. ' , (order at: 3) asString); color: #black; yourself);
-        add: (Button new text: 'Reorder'; padding: 12; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #reorder ]; yourself);
-        add: (Button new text: 'Reset'; padding: 12; cornerRadius: 8; backgroundColor: '#455A64'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #resetOrder ]; yourself);
-        add: (Label new text: (model at: #status) asString; color: #black; yourself);
+        add: (Label new
+            text: 'SemanticOrderView lets you change the accessibility reading order.';
+            color: #black;
+            yourself);
+        add: (Label new
+            text: ('1. ' , ((order at: 1) asString));
+            color: #black;
+            yourself);
+        add: (Label new
+            text: ('2. ' , ((order at: 2) asString));
+            color: #black;
+            yourself);
+        add: (Label new
+            text: ('3. ' , ((order at: 3) asString));
+            color: #black;
+            yourself);
+        add: (Button new
+            text: 'Reorder';
+            padding: 12;
+            cornerRadius: 8;
+            backgroundColor: '#1976D2';
+            foregroundColor: '#FFFFFF';
+            onTap: [ dispatch value: #reorder ];
+            yourself);
+        add: (Button new
+            text: 'Reset';
+            padding: 12;
+            cornerRadius: 8;
+            backgroundColor: '#455A64';
+            foregroundColor: '#FFFFFF';
+            onTap: [ dispatch value: #resetOrder ];
+            yourself);
+        add: (Label new
+            text: ((model at: #status) asString);
+            color: #black;
+            yourself);
         yourself
 ]
+
+
 
 "Migrated from MAUI TestAssemblyPage.xaml + TestAssemblyViewModel"
 SmalltalkMVUApp subclass: #TestAssemblyPageApp
@@ -11769,60 +15607,80 @@ TestAssemblyPageApp >> init [
     }
 ]
 
+
+
 TestAssemblyPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setSearchQuery -> [
-            model at: #searchQuery putImmutable: (msg at: #value)
-        ].
-        #runAllTests -> [
-        model at: #status putImmutable: 'runAllTests done'
-    ].
-        #runFilteredTests -> [
-        model at: #status putImmutable: 'runFilteredTests done'
-    ].
-        #navigateToResult -> [
-        model at: #status putImmutable: 'navigateToResult done'
-    ].
+        #setSearchQuery -> [ model at: #searchQuery putImmutable: (msg at: #value) ].
+        #runAllTests -> [ model at: #status putImmutable: 'runAllTests done' ].
+        #runFilteredTests -> [ model at: #status putImmutable: 'runFilteredTests done' ].
+        #navigateToResult -> [ model at: #status putImmutable: 'navigateToResult done' ].
         #_ -> [ model ]
     }
 ]
+
+
 
 TestAssemblyPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 10;
         padding: 20;
-        add: (Label new text: 'Tests:'; bold; color: #black; yourself);
+        add: (Label new
+            text: 'Tests:';
+            bold;
+            color: #black;
+            yourself);
         add: (VerticalStack new
             spacing: 8;
             add: (HorizontalStack new
                 spacing: 10;
                 add: (TextField new
-                    text: (model at: #searchQuery) asString;
+                    text: ((model at: #searchQuery) asString);
                     backgroundColor: '#FAFAFA';
-                    onChange: [ :val | dispatch value: #{ #type -> #setSearchQuery. #value -> val } ];
+                    onChange: [ :val |
+                        dispatch value: #{
+                            #type -> #setSearchQuery.
+                            #value -> val
+                        }
+                    ];
                     placeholder: 'filter';
                     foregroundColor: '#000000';
                     yourself);
-                add: (ListView new items: #( ); spacing: 4; yourself);
+                add: (ListView new
+                    items: #( );
+                    spacing: 4;
+                    yourself);
                 yourself);
             yourself);
         add: (VerticalStack new
             spacing: 8;
             add: (HorizontalStack new
                 spacing: 8;
-                add: (ListView new items: (model at: #testCases); spacing: 8; yourself);
+                add: (ListView new
+                    items: (model at: #testCases);
+                    spacing: 8;
+                    yourself);
                 add: (VerticalStack new
                     spacing: 8;
                     add: (VerticalStack new
                         spacing: 20;
                         alignment: #center;
-                        add: (Label new text: 'Running...'; color: #black; yourself);
-                        add: (Label new text: 'Downloading…'; alignment: #center; fontSize: 14; color: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; opacity: (((model at: #isBusy) == true) ifTrue: [ 1 ] ifFalse: [ 0 ]); yourself);
+                        add: (Label new
+                            text: 'Running...';
+                            color: #black;
+                            yourself);
+                        add: (Label new
+                            text: 'Downloading…';
+                            alignment: #center;
+                            fontSize: 14;
+                            color: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}';
+                            opacity: (((model at: #isBusy) == true) ifTrue: [ 1 ] ifFalse: [ 0 ]);
+                            yourself);
                         yourself);
                     yourself);
                 yourself);
@@ -11831,7 +15689,7 @@ TestAssemblyPageApp >> view: model dispatch: dispatch [
             spacing: 5;
             alignment: #center;
             add: (Button new
-                text: (model at: #runFilteredText) asString;
+                text: ((model at: #runFilteredText) asString);
                 padding: 14;
                 cornerRadius: 8;
                 backgroundColor: '#1976D2';
@@ -11854,6 +15712,8 @@ TestAssemblyPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI TestResultPage.xaml + TestResultViewModel"
 
 "Migrated from MAUI TestResultPage.xaml + TestResultViewModel"
@@ -11872,15 +15732,17 @@ TestResultPageApp >> init [
     }
 ]
 
+
+
 TestResultPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ msgType match: #{ #_ -> [ model ] }
 ]
+
+
 
 TestResultPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -11889,20 +15751,41 @@ TestResultPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             padding: 20;
             spacing: 10;
-            add: (Label new text: (model at: #testCaseDisplayName) asString; bold; color: #black; yourself);
-            add: (Label new text: (model at: #testCaseMessage) asString; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: ((model at: #testCaseDisplayName) asString);
+                bold;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ((model at: #testCaseMessage) asString);
+                color: '#1C1C1E';
+                yourself);
             add: (Card new
                 padding: 10;
                 cornerRadius: 5;
                 add: (VerticalStack new
                     spacing: 5;
-                    add: (Label new text: 'Test Output'; bold; color: #black; yourself);
-                    add: (Label new text: (model at: #output) asString; color: #black; yourself);
+                    add: (Label new
+                        text: 'Test Output';
+                        bold;
+                        color: #black;
+                        yourself);
+                    add: (Label new
+                        text: ((model at: #output) asString);
+                        color: #black;
+                        yourself);
                     yourself);
                 yourself);
             add: (Image new yourself);
-            add: (Label new text: (model at: #errorMessage) asString; bold; color: #black; yourself);
-            add: (Label new text: (model at: #errorStackTrace) asString; color: #black; yourself);
+            add: (Label new
+                text: ((model at: #errorMessage) asString);
+                bold;
+                color: #black;
+                yourself);
+            add: (Label new
+                text: ((model at: #errorStackTrace) asString);
+                color: #black;
+                yourself);
             add: (HorizontalStack new
                 spacing: 5;
                 add: (Button new
@@ -11928,6 +15811,8 @@ TestResultPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+
+
 "Migrated from MAUI EventToCommandBehaviorCulturePage.xaml + EventToCommandBehaviorCulturePageViewModel"
 
 "Migrated from MAUI EventToCommandBehaviorCulturePage.xaml + EventToCommandBehaviorCulturePageViewModel"
@@ -11937,10 +15822,10 @@ SmalltalkMVUApp subclass: #EventToCommandBehaviorCulturePageApp
 
 EventToCommandBehaviorCulturePageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{
-        #status -> ''
-    }
+    ^ #{ #status -> '' }
 ]
+
+
 
 EventToCommandBehaviorCulturePageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -11948,17 +15833,23 @@ EventToCommandBehaviorCulturePageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #hoisted -> [
-        model at: #status putImmutable: 'hoisted'
-    ].
+        #hoisted -> [ model at: #status putImmutable: 'hoisted' ].
         #_ -> [ model ]
     }
 ]
 
+
+
 EventToCommandBehaviorCulturePageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ ListView new items: #( ); spacing: 8; onTap: [ dispatch value: #hoisted ]; yourself
+    ^ ListView new
+        items: #( );
+        spacing: 8;
+        onTap: [ dispatch value: #hoisted ];
+        yourself
 ]
+
+
 
 "Migrated from MAUI AppShell.xaml — FlyoutItem routes composed as root Flyout MVU."
 
@@ -11974,9 +15865,22 @@ AppShellApp >> init [
         #route -> 'Welcome'.
         #sample -> ''.
         #sampleModel -> nil.
-        #menuItems -> #( 'Welcome' 'Alerts' 'Behaviors' 'Converters' 'Essentials' 'Extensions' 'ImageSources' 'Layouts' 'Platform-Specific' 'Views' )
+        #menuItems -> #(
+            'Welcome'
+            'Alerts'
+            'Behaviors'
+            'Converters'
+            'Essentials'
+            'Extensions'
+            'ImageSources'
+            'Layouts'
+            'Platform-Specific'
+            'Views'
+        )
     }
 ]
+
+
 
 AppShellApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
@@ -11988,9 +15892,7 @@ AppShellApp >> update: msg model: model [
         #toggleFlyout -> [
             model at: #isFlyoutOpen putImmutable: ((model at: #isFlyoutOpen) ifTrue: [ false ] ifFalse: [ true ])
         ].
-        #closeFlyout -> [
-            model at: #isFlyoutOpen putImmutable: false
-        ].
+        #closeFlyout -> [ model at: #isFlyoutOpen putImmutable: false ].
         #selectMenuItem -> [
             | next route |
             route := (msg at: #value) asString.
@@ -12018,12 +15920,12 @@ AppShellApp >> update: msg model: model [
             next := model at: #sample putImmutable: ''.
             next at: #sampleModel putImmutable: nil
         ].
-        #sampleMsg -> [
-            self forwardSampleMsg: (msg at: #msg) model: model
-        ].
+        #sampleMsg -> [ self forwardSampleMsg: (msg at: #msg) model: model ].
         #_ -> [ model ]
     }
 ]
+
+
 
 AppShellApp >> forwardSampleMsg: inner model: model [
     <protocol: 'mvu-lifecycle'>
@@ -12053,23 +15955,134 @@ AppShellApp >> forwardSampleMsg: inner model: model [
     ^ next withCmd: cmd
 ]
 
+
+
 AppShellApp >> samplesForSection: section [
     <protocol: 'ui-views'>
     ^ section asString match: #{
         'Welcome' -> [ #( ) ].
         'Alerts' -> [ #( 'Snackbar' 'Toast' ) ].
-        'Behaviors' -> [ #( 'AnimationBehavior' 'CharactersValidationBehavior' 'EmailValidationBehavior' 'EventToCommandBehavior' 'EventToCommandBehaviorCulture' 'IconTintColorBehavior' 'MaskedBehavior' 'MaxLengthReachedBehavior' 'MultiValidationBehavior' 'NumericValidationBehavior' 'ProgressBarAnimationBehavior' 'RequiredStringValidationBehavior' 'SelectAllTextBehavior' 'SetFocusOnEntryCompletedBehavior' 'StatusBarBehavior' 'TextValidationBehavior' 'TouchBehavior' 'TouchBehavior in CollectionView' 'UriValidationBehavior' 'UserStoppedTypingBehavior' ) ].
-        'Converters' -> [ #( 'BoolToObjectConverter' 'ByteArrayToImageSourceConverter' 'ColorsConverter' 'CompareConverter' 'DateTimeOffsetConverter' 'DoubleToIntConverter' 'EnumToBoolConverter' 'EnumToIntConverter' 'ImageResourceConverter' 'IndexToArrayItemConverter' 'IntToBoolConverter' 'InvertedBoolConverter' 'IsEqualConverter' 'IsListNotNullOrEmptyConverter' 'IsListNullOrEmptyConverter' 'IsNotEqualConverter' 'IsNotNullConverter' 'IsNullConverter' 'IsStringNotNullOrEmptyConverter' 'IsStringNotNullOrWhiteSpaceConverter' 'IsStringNullOrEmptyConverter' 'IsStringNullOrWhiteSpaceConverter' 'ItemTappedEventArgsConverter' 'ListToStringConverter' 'MathExpressionConverter' 'MultiConverter' 'MultiMathExpressionConverter' 'SelectedItemEventArgsConverter' 'StateToBooleanConverter' 'StringToListConverter' 'TextCaseConverter' 'VariableMultiValueConverter' ) ].
-        'Essentials' -> [ #( 'AppTheme' 'FileSaver' 'FolderPicker' 'OfflineSpeechToText' 'SpeechToText' ) ].
+        'Behaviors' -> [
+            #(
+                'AnimationBehavior'
+                'CharactersValidationBehavior'
+                'EmailValidationBehavior'
+                'EventToCommandBehavior'
+                'EventToCommandBehaviorCulture'
+                'IconTintColorBehavior'
+                'MaskedBehavior'
+                'MaxLengthReachedBehavior'
+                'MultiValidationBehavior'
+                'NumericValidationBehavior'
+                'ProgressBarAnimationBehavior'
+                'RequiredStringValidationBehavior'
+                'SelectAllTextBehavior'
+                'SetFocusOnEntryCompletedBehavior'
+                'StatusBarBehavior'
+                'TextValidationBehavior'
+                'TouchBehavior'
+                'TouchBehavior in CollectionView'
+                'UriValidationBehavior'
+                'UserStoppedTypingBehavior'
+            )
+        ].
+        'Converters' -> [
+            #(
+                'BoolToObjectConverter'
+                'ByteArrayToImageSourceConverter'
+                'ColorsConverter'
+                'CompareConverter'
+                'DateTimeOffsetConverter'
+                'DoubleToIntConverter'
+                'EnumToBoolConverter'
+                'EnumToIntConverter'
+                'ImageResourceConverter'
+                'IndexToArrayItemConverter'
+                'IntToBoolConverter'
+                'InvertedBoolConverter'
+                'IsEqualConverter'
+                'IsListNotNullOrEmptyConverter'
+                'IsListNullOrEmptyConverter'
+                'IsNotEqualConverter'
+                'IsNotNullConverter'
+                'IsNullConverter'
+                'IsStringNotNullOrEmptyConverter'
+                'IsStringNotNullOrWhiteSpaceConverter'
+                'IsStringNullOrEmptyConverter'
+                'IsStringNullOrWhiteSpaceConverter'
+                'ItemTappedEventArgsConverter'
+                'ListToStringConverter'
+                'MathExpressionConverter'
+                'MultiConverter'
+                'MultiMathExpressionConverter'
+                'SelectedItemEventArgsConverter'
+                'StateToBooleanConverter'
+                'StringToListConverter'
+                'TextCaseConverter'
+                'VariableMultiValueConverter'
+            )
+        ].
+        'Essentials' -> [
+            #(
+                'AppTheme'
+                'FileSaver'
+                'FolderPicker'
+                'OfflineSpeechToText'
+                'SpeechToText'
+            )
+        ].
         'Extensions' -> [ #( 'ColorAnimationExtensions' 'KeyboardExtensions' ) ].
         'ImageSources' -> [ #( 'GravatarImageSource' ) ].
         "Titles match MAUI LayoutsGalleryPage (…Page suffix) so gallery taps resolve."
-        'Layouts' -> [ #( 'DockLayoutPage' 'StateContainerPage' 'UniformItemsLayoutPage' 'LazyView' 'SemanticOrderView' ) ].
+        'Layouts' -> [
+            #(
+                'DockLayoutPage'
+                'StateContainerPage'
+                'UniformItemsLayoutPage'
+                'LazyView'
+                'SemanticOrderView'
+            )
+        ].
         'Platform-Specific' -> [ #( 'Badge' 'NavigationBar' 'OverflowingTitleView' ) ].
-        'Views' -> [ #( 'AvatarViews' 'AvatarViewBindableProperties' 'AvatarViewBorders' 'AvatarViewColors' 'AvatarViewDayOfWeek' 'AvatarViewGestures' 'AvatarViewImages' 'AvatarViewKeyboard' 'AvatarViewRating' 'AvatarViewShadows' 'AvatarViewShapes' 'AvatarViewSizes' 'CameraView' 'DrawingView' 'Expander' 'ImageView' 'MediaElement' 'MediaElementCarouselView' 'MediaElementCollectionView' 'MediaElementFromStream' 'MediaElements' 'RatingViews' 'RatingViewShowcase' 'RatingViewXaml' 'Popups' 'PopupLayoutAlignment' 'PopupPosition' 'PopupSizingIssues' 'ShowPopupInOnAppearing' 'StylePopup' ) ].
+        'Views' -> [
+            #(
+                'AvatarViews'
+                'AvatarViewBindableProperties'
+                'AvatarViewBorders'
+                'AvatarViewColors'
+                'AvatarViewDayOfWeek'
+                'AvatarViewGestures'
+                'AvatarViewImages'
+                'AvatarViewKeyboard'
+                'AvatarViewRating'
+                'AvatarViewShadows'
+                'AvatarViewShapes'
+                'AvatarViewSizes'
+                'CameraView'
+                'DrawingView'
+                'Expander'
+                'ImageView'
+                'MediaElement'
+                'MediaElementCarouselView'
+                'MediaElementCollectionView'
+                'MediaElementFromStream'
+                'MediaElements'
+                'RatingViews'
+                'RatingViewShowcase'
+                'RatingViewXaml'
+                'Popups'
+                'PopupLayoutAlignment'
+                'PopupPosition'
+                'PopupSizingIssues'
+                'ShowPopupInOnAppearing'
+                'StylePopup'
+            )
+        ].
         #_ -> [ #( ) ]
     }
 ]
+
+
 
 AppShellApp >> classForSample: sample [
     <protocol: 'ui-views'>
@@ -12184,6 +16197,8 @@ AppShellApp >> classForSample: sample [
     }
 ]
 
+
+
 AppShellApp >> shellRouteForTitle: title [
     <protocol: 'ui-views'>
     ^ title asString match: #{
@@ -12201,10 +16216,14 @@ AppShellApp >> shellRouteForTitle: title [
     }
 ]
 
+
+
 AppShellApp >> blurbForTitle: title [
     <protocol: 'ui-views'>
     ^ title asString match: #{
-        'Welcome' -> [ 'Community Toolkit sample home. Pick a section, then a sample page to compare with MAUI.' ].
+        'Welcome' -> [
+            'Community Toolkit sample home. Pick a section, then a sample page to compare with MAUI.'
+        ].
         'Alerts' -> [ 'Snackbar, Toast, and alert samples.' ].
         'Behaviors' -> [ 'Attached behaviors (animation, event-to-command, status bar, …).' ].
         'Converters' -> [ 'IValueConverter gallery pages.' ].
@@ -12217,6 +16236,8 @@ AppShellApp >> blurbForTitle: title [
         #_ -> [ 'Gallery section.' ]
     }
 ]
+
+
 
 AppShellApp >> welcomeBody [
     <protocol: 'ui-views'>
@@ -12242,6 +16263,8 @@ AppShellApp >> welcomeBody [
         yourself
 ]
 
+
+
 AppShellApp >> sampleStatusText: sampleModel [
     <protocol: 'ui-views'>
     | status |
@@ -12251,6 +16274,8 @@ AppShellApp >> sampleStatusText: sampleModel [
     ^ status asString
 ]
 
+
+
 AppShellApp >> detailBody: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | route sample page body |
@@ -12259,13 +16284,19 @@ AppShellApp >> detailBody: model dispatch: dispatch [
     (sample size > 0) ifTrue: [
         page := self classForSample: sample.
         (page == nil) ifTrue: [
-            ^ Label new text: ('No PageApp mapped for ' , sample); color: '#B00020'; yourself
+            ^ Label new
+                text: ('No PageApp mapped for ' , sample);
+                color: '#B00020';
+                yourself
         ].
         "Return the sample view directly so nested ScrollViews keep a bounded height
          and can scroll (DockPanel + status footer was clipping Enable cache / sliders)."
-        body := page new
-            view: (model at: #sampleModel)
-            dispatch: [ :m | dispatch value: #{ #type -> #sampleMsg. #msg -> m } ].
+        body := page new view: (model at: #sampleModel) dispatch: [ :m |
+            dispatch value: #{
+                #type -> #sampleMsg.
+                #msg -> m
+            }
+        ].
         ^ body
     ].
     ^ route match: #{
@@ -12279,19 +16310,40 @@ AppShellApp >> detailBody: model dispatch: dispatch [
                     padding: 20;
                     spacing: 12;
                     backgroundColor: '#FFFFFF';
-                    add: (Label new text: route; fontSize: 24; bold; color: '#1C1C1E'; yourself);
-                    add: (Label new text: (self blurbForTitle: route); fontSize: 16; color: '#1C1C1E'; yourself);
-                    add: (Label new text: 'Samples'; bold; fontSize: 15; color: '#1C1C1E'; yourself);
+                    add: (Label new
+                        text: route;
+                        fontSize: 24;
+                        bold;
+                        color: '#1C1C1E';
+                        yourself);
+                    add: (Label new
+                        text: (self blurbForTitle: route);
+                        fontSize: 16;
+                        color: '#1C1C1E';
+                        yourself);
+                    add: (Label new
+                        text: 'Samples';
+                        bold;
+                        fontSize: 15;
+                        color: '#1C1C1E';
+                        yourself);
                     yourself);
                 add: (ListView new
                     items: (self samplesForSection: route);
                     spacing: 8;
-                    onSelect: [ :item | dispatch value: #{ #type -> #selectSample. #value -> item asString } ];
+                    onSelect: [ :item |
+                        dispatch value: #{
+                            #type -> #selectSample.
+                            #value -> (item asString)
+                        }
+                    ];
                     yourself);
                 yourself
         ]
     }
 ]
+
+
 
 AppShellApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
@@ -12317,7 +16369,12 @@ AppShellApp >> view: model dispatch: dispatch [
                 items: (model at: #menuItems);
                 spacing: 8;
                 selectedItem: (model at: #route);
-                onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ];
+                onSelect: [ :item |
+                    dispatch value: #{
+                        #type -> #selectMenuItem.
+                        #value -> (item asString)
+                    }
+                ];
                 yourself);
             yourself);
         detail: (DockPanel new
@@ -12336,26 +16393,35 @@ AppShellApp >> view: model dispatch: dispatch [
                     foregroundColor: '#1C1C1E';
                     onTap: [ dispatch value: #toggleFlyout ];
                     yourself);
-                add: (((sample size > 0)
-                    ifTrue: [
-                        Button new
-                            text: 'Back';
-                            padding: 8;
-                            cornerRadius: 8;
-                            backgroundColor: '#F2F2F7';
-                            foregroundColor: '#1C1C1E';
-                            onTap: [ dispatch value: #backToSection ];
-                            yourself
-                    ]
-                    ifFalse: [
-                        Label new text: ''; width: 1; yourself
-                    ]));
-                add: (Label new text: title; alignment: #center; fontSize: 17; bold; color: '#1C1C1E'; yourself);
+                add: (((sample size > 0) ifTrue: [
+                    Button new
+                        text: 'Back';
+                        padding: 8;
+                        cornerRadius: 8;
+                        backgroundColor: '#F2F2F7';
+                        foregroundColor: '#1C1C1E';
+                        onTap: [ dispatch value: #backToSection ];
+                        yourself
+                ] ifFalse: [
+                    Label new
+                        text: '';
+                        width: 1;
+                        yourself
+                ]));
+                add: (Label new
+                    text: title;
+                    alignment: #center;
+                    fontSize: 17;
+                    bold;
+                    color: '#1C1C1E';
+                    yourself);
                 yourself);
             add: (self detailBody: model dispatch: dispatch);
             yourself);
         yourself
 ]
+
+
 
 "Shared fallback for the migrated flyout status bar. Platform files override this selector."
 SmalltalkObject subclass: #FlyoutChrome
@@ -12364,5 +16430,7 @@ SmalltalkObject subclass: #FlyoutChrome
 
 FlyoutChrome class >> applyStatusBarForRoute: route [
     <protocol: 'native-shared'>
-    ^ 'status:' , route asString
+    ^ 'status:' , (route asString)
 ]
+
+

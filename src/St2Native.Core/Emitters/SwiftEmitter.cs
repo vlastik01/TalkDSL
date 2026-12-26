@@ -96,7 +96,10 @@ public class SwiftEmitter
             AppendSwiftImports(sb, spec);
             EmitSwiftRuntime(sb);
             AppIrPrimitiveLoweringEmitter.EmitSwift(sb, primitiveCatalog);
-            files.Add(ScrubFile("Runtime.swift", sb, projectName));
+            var runtime = StandaloneSwiftEmit.ApplyModelCollectionAccess(
+                sb.ToString(),
+                _standaloneShapes ?? new Dictionary<string, StandaloneMvuAnalyzer.AppShape>(StringComparer.Ordinal));
+            files.Add(ScrubFile("Runtime.swift", new StringBuilder(runtime), projectName));
         }
 
         if (_standaloneShapes.Count > 0)
@@ -3015,7 +3018,8 @@ private struct SsRaisedButton<Content: View>: View {
 
     private func fire() {
         guard enabled else { return }
-        guard let spec = tapAnim else {
+        let spec = ssCallBlock(tapAnim)
+        guard tapAnim != nil, spec != nil else {
             _ = ssCallBlock(onTap)
             return
         }
@@ -3041,9 +3045,97 @@ private struct SsRaisedButton<Content: View>: View {
                     withAnimation(.easeIn(duration: seconds)) { pulse = 1 }
                     DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { _ = ssCallBlock(onTap) }
                 }
+            case "vibrate", "shake":
+                let steps = max(1, Int(seconds / 0.016))
+                for i in 0..<steps {
+                    let t = Double(i) / Double(steps)
+                    let wave = sin(t * 18 * Double.pi * 2) * (1 - t)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.016 * Double(i)) {
+                        spin = wave * 6
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                    spin = 0
+                    _ = ssCallBlock(onTap)
+                }
             default:
                 _ = ssCallBlock(onTap)
             }
+        }
+    }
+}
+
+/// HOST_PARITY: CardAnimateOnTap — animateOnTap: (block or dict) plays first, then onTap:.
+private struct SsCardTapHost<Content: View>: View {
+    let spec: Any?
+    let tap: Any?
+    let content: Content
+    @State private var spin: Double = 0
+    @State private var shift: CGFloat = 0
+    @State private var pulse: CGFloat = 1
+    @State private var busy = false
+
+    var body: some View {
+        content
+            .scaleEffect(pulse)
+            .rotationEffect(.degrees(spin))
+            .offset(x: shift)
+            .contentShape(Rectangle())
+            .onTapGesture { fire() }
+    }
+
+    private func fire() {
+        guard !busy else { return }
+        let resolved = ssCallBlock(spec)
+        guard spec != nil, resolved != nil else {
+            _ = ssCallBlock(tap)
+            return
+        }
+        busy = true
+        let kind = ssKeyString(ssAt(resolved, "kind")).trimmingCharacters(in: CharacterSet(charactersIn: "#")).lowercased()
+        let seconds = max(0.016, ssDouble(ssAt(resolved, "ms") ?? 250) / 1000)
+        switch kind {
+        case "rotateto":
+            let from = ssDouble(ssAt(resolved, "from") ?? 0)
+            let to = ssDouble(ssAt(resolved, "to") ?? 360)
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { spin = from }
+            withAnimation(.easeInOut(duration: seconds)) { spin = to }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                withTransaction(instant) { spin = 0 }
+                busy = false
+                _ = ssCallBlock(tap)
+            }
+        case "scalepulse":
+            let to = CGFloat(ssDouble(ssAt(resolved, "to") ?? 1.2))
+            withAnimation(.easeOut(duration: seconds)) { pulse = to }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                withAnimation(.easeIn(duration: seconds)) { pulse = 1 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                    busy = false
+                    _ = ssCallBlock(tap)
+                }
+            }
+        case "vibrate", "shake":
+            let steps = max(1, Int(seconds / 0.016))
+            for i in 0..<steps {
+                let t = Double(i) / Double(steps)
+                let wave = sin(t * 18 * Double.pi * 2) * (1 - t)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.016 * Double(i)) {
+                    spin = wave * 6
+                    shift = wave * 18
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                spin = 0
+                shift = 0
+                busy = false
+                _ = ssCallBlock(tap)
+            }
+        default:
+            busy = false
+            _ = ssCallBlock(tap)
         }
     }
 }
@@ -3510,13 +3602,119 @@ private struct SsPickerView: View {
     }
 }
 
+private struct SsScrollUnboundedHeightKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var ssScrollUnboundedHeight: Bool {
+        get { self[SsScrollUnboundedHeightKey.self] }
+        set { self[SsScrollUnboundedHeightKey.self] = newValue }
+    }
+}
+
+private struct SsGridCellPlace {
+    let row: Int
+    let col: Int
+    let rowSpan: Int
+    let colSpan: Int
+}
+
+/// Wraps star/auto rows to child height when a vertical ScrollView proposes unbounded height.
+private struct SsGridWrapLayout: Layout {
+    var spacing: CGFloat
+    var colTracks: [SsGridView.Track]
+    var rowCount: Int
+    var colCount: Int
+    var cells: [SsGridCellPlace]
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        let measured = measure(width: width, subviews: subviews)
+        let height = measured.rowHeights.reduce(0, +) + spacing * CGFloat(max(0, rowCount - 1))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let measured = measure(width: bounds.width, subviews: subviews)
+        let colOffsets = offsets(measured.colWidths)
+        let rowOffsets = offsets(measured.rowHeights)
+        for (i, sub) in subviews.enumerated() {
+            guard i < cells.count else { continue }
+            let cell = cells[i]
+            let cw = span(measured.colWidths, start: cell.col, count: cell.colSpan)
+            let ch = span(measured.rowHeights, start: cell.row, count: cell.rowSpan)
+            sub.place(
+                at: CGPoint(x: bounds.minX + colOffsets[cell.col], y: bounds.minY + rowOffsets[cell.row]),
+                proposal: ProposedViewSize(width: max(0, cw), height: max(0, ch))
+            )
+        }
+    }
+
+    private func measure(width: CGFloat, subviews: Subviews) -> (colWidths: [CGFloat], rowHeights: [CGFloat]) {
+        let colGaps = spacing * CGFloat(max(0, colCount - 1))
+        var colWidths = Array(repeating: CGFloat(0), count: colCount)
+        var fixedAutoW: CGFloat = 0
+        var starSumW: CGFloat = 0
+        for c in 0..<colCount {
+            switch colTracks[c] {
+            case .fixed(let f):
+                colWidths[c] = f
+                fixedAutoW += f
+            case .auto:
+                var best: CGFloat = 0
+                for (i, sub) in subviews.enumerated() where i < cells.count && cells[i].col == c && cells[i].colSpan == 1 {
+                    best = max(best, sub.sizeThatFits(.unspecified).width)
+                }
+                colWidths[c] = best
+                fixedAutoW += best
+            case .star(let w):
+                starSumW += w
+            }
+        }
+        let availW = max(0, width - colGaps - fixedAutoW)
+        if starSumW > 0 {
+            for c in 0..<colCount {
+                if case .star(let w) = colTracks[c] {
+                    colWidths[c] = availW * (w / starSumW)
+                }
+            }
+        }
+        var rowHeights = Array(repeating: CGFloat(0), count: rowCount)
+        for r in 0..<rowCount {
+            var best: CGFloat = 0
+            for (i, sub) in subviews.enumerated() where i < cells.count && cells[i].row == r && cells[i].rowSpan == 1 {
+                let cw = span(colWidths, start: cells[i].col, count: cells[i].colSpan)
+                let h = sub.sizeThatFits(ProposedViewSize(width: max(0, cw), height: nil)).height
+                best = max(best, h)
+            }
+            rowHeights[r] = best
+        }
+        return (colWidths, rowHeights)
+    }
+
+    private func span(_ sizes: [CGFloat], start: Int, count: Int) -> CGFloat {
+        var sum = spacing * CGFloat(max(0, count - 1))
+        for i in start..<min(sizes.count, start + count) { sum += sizes[i] }
+        return sum
+    }
+
+    private func offsets(_ sizes: [CGFloat]) -> [CGFloat] {
+        var res = Array(repeating: CGFloat(0), count: sizes.count)
+        for i in 1..<sizes.count { res[i] = res[i - 1] + sizes[i - 1] + spacing }
+        return res
+    }
+}
+
 private struct SsGridView: View {
     // HOST_PARITY: Grid2DTracksAndSpans
     // HOST_PARITY: GridSpanAutoColumn — auto tracks keep a fallback width for row-spanning cells.
+    // HOST_PARITY: GridStarRowInScroll — star rows wrap inside a vertical ScrollView.
     let node: TalkDSLWidget
     let render: (TalkDSLWidget) -> AnyView
+    @Environment(\.ssScrollUnboundedHeight) private var scrollUnboundedHeight
 
-    private enum Track { case auto, fixed(CGFloat), star(CGFloat) }
+    enum Track { case auto, fixed(CGFloat), star(CGFloat) }
 
     private static func parseTracks(_ spec: String, count: Int) -> [Track] {
         let parts = spec.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -3552,7 +3750,31 @@ private struct SsGridView: View {
         }
         let colTracks = Self.parseTracks(colSpec, count: colCount)
         let rowTracks = Self.parseTracks(rowSpec, count: rowCount)
-        return GeometryReader { geo in
+        let places: [SsGridCellPlace] = visible.enumerated().map { idx, child in
+            let r = min(max(0, Int(ssDouble(child.props["row"] ?? 0))), rowCount - 1)
+            let cRaw = child.props["column"] != nil ? Int(ssDouble(child.props["column"] ?? 0)) : (rowCount == 1 ? idx : 0)
+            let c = min(max(0, cRaw), colCount - 1)
+            let rs = min(max(1, Int(ssDouble(child.props["rowSpan"] ?? 1))), rowCount - r)
+            let cs = min(max(1, Int(ssDouble(child.props["columnSpan"] ?? 1))), colCount - c)
+            return SsGridCellPlace(row: r, col: c, rowSpan: rs, colSpan: cs)
+        }
+        if scrollUnboundedHeight {
+            return AnyView(
+                SsGridWrapLayout(
+                    spacing: spacing,
+                    colTracks: colTracks,
+                    rowCount: rowCount,
+                    colCount: colCount,
+                    cells: places
+                ) {
+                    ForEach(Array(visible.enumerated()), id: \.offset) { _, child in
+                        render(child)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            )
+        }
+        return AnyView(GeometryReader { geo in
             let colGaps = spacing * CGFloat(max(0, colCount - 1))
             let rowGaps = spacing * CGFloat(max(0, rowCount - 1))
             let colWidths = Self.resolve(tracks: colTracks, total: max(0, geo.size.width - colGaps), autoFallback: 110)
@@ -3576,6 +3798,7 @@ private struct SsGridView: View {
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        )
     }
 
     private static func resolve(tracks: [Track], total: CGFloat, autoFallback: CGFloat) -> [CGFloat] {
@@ -4377,6 +4600,7 @@ public struct TalkDSLWidgetView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.ssScrollUnboundedHeight, true)
                 })
             }
         case "Flyout":
@@ -4799,7 +5023,8 @@ public struct TalkDSLWidgetView: View {
         }
         if let tap = node.props["onTap"] ?? nil,
            node.kind != "Button", node.kind != "RaisedButton", node.kind != "Hamburger", node.kind != "CheckBox", node.kind != "RadioButton" {
-            styled = AnyView(styled.contentShape(Rectangle()).onTapGesture { _ = ssCallBlock(tap) })
+            // HOST_PARITY: CardAnimateOnTap
+            styled = AnyView(SsCardTapHost(spec: node.props["animateOnTap"] ?? nil, tap: tap, content: styled))
         }
         // HOST_PARITY: PageFlowDirection — MAUI FlowDirection RightToLeft mirrors the page.
         let flow = ssAsString(node.props["flowDirection"] ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "#"))

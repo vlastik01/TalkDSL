@@ -9,9 +9,7 @@ MauiSamplesTalkDSLApp >> init [
 
 MauiSamplesTalkDSLApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    ^ msg match: #{
-        #_ -> [ model ]
-    }
+    ^ msg match: #{ #_ -> [ model ] }
 ]
 
 MauiSamplesTalkDSLApp >> view: model dispatch: dispatch [
@@ -19,6 +17,10 @@ MauiSamplesTalkDSLApp >> view: model dispatch: dispatch [
     ^ VerticalStack new
         spacing: 12;
         padding: 20;
-        add: (Label new text: (model at: #title); fontSize: 22; bold; yourself);
+        add: (Label new
+            text: (model at: #title);
+            fontSize: 22;
+            bold;
+            yourself);
         yourself
 ]

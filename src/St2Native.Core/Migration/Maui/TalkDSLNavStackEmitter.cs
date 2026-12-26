@@ -52,7 +52,9 @@ internal static class TalkDSLNavStackEmitter
         appSb.AppendLine("        #username -> ''.");
         appSb.AppendLine("        #password -> ''.");
         appSb.AppendLine("        #email -> ''.");
-        appSb.AppendLine("        #message -> ''");
+        appSb.AppendLine("        #message -> ''.");
+        var entryApp = pages.First(p => p.Key.Equals(entryKey, StringComparison.OrdinalIgnoreCase)).Page.AppClassName;
+        appSb.AppendLine($"        #isDarkTheme -> {IsDarkThemeFromEntryInit(entryApp)}");
         appSb.AppendLine("    }");
         appSb.AppendLine("]");
         appSb.AppendLine();
@@ -144,14 +146,14 @@ internal static class TalkDSLNavStackEmitter
         appSb.AppendLine("        spacing: 0;");
         appSb.AppendLine("        fillHeight: true;");
         appSb.AppendLine("        pageKey: page;");
-        appSb.AppendLine("        backgroundColor: '#F6F5FA';");
-        appSb.AppendLine("        userAppTheme: #light;");
+        appSb.AppendLine($"        backgroundColor: '{PageBackground(project)}';");
+        appSb.AppendLine($"        userAppTheme: {UserAppThemeExpr};");
         appSb.AppendLine("        add: ((self navBar: model dispatch: dispatch) dock: #top; yourself);");
         appSb.AppendLine("        add: (NavStackChrome applyToScroll: body model: model);");
         appSb.AppendLine("        yourself");
         appSb.AppendLine("]");
         appSb.AppendLine();
-        EmitNavBar(appSb, shellName, pages, loginKey, signKey, mainKey);
+        EmitNavBar(appSb, shellName, pages, loginKey, signKey, mainKey, PageBackground(project), TextPrimary(project));
 
         entryClassName = shellName;
         return true;
@@ -163,7 +165,9 @@ internal static class TalkDSLNavStackEmitter
         List<(MauiPageInfo Page, string Key, string Title)> pages,
         string loginKey,
         string? signKey,
-        string mainKey)
+        string mainKey,
+        string barBackground,
+        string glyph)
     {
         appSb.AppendLine($"{shellName} >> navBar: model dispatch: dispatch [");
         appSb.AppendLine("    <protocol: 'ui-views'>");
@@ -174,7 +178,7 @@ internal static class TalkDSLNavStackEmitter
         appSb.AppendLine("        text: (self pageTitle: page);");
         appSb.AppendLine("        fontSize: 17;");
         appSb.AppendLine("        fontFamily: 'InterSemiBold';");
-        appSb.AppendLine("        color: '#17151F';");
+        appSb.AppendLine($"        color: '{glyph}';");
         appSb.AppendLine("        alignment: #center;");
         appSb.AppendLine("        yourself.");
         appSb.AppendLine("    right := (page asString) match: #{");
@@ -185,7 +189,7 @@ internal static class TalkDSLNavStackEmitter
             appSb.AppendLine("                text: 'Sign Up';");
             appSb.AppendLine("                fontSize: 17;");
             appSb.AppendLine("                fontFamily: 'InterRegular';");
-            appSb.AppendLine("                color: '#17151F';");
+            appSb.AppendLine($"                color: '{glyph}';");
             appSb.AppendLine("                dock: #right;");
             appSb.AppendLine("                alignment: #center;");
             appSb.AppendLine("                onTap: [ dispatch value: #pushSignUp ];");
@@ -197,14 +201,14 @@ internal static class TalkDSLNavStackEmitter
         appSb.AppendLine("                text: 'Logout';");
         appSb.AppendLine("                fontSize: 17;");
         appSb.AppendLine("                fontFamily: 'InterRegular';");
-        appSb.AppendLine("                color: '#17151F';");
+        appSb.AppendLine($"                color: '{glyph}';");
         appSb.AppendLine("                dock: #right;");
         appSb.AppendLine("                alignment: #center;");
         appSb.AppendLine("                onTap: [ dispatch value: #logout ];");
         appSb.AppendLine("                yourself");
         appSb.AppendLine("        ].");
         appSb.AppendLine("        #_ -> [");
-        appSb.AppendLine("            Card new width: 72; height: 44; padding: 0; borderThickness: 0; backgroundColor: '#F6F5FA'; dock: #right; yourself");
+        appSb.AppendLine($"            Card new width: 72; height: 44; padding: 0; borderThickness: 0; backgroundColor: '{barBackground}'; dock: #right; yourself");
         appSb.AppendLine("        ]");
         appSb.AppendLine("    }.");
         appSb.AppendLine("    (stack size > 1)");
@@ -212,11 +216,11 @@ internal static class TalkDSLNavStackEmitter
         appSb.AppendLine("            ^ DockPanel new");
         appSb.AppendLine("                horizontalSpacing: 0;");
         appSb.AppendLine("                verticalSpacing: 0;");
-        appSb.AppendLine("                backgroundColor: '#F6F5FA';");
+        appSb.AppendLine($"                backgroundColor: '{barBackground}';");
         appSb.AppendLine("                add: (Label new");
         appSb.AppendLine("                    text: '‹';");
         appSb.AppendLine("                    fontSize: 32;");
-        appSb.AppendLine("                    color: '#17151F';");
+        appSb.AppendLine($"                    color: '{glyph}';");
         appSb.AppendLine("                    width: 44;");
         appSb.AppendLine("                    alignment: #center;");
         appSb.AppendLine("                    dock: #left;");
@@ -230,8 +234,8 @@ internal static class TalkDSLNavStackEmitter
         appSb.AppendLine("            ^ DockPanel new");
         appSb.AppendLine("                horizontalSpacing: 0;");
         appSb.AppendLine("                verticalSpacing: 0;");
-        appSb.AppendLine("                backgroundColor: '#F6F5FA';");
-        appSb.AppendLine("                add: (Card new width: 16; height: 44; padding: 0; borderThickness: 0; backgroundColor: '#F6F5FA'; dock: #left; yourself);");
+        appSb.AppendLine($"                backgroundColor: '{barBackground}';");
+        appSb.AppendLine($"                add: (Card new width: 16; height: 44; padding: 0; borderThickness: 0; backgroundColor: '{barBackground}'; dock: #left; yourself);");
         appSb.AppendLine("                add: right;");
         appSb.AppendLine("                add: title;");
         appSb.AppendLine("                yourself");
@@ -247,6 +251,35 @@ internal static class TalkDSLNavStackEmitter
         appSb.AppendLine("    ^ name");
         appSb.AppendLine("]");
     }
+
+    /// <summary>Shell <c>userAppTheme:</c> follows <c>#isDarkTheme</c> like the pages it hosts.</summary>
+    internal const string UserAppThemeExpr =
+        "(((model at: #isDarkTheme) == true) ifTrue: [ #dark ] ifFalse: [ #light ])";
+
+    /// <summary>
+    /// Hosted pages share the shell model, so the shell copies <c>#isDarkTheme</c> from the
+    /// entry page <c>init</c>. Editing that page flag then changes Live without a second copy.
+    /// </summary>
+    internal static string IsDarkThemeFromEntryInit(string entryAppClassName)
+        => $"((({entryAppClassName} new init) at: #isDarkTheme) == true)";
+
+    /// <summary>Light/Dark pair from the app's Colors.xaml tokens, falling back to the MAUI template palette.</summary>
+    internal static string ThemeColor(MauiProjectInfo project, string lightKey, string darkKey, string fallbackLight, string fallbackDark)
+    {
+        var light = project.StyleCatalog is not null && project.StyleCatalog.TryResolveColorToken(lightKey, out var lh)
+            ? lh
+            : fallbackLight;
+        var dark = project.StyleCatalog is not null && project.StyleCatalog.TryResolveColorToken(darkKey, out var dh)
+            ? dh
+            : fallbackDark;
+        return $"{{AppThemeBinding Light={light}, Dark={dark}}}";
+    }
+
+    internal static string PageBackground(MauiProjectInfo project)
+        => ThemeColor(project, "BackgroundLight", "BackgroundDark", "#F6F5FA", "#0F0E14");
+
+    internal static string TextPrimary(MauiProjectInfo project)
+        => ThemeColor(project, "TextPrimaryLight", "TextPrimaryDark", "#17151F", "#F4F2FA");
 
     internal static string PageKey(string pageName)
     {
