@@ -354,6 +354,16 @@ public sealed class MauiStyleCatalog
                leaf.Equals("ssDisabledBackground", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Light/Dark pair from Colors.xaml tokens, falling back when the app has no theme palette.
+    /// </summary>
+    public string ThemeBinding(string lightKey, string darkKey, string fallbackLight, string fallbackDark)
+    {
+        var light = TryResolveColorToken(lightKey, out var lh) ? lh : fallbackLight;
+        var dark = TryResolveColorToken(darkKey, out var dh) ? dh : fallbackDark;
+        return AppThemeBindingResolver.BuildBindingMarkup(light, dark);
+    }
+
     public bool TryResolveColorToken(string? raw, out string hex)
     {
         hex = string.Empty;

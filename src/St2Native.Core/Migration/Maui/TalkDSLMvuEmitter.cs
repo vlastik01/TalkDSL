@@ -151,6 +151,12 @@ public static partial class TalkDSLMvuEmitter
         /// </summary>
         public bool UsesAppTheme { get; set; }
 
+        /// <summary>
+        /// Page has a Switch / UserAppTheme handler that writes <c>#isDarkTheme</c>.
+        /// AppThemeBinding-only pages keep the flag and skip the unused toggle branch.
+        /// </summary>
+        public bool HasAppThemeToggle { get; set; }
+
         /// <summary>Code-behind sets page <c>FlowDirection</c> from a Switch.</summary>
         public bool HasFlowDirectionToggle { get; set; }
 
@@ -379,6 +385,11 @@ public static partial class TalkDSLMvuEmitter
         ScanVideoTransport(page.FlyoutContent, ctx);
         ScanVideoTransport(page.DetailContent, ctx);
 
+        // Gallery cards own navigation (#pushPage / drill). Collect that before Command
+        // bindings so NavigateCommand does not leave a hollow #navigate / #status stub.
+        foreach (var demo in page.DemoEntries)
+            ctx.DemoEntries.Add(demo);
+
         // Pre-scan XAML bindings to capture two-way Entry/Editor bindings & any unbound properties.
         if (page.RootContent is not null)
             CollectXamlBindings(page.RootContent, ctx);
@@ -395,6 +406,11 @@ public static partial class TalkDSLMvuEmitter
             || TreeHasAppThemeMarkup(page.RootContent)
             || TreeHasAppThemeMarkup(page.FlyoutContent)
             || TreeHasAppThemeMarkup(page.DetailContent);
+        ctx.HasAppThemeToggle = ctx.UsesAppTheme && (
+            page.UsesUserAppTheme
+            || TreeContainsElement(page.RootContent, "Switch")
+            || TreeContainsElement(page.FlyoutContent, "Switch")
+            || TreeContainsElement(page.DetailContent, "Switch"));
 
         ctx.HasEasingGallery = TreeContainsElement(page.RootContent, "EasingCard");
         ctx.IsEasingEditorPage =
@@ -412,8 +428,6 @@ public static partial class TalkDSLMvuEmitter
             page.AppClassName.Contains("GameOfLife", StringComparison.OrdinalIgnoreCase))
             EnsureLifeBoardModel(ctx);
 
-        foreach (var demo in page.DemoEntries)
-            ctx.DemoEntries.Add(demo);
         if (ctx.HasDemoGallery && !ctx.UsesPushPopNavigation)
             EnsureDemoGalleryModel(ctx);
         if (ctx.HasDemoGallery && ctx.UsesPushPopNavigation)
@@ -486,9 +500,12 @@ public static partial class TalkDSLMvuEmitter
         if (ctx.UsesAppTheme)
         {
             ctx.EnsureProperty("IsDarkTheme", isBoolean: true);
-            var status = ctx.EnsureProperty("Status");
-            if (string.IsNullOrWhiteSpace(status.TalkDSLDefault) || status.TalkDSLDefault == "''")
-                status.TalkDSLDefault = "'Light theme'";
+            if (ctx.HasAppThemeToggle)
+            {
+                var status = ctx.EnsureProperty("Status");
+                if (string.IsNullOrWhiteSpace(status.TalkDSLDefault) || status.TalkDSLDefault == "''")
+                    status.TalkDSLDefault = "'Light theme'";
+            }
         }
 
         if (page.IsFlyoutPage)
@@ -779,19 +796,23 @@ public static partial class TalkDSLMvuEmitter
             if (!TryResolveExistingCommand(ctx, cb.Path, out _))
             {
                 var msg = MauiNaming.CommandToMessageSymbol(cb.Path);
-                var stub = new MauiCommandInfo
+                // Demo gallery cards already dispatch #pushPage / drill; a #navigate stub is unused.
+                if (!(ctx.HasDemoGallery && msg.Equals("navigate", StringComparison.OrdinalIgnoreCase)))
                 {
-                    CommandName = cb.Path,
-                    MessageSymbol = msg,
-                    MethodName = cb.Path
-                };
-                // Silent empty arms feel broken in Live; surface a status write.
-                if (!ctx.PropsByKey.ContainsKey("status"))
-                    ctx.EnsureProperty("Status");
-                stub.Operations.Add(new SetPropertyOp(
-                    "status",
-                    MauiNaming.EscapeSmalltalkString($"{msg} fired")));
-                ctx.CommandsByName[cb.Path] = stub;
+                    var stub = new MauiCommandInfo
+                    {
+                        CommandName = cb.Path,
+                        MessageSymbol = msg,
+                        MethodName = cb.Path
+                    };
+                    // Silent empty arms feel broken in Live; surface a status write.
+                    if (!ctx.PropsByKey.ContainsKey("status"))
+                        ctx.EnsureProperty("Status");
+                    stub.Operations.Add(new SetPropertyOp(
+                        "status",
+                        MauiNaming.EscapeSmalltalkString($"{msg} fired")));
+                    ctx.CommandsByName[cb.Path] = stub;
+                }
             }
         }
 
@@ -859,6 +880,10 @@ public static partial class TalkDSLMvuEmitter
             // LifeBoard owns Run/Clear/About/lifeStopped — skip hollow Clicked stubs.
             if (ctx.HasLifeBoard && IsLifeBoardOwnedMessage(cmd.MessageSymbol))
                 continue;
+            // Gallery cards dispatch #pushPage; drop a leftover hollow NavigateCommand stub.
+            if (ctx.HasDemoGallery &&
+                cmd.MessageSymbol.Equals("navigate", StringComparison.OrdinalIgnoreCase))
+                continue;
 
             if (!emittedBranches.Add(cmd.MessageSymbol))
                 continue;
@@ -880,13 +905,13 @@ public static partial class TalkDSLMvuEmitter
             sb.AppendLine("        ].");
         }
 
-        if (ctx.UsesAppTheme && ctx.HasVideoStatus && emittedBranches.Add("switch_Toggled"))
+        if (ctx.HasAppThemeToggle && ctx.HasVideoStatus && emittedBranches.Add("switch_Toggled"))
         {
             sb.AppendLine("        #switch_Toggled -> [");
             sb.AppendLine("            model at: #isDarkTheme putImmutable: ((msg at: #value) == true)");
             sb.AppendLine("        ].");
         }
-        if (ctx.UsesAppTheme && emittedBranches.Add("switch_Toggled"))
+        if (ctx.HasAppThemeToggle && emittedBranches.Add("switch_Toggled"))
         {
             sb.AppendLine("        #switch_Toggled -> [");
             sb.AppendLine("            | next dark |");
@@ -3430,11 +3455,16 @@ public static partial class TalkDSLMvuEmitter
             .Replace("{AppThemeBinding Light=#FFFFFF, Dark=#1B0C52}", "#0F766E", StringComparison.Ordinal);
     }
 
-    private static IEnumerable<string> EmitDemoGalleryCards(PageEmitContext ctx, string? listName, int indentLevel)
+    private static IEnumerable<string> EmitDemoGalleryCards(
+        PageEmitContext ctx,
+        string? listName,
+        int indentLevel,
+        MauiXamlNode? itemTemplate)
     {
         var pad = new string(' ', indentLevel * 4);
         var inner = new string(' ', (indentLevel + 1) * 4);
         var deeper = new string(' ', (indentLevel + 2) * 4);
+        var chrome = ReadDemoGalleryCardChrome(ctx, itemTemplate);
         var demos = ctx.DemoEntries.Where(d =>
             string.IsNullOrWhiteSpace(listName) ||
             string.IsNullOrWhiteSpace(d.ListName) ||
@@ -3461,14 +3491,14 @@ public static partial class TalkDSLMvuEmitter
             // MacCatalyst draws that chevron 17px in from the card edge. The same Material glyph
             // with padding 14 sits 22px in, so a -5 trailing margin lands on the MAUI inset.
             var chevron = icon.Material
-                ? "Label new text: '" + "\ue5cc" + "'; fontFamily: 'MaterialIcons'; fontSize: 22; color: '#6B6682'; alignment: #center; margin: '0,0,-5,0'; yourself"
-                : "Label new text: '›'; fontSize: 22; color: '#9CA3AF'; alignment: #center; margin: '0,0,-5,0'; yourself";
+                ? "Label new text: '" + "\ue5cc" + "'; fontFamily: 'MaterialIcons'; fontSize: 22; color: " + chrome.Chevron + "; alignment: #center; margin: '0,0,-5,0'; yourself"
+                : "Label new text: '›'; fontSize: 22; color: " + chrome.ChevronFallback + "; alignment: #center; margin: '0,0,-5,0'; yourself";
             var sb = new StringBuilder();
             sb.AppendLine("Card new");
-            sb.AppendLine($"{pad}padding: 14;");
-            sb.AppendLine($"{pad}cornerRadius: {(icon.Material ? 18 : 16)};");
-            sb.AppendLine($"{pad}backgroundColor: '#FFFFFF';");
-            sb.AppendLine($"{pad}borderColor: '#E3E0EC';");
+            sb.AppendLine($"{pad}padding: {chrome.Padding};");
+            sb.AppendLine($"{pad}cornerRadius: {(icon.Material ? chrome.CornerRadius : 16)};");
+            sb.AppendLine($"{pad}backgroundColor: {chrome.Background};");
+            sb.AppendLine($"{pad}borderColor: {chrome.Border};");
             sb.AppendLine($"{pad}borderThickness: 1;");
             sb.AppendLine($"{pad}{tap}");
             // MAUI DemoCardTemplate is Auto,*,Auto with ColumnSpacing 14, chevron on the trailing edge.
@@ -3490,13 +3520,148 @@ public static partial class TalkDSLMvuEmitter
             sb.AppendLine($"{deeper}spacing: 2;");
             sb.AppendLine($"{deeper}column: 1;");
             sb.AppendLine($"{deeper}verticalAlignment: #center;");
-            sb.AppendLine($"{deeper}add: (Label new text: {title}; fontSize: 17; fontFamily: 'InterSemiBold'; color: '#17151F'; yourself);");
-            sb.AppendLine($"{deeper}add: (Label new text: {desc}; fontSize: 13; fontFamily: 'InterRegular'; color: '#5B5670'; yourself);");
+            sb.AppendLine($"{deeper}add: (Label new text: {title}; fontSize: 17; fontFamily: 'InterSemiBold'; color: {chrome.Title}; yourself);");
+            sb.AppendLine($"{deeper}add: (Label new text: {desc}; fontSize: 13; fontFamily: 'InterRegular'; color: {chrome.Description}; yourself);");
             sb.AppendLine($"{deeper}yourself);");
             sb.AppendLine($"{inner}add: ({chevron.Replace("yourself", "column: 2; verticalAlignment: #center; yourself")});");
             sb.AppendLine($"{inner}yourself);");
             sb.Append($"{pad}yourself");
             yield return sb.ToString().TrimEnd();
+        }
+    }
+
+    private readonly record struct DemoGalleryCardChrome(
+        string Padding,
+        int CornerRadius,
+        string Background,
+        string Border,
+        string Title,
+        string Description,
+        string Chevron,
+        string ChevronFallback);
+
+    /// <summary>
+    /// Home-gallery cards copy the BindableLayout item template after styles resolve, so
+    /// <c>Style=Card</c> keeps <c>{AppThemeBinding Light=…, Dark=…}</c> instead of light hex.
+    /// </summary>
+    private static DemoGalleryCardChrome ReadDemoGalleryCardChrome(PageEmitContext ctx, MauiXamlNode? itemTemplate)
+    {
+        var card = FindDemoGalleryCardNode(itemTemplate);
+        var title = FindDemoGalleryBoundLabel(itemTemplate, "Title");
+        var description = FindDemoGalleryBoundLabel(itemTemplate, "Description");
+        var chevron = FindDemoGalleryChevronLabel(itemTemplate);
+        var catalog = ctx.StyleCatalog;
+        var background = DemoTemplateColor(card, "Background", "BackgroundColor")
+            ?? QuoteThemeOrFallback(catalog, "SurfaceLight", "SurfaceDark", "#FFFFFF", "#1D1B27");
+        var border = DemoTemplateColor(card, "BorderColor", "Stroke")
+            ?? QuoteThemeOrFallback(catalog, "OutlineLight", "OutlineDark", "#E3E0EC", "#353146");
+        var titleColor = DemoTemplateColor(title, "TextColor", "Color")
+            ?? QuoteThemeOrFallback(catalog, "TextPrimaryLight", "TextPrimaryDark", "#17151F", "#F4F2FA");
+        var descriptionColor = DemoTemplateColor(description, "TextColor", "Color")
+            ?? QuoteThemeOrFallback(catalog, "TextSecondaryLight", "TextSecondaryDark", "#5B5670", "#ADA8BF");
+        var chevronColor = DemoTemplateColor(chevron, "TextColor", "Color")
+            ?? QuoteThemeOrFallback(catalog, "TextTertiaryLight", "TextTertiaryDark", "#6B6682", "#8C879F");
+        var padding = "14";
+        if (card is not null &&
+            card.Attributes.TryGetValue("Padding", out var padRaw) &&
+            !string.IsNullOrWhiteSpace(padRaw))
+            padding = padRaw.Contains(',', StringComparison.Ordinal)
+                ? MauiNaming.EscapeSmalltalkString(padRaw.Trim())
+                : padRaw.Trim();
+        var radius = 18;
+        if (card is not null && TryExtractFirstNumber(card, "CornerRadius", out var radiusText) &&
+            int.TryParse(radiusText, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsedRadius))
+            radius = parsedRadius;
+        return new DemoGalleryCardChrome(
+            padding, radius, background, border, titleColor, descriptionColor, chevronColor, "'#9CA3AF'");
+    }
+
+    private static string QuoteThemeOrFallback(
+        MauiStyleCatalog? catalog,
+        string lightKey,
+        string darkKey,
+        string fallbackLight,
+        string fallbackDark)
+    {
+        if (catalog is not null &&
+            catalog.TryResolveColorToken(lightKey, out _) &&
+            catalog.TryResolveColorToken(darkKey, out _))
+            return MauiNaming.EscapeSmalltalkString(catalog.ThemeBinding(lightKey, darkKey, fallbackLight, fallbackDark));
+        return MauiNaming.EscapeSmalltalkString(fallbackLight);
+    }
+
+    private static string? DemoTemplateColor(MauiXamlNode? node, params string[] attrs)
+    {
+        if (node is null) return null;
+        foreach (var attr in attrs)
+        {
+            if (TryExtractColor(node, attr, out var color) && !string.IsNullOrWhiteSpace(color))
+                return color;
+        }
+        return null;
+    }
+
+    private static MauiXamlNode? FindDemoGalleryCardNode(MauiXamlNode? itemTemplate)
+    {
+        if (itemTemplate is null) return null;
+        var root = UnwrapPlainContentView(itemTemplate);
+        if (root.ElementName.Equals("Border", StringComparison.OrdinalIgnoreCase) ||
+            root.ElementName.Equals("Frame", StringComparison.OrdinalIgnoreCase))
+            return root;
+        return FindXamlDescendant(root, "Border") ?? FindXamlDescendant(root, "Frame");
+    }
+
+    private static MauiXamlNode? FindDemoGalleryBoundLabel(MauiXamlNode? itemTemplate, string path)
+    {
+        if (itemTemplate is null) return null;
+        foreach (var node in WalkXaml(UnwrapPlainContentView(itemTemplate)))
+        {
+            if (!node.ElementName.Equals("Label", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (node.Bindings.TryGetValue("Text", out var binding) &&
+                (binding.Path.Equals(path, StringComparison.OrdinalIgnoreCase) ||
+                 binding.Path.EndsWith("." + path, StringComparison.OrdinalIgnoreCase)))
+                return node;
+        }
+        return null;
+    }
+
+    private static MauiXamlNode? FindDemoGalleryChevronLabel(MauiXamlNode? itemTemplate)
+    {
+        if (itemTemplate is null) return null;
+        MauiXamlNode? last = null;
+        foreach (var node in WalkXaml(UnwrapPlainContentView(itemTemplate)))
+        {
+            if (!node.ElementName.Equals("Label", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (node.Bindings.TryGetValue("Text", out var binding) &&
+                (binding.Path.Equals("Title", StringComparison.OrdinalIgnoreCase) ||
+                 binding.Path.Equals("Description", StringComparison.OrdinalIgnoreCase) ||
+                 binding.Path.Equals("Glyph", StringComparison.OrdinalIgnoreCase) ||
+                 binding.Path.EndsWith(".Title", StringComparison.OrdinalIgnoreCase) ||
+                 binding.Path.EndsWith(".Description", StringComparison.OrdinalIgnoreCase) ||
+                 binding.Path.EndsWith(".Glyph", StringComparison.OrdinalIgnoreCase)))
+                continue;
+            last = node;
+            if (node.GridColumn == 2)
+                return node;
+            if (node.Attributes.TryGetValue("Text", out var text) &&
+                (text.Contains("Chevron", StringComparison.OrdinalIgnoreCase) ||
+                 text.Contains('\ue5cc') ||
+                 text.Contains('›')))
+                return node;
+        }
+        return last;
+    }
+
+    private static IEnumerable<MauiXamlNode> WalkXaml(MauiXamlNode node)
+    {
+        yield return node;
+        foreach (var child in node.Children)
+        {
+            foreach (var nested in WalkXaml(child))
+                yield return nested;
         }
     }
 
@@ -3821,7 +3986,7 @@ public static partial class TalkDSLMvuEmitter
             "                            add: (Label new text: ((demo at: #title) asString); fontSize: 17; fontFamily: 'InterSemiBold'; color: '{AppThemeBinding Light=#17151F, Dark=#F4F2FA}'; yourself);\n" +
             "                            add: (Label new text: ((demo at: #description) asString); fontSize: 13; fontFamily: 'InterRegular'; color: '{AppThemeBinding Light=#5B5670, Dark=#ADA8BF}'; yourself);\n" +
             "                            yourself);\n" +
-            "                        add: (Label new text: '" + "\ue5cc" + "'; fontFamily: 'MaterialIcons'; fontSize: 22; color: '#6B6682'; alignment: #center; margin: '0,0,-5,0'; column: 2; verticalAlignment: #center; yourself);\n" +
+            "                        add: (Label new text: '" + "\ue5cc" + "'; fontFamily: 'MaterialIcons'; fontSize: 22; color: " + QuoteThemeOrFallback(ctx.StyleCatalog, "TextTertiaryLight", "TextTertiaryDark", "#6B6682", "#8C879F") + "; alignment: #center; margin: '0,0,-5,0'; column: 2; verticalAlignment: #center; yourself);\n" +
             "                        yourself);\n" +
             "                    yourself);\n" +
             "                yourself)\n" +
@@ -5579,9 +5744,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     cascades.Insert(0, "isOn: (model at: #rtlFlow)");
                     cascades.Add("onChange: [ :val | dispatch value: #{ #type -> #setRtlFlow. #value -> val } ]");
                 }
-                else if (ctx.UsesAppTheme &&
+                else if (ctx.HasAppThemeToggle &&
                          node.Attributes.TryGetValue("Toggled", out var themeToggle) &&
                          (themeToggle.Contains("Theme", StringComparison.OrdinalIgnoreCase) ||
+                          themeToggle.Contains("Switch_Toggled", StringComparison.OrdinalIgnoreCase) ||
                           ctx.CodeBehindText.Contains("UserAppTheme", StringComparison.Ordinal)))
                 {
                     // AppTheme sample: Switch drives UserAppTheme via #isDarkTheme.
@@ -6357,7 +6523,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     ctx.HasDemoGallery &&
                     TryDemoList(node, ctx, out var demoList))
                 {
-                    var cards = EmitDemoGalleryCards(ctx, demoList, indentLevel + 1).ToList();
+                    var cards = EmitDemoGalleryCards(ctx, demoList, indentLevel + 1, node.ItemTemplate).ToList();
                     foreach (var demoCard in cards)
                         cascades.Add($"add: ({demoCard})");
                     diagnostics.Add(new MauiMigrationDiagnostic(

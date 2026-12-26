@@ -2969,7 +2969,7 @@ open class CounterApp: TalkDSLMVUApp {
         return ssDict([(TalkDSLSymbol("count"), 0), (TalkDSLSymbol("step"), 1)])
     }
 
-    #sourceLocation(file: "App.st", line: 10)
+    #sourceLocation(file: "App.st", line: 13)
     open override func update(_ msg: Any?, model: Any?) -> Any? {
         // Smalltalk: update:model:
         var count: Any? = nil
@@ -2985,7 +2985,7 @@ open class CounterApp: TalkDSLMVUApp {
         return model
     }
 
-    #sourceLocation(file: "App.st", line: 20)
+    #sourceLocation(file: "App.st", line: 23)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = TalkDSLWidget("VerticalStack"); _ = ssWidgetProp(_r1, "text", ssAsString(ssAt(model, TalkDSLSymbol("count")))); _ = ssWidgetProp(_r1, "spacing", 16); _ = ssWidgetProp(_r1, "padding", 24); _ = ssWidgetProp(_r1, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("decrement")) }); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r2, "text", ssConcat("Count: ", ssAsString(ssAt(model, TalkDSLSymbol("count"))))); _ = ssWidgetProp(_r2, "fontSize", 28); _ = ssWidgetFlag(_r2, "bold"); return _r2 }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = TalkDSLWidget("HorizontalStack"); _ = ssWidgetProp(_r3, "spacing", 20); _ = ssWidgetAdd(_r3, { () -> Any? in let _r4: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r4, "text", "-"); _ = ssWidgetProp(_r4, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("decrement")) }); return _r4 }()); _ = ssWidgetAdd(_r3, { () -> Any? in let _r5: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r5, "text", "+"); _ = ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("increment")) }); return _r5 }()); return _r3 }()); return _r1 }()
@@ -2993,16 +2993,16 @@ open class CounterApp: TalkDSLMVUApp {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 41)
+#sourceLocation(file: "App.st", line: 54)
 open class TodoApp: TalkDSLMVUApp {
 
-    #sourceLocation(file: "App.st", line: 45)
+    #sourceLocation(file: "App.st", line: 58)
     open override func initModel() -> Any? {
         // Smalltalk: init
         return ssDict([(TalkDSLSymbol("items"), [Any?](["Design TalkDSL AST", "Extract Native Project", "Ship Zero-Bridge App"]))])
     }
 
-    #sourceLocation(file: "App.st", line: 50)
+    #sourceLocation(file: "App.st", line: 63)
     open override func update(_ msg: Any?, model: Any?) -> Any? {
         // Smalltalk: update:model:
         var items: Any? = nil
@@ -3010,7 +3010,7 @@ open class TodoApp: TalkDSLMVUApp {
         return ssMatch(msg, [(TalkDSLSymbol("addSample"), { () -> Any? in return ssAtPutImmutable(model, TalkDSLSymbol("items"), ssAddImmutable(items, "New Task Item")) }), (TalkDSLSymbol("removeLast"), { () -> Any? in return ssAtPutImmutable(model, TalkDSLSymbol("items"), ssRemoveAtImmutable(items, ssSize(items))) }), (TalkDSLSymbol("_"), { () -> Any? in return model })])
     }
 
-    #sourceLocation(file: "App.st", line: 61)
+    #sourceLocation(file: "App.st", line: 74)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = TalkDSLWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 14); _ = ssWidgetProp(_r1, "padding", 20); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r2, "text", "TalkDSL Todo List"); _ = ssWidgetProp(_r2, "fontSize", 24); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = TalkDSLWidget("HorizontalStack"); _ = ssWidgetProp(_r3, "spacing", 10); _ = ssWidgetAdd(_r3, { () -> Any? in let _r4: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r4, "text", "+ Add Task"); return ssWidgetProp(_r4, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("addSample")) }) }()); _ = ssWidgetAdd(_r3, { () -> Any? in let _r5: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r5, "text", "Remove Last"); return ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("removeLast")) }) }()); return _r3 }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r6: Any? = TalkDSLWidget("ListView"); _ = ssWidgetProp(_r6, "items", ssAt(model, TalkDSLSymbol("items"))); return ssWidgetProp(_r6, "spacing", 8) }()); return _r1 }()
@@ -3018,7 +3018,7 @@ open class TodoApp: TalkDSLMVUApp {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 76)
+#sourceLocation(file: "App.st", line: 98)
 open class CheckoutService: TalkDSLObject {
     public var lastTotal: Any? = nil
     public var lastSyncReceipt: Any? = nil
@@ -3031,7 +3031,7 @@ open class CheckoutService: TalkDSLObject {
         return (vault as! BiometricVault).sealSecret(ssAsString(token), keySeed: ssAsString("device-key"))
     }
 
-    #sourceLocation(file: "App.st", line: 80)
+    #sourceLocation(file: "App.st", line: 102)
     open func processOrderAmount(_ amount: Any?, taxRate rate: Any?, userId uid: Any?) -> Any? {
         // Smalltalk: processOrderAmount:taxRate:userId:
         var total: Any? = nil
@@ -3045,10 +3045,10 @@ open class CheckoutService: TalkDSLObject {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 99)
+#sourceLocation(file: "App.st", line: 121)
 open class MyCounterApp: CounterApp {
 
-    #sourceLocation(file: "App.st", line: 103)
+    #sourceLocation(file: "App.st", line: 125)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = super.view(model, dispatch: dispatch); _ = ssWidgetProp(_r1, "backgroundColor", TalkDSLSymbol("blue")); return _r1 }()
@@ -3056,16 +3056,16 @@ open class MyCounterApp: CounterApp {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 108)
+#sourceLocation(file: "App.st", line: 132)
 open class AsyncDemoApp: TalkDSLMVUApp {
 
-    #sourceLocation(file: "App.st", line: 112)
+    #sourceLocation(file: "App.st", line: 136)
     open override func initModel() -> Any? {
         // Smalltalk: init
         return ssDict([(TalkDSLSymbol("status"), "Idle"), (TalkDSLSymbol("ticks"), 0), (TalkDSLSymbol("response"), "Click Start Timer or Fetch HTTP")])
     }
 
-    #sourceLocation(file: "App.st", line: 117)
+    #sourceLocation(file: "App.st", line: 145)
     open override func update(_ msg: Any?, model: Any?) -> Any? {
         // Smalltalk: update:model:
         var rawType: Any? = nil
@@ -3075,7 +3075,7 @@ open class AsyncDemoApp: TalkDSLMVUApp {
         return ssMatch(msgType, [(TalkDSLSymbol("startTimer"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, TalkDSLSymbol("status"), "Timer running (800ms)..."), TalkDSLCmd.fromDelay(800, key: TalkDSLSymbol("timer"), msg: TalkDSLSymbol("timerDone"))) }), (TalkDSLSymbol("timerDone"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("status"), "Timer completed"), TalkDSLSymbol("ticks"), ssAdd(ssAt(model, TalkDSLSymbol("ticks")), 1)) }), (TalkDSLSymbol("fetchHttp"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, TalkDSLSymbol("status"), "Fetching https://httpbin.org/uuid ..."), ssTaskToCmd(TalkDSLHttp.get("https://httpbin.org/uuid"), TalkDSLSymbol("fetchHttp"), { (body: Any?) -> Any? in return ssDict([(TalkDSLSymbol("type"), TalkDSLSymbol("httpLoaded")), (TalkDSLSymbol("payload"), body)]) }, { (err: Any?) -> Any? in return ssDict([(TalkDSLSymbol("type"), TalkDSLSymbol("httpFailed")), (TalkDSLSymbol("error"), err)]) })) }), (TalkDSLSymbol("httpLoaded"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("status"), "HTTP Loaded"), TalkDSLSymbol("response"), ssAt(msg, TalkDSLSymbol("payload"))) }), (TalkDSLSymbol("httpFailed"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("status"), "HTTP Error"), TalkDSLSymbol("response"), ssAt(msg, TalkDSLSymbol("error"))) }), (TalkDSLSymbol("cancelAll"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, TalkDSLSymbol("status"), "Cancelled in-flight commands"), TalkDSLCmd.fromBatch([Any?]([TalkDSLCmd.fromCancel(TalkDSLSymbol("timer")), TalkDSLCmd.fromCancel(TalkDSLSymbol("fetchHttp"))]))) }), (TalkDSLSymbol("_"), { () -> Any? in return model })])
     }
 
-    #sourceLocation(file: "App.st", line: 154)
+    #sourceLocation(file: "App.st", line: 183)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = TalkDSLWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 14); _ = ssWidgetProp(_r1, "padding", 20); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r2, "text", "TalkDSL Async MVU Demo"); _ = ssWidgetProp(_r2, "fontSize", 24); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r3, "text", ssConcat("Status: ", ssAsString(ssAt(model, TalkDSLSymbol("status"))))); return ssWidgetProp(_r3, "fontSize", 16) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r4: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r4, "text", ssConcat("Completed Timers: ", ssAsString(ssAt(model, TalkDSLSymbol("ticks"))))); return ssWidgetProp(_r4, "fontSize", 16) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r5: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r5, "text", ssConcat("Response: ", ssAsString(ssAt(model, TalkDSLSymbol("response"))))); return ssWidgetProp(_r5, "fontSize", 14) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r6: Any? = TalkDSLWidget("HorizontalStack"); _ = ssWidgetProp(_r6, "spacing", 10); _ = ssWidgetAdd(_r6, { () -> Any? in let _r7: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r7, "text", "Start Timer (800ms)"); return ssWidgetProp(_r7, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("startTimer")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r8: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r8, "text", "Fetch HTTP"); return ssWidgetProp(_r8, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("fetchHttp")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r9: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r9, "text", "Cancel Active"); return ssWidgetProp(_r9, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("cancelAll")) }) }()); return _r6 }()); return _r1 }()
@@ -3083,16 +3083,16 @@ open class AsyncDemoApp: TalkDSLMVUApp {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 172)
+#sourceLocation(file: "App.st", line: 216)
 open class AsyncTimerApp: TalkDSLMVUApp {
 
-    #sourceLocation(file: "App.st", line: 176)
+    #sourceLocation(file: "App.st", line: 220)
     open override func initModel() -> Any? {
         // Smalltalk: init
         return ssDict([(TalkDSLSymbol("running"), false), (TalkDSLSymbol("seconds"), 0), (TalkDSLSymbol("banner"), "Ready"), (TalkDSLSymbol("result"), "None")])
     }
 
-    #sourceLocation(file: "App.st", line: 181)
+    #sourceLocation(file: "App.st", line: 230)
     open override func subscriptions(_ model: Any?) -> Any? {
         // Smalltalk: subscriptions:
         if ssBool(ssAt(model, TalkDSLSymbol("running"))) {
@@ -3101,7 +3101,7 @@ open class AsyncTimerApp: TalkDSLMVUApp {
         return TalkDSLSub.none
     }
 
-    #sourceLocation(file: "App.st", line: 189)
+    #sourceLocation(file: "App.st", line: 236)
     open override func update(_ msg: Any?, model: Any?) -> Any? {
         // Smalltalk: update:model:
         var rawType: Any? = nil
@@ -3111,7 +3111,7 @@ open class AsyncTimerApp: TalkDSLMVUApp {
         return ssMatch(msgType, [(TalkDSLSymbol("toggle"), { () -> Any? in var nextRunning: Any? = nil; nextRunning = (ssBool(ssAt(model, TalkDSLSymbol("running"))) ? ssCallBlock({ () -> Any? in return false }) : ssCallBlock({ () -> Any? in return true })); return ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("running"), nextRunning), TalkDSLSymbol("banner"), (ssBool(nextRunning) ? ssCallBlock({ () -> Any? in return "Timer running" }) : ssCallBlock({ () -> Any? in return "Timer paused" }))) }), (TalkDSLSymbol("tick"), { () -> Any? in return ssAtPutImmutable(model, TalkDSLSymbol("seconds"), ssAdd(ssAt(model, TalkDSLSymbol("seconds")), 1)) }), (TalkDSLSymbol("runJob"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, TalkDSLSymbol("banner"), "Computing in background..."), TalkDSLCmd.fromRun({ () -> Any? in return ssMul(ssAdd(100, 25), 4) }, key: TalkDSLSymbol("compute"), onSuccess: { (val: Any?) -> Any? in return ssDict([(TalkDSLSymbol("type"), TalkDSLSymbol("jobDone")), (TalkDSLSymbol("value"), val)]) }, onError: { (err: Any?) -> Any? in return ssDict([(TalkDSLSymbol("type"), TalkDSLSymbol("jobFailed")), (TalkDSLSymbol("error"), err)]) })) }), (TalkDSLSymbol("jobDone"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("result"), ssAsString(ssAt(msg, TalkDSLSymbol("value")))), TalkDSLSymbol("banner"), "Background job finished"), TalkDSLCmd.fromDelay(1200, msg: TalkDSLSymbol("clearBanner"))) }), (TalkDSLSymbol("jobFailed"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("result"), ssAsString(ssAt(msg, TalkDSLSymbol("error")))), TalkDSLSymbol("banner"), "Background job failed") }), (TalkDSLSymbol("cancelJob"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, TalkDSLSymbol("banner"), "Cancelled background job"), TalkDSLCmd.fromBatch([Any?]([TalkDSLCmd.fromCancel(TalkDSLSymbol("compute")), TalkDSLCmd.fromDelay(600, msg: TalkDSLSymbol("clearBanner"))]))) }), (TalkDSLSymbol("clearBanner"), { () -> Any? in return ssAtPutImmutable(model, TalkDSLSymbol("banner"), "Ready") }), (TalkDSLSymbol("_"), { () -> Any? in return model })])
     }
 
-    #sourceLocation(file: "App.st", line: 232)
+    #sourceLocation(file: "App.st", line: 275)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = TalkDSLWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 14); _ = ssWidgetProp(_r1, "padding", 20); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r2, "text", "TalkDSL Multitasking (Cmd + Sub)"); _ = ssWidgetProp(_r2, "fontSize", 22); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r3, "text", ssConcat("Elapsed Seconds: ", ssAsString(ssAt(model, TalkDSLSymbol("seconds"))))); return ssWidgetProp(_r3, "fontSize", 18) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r4: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r4, "text", ssConcat("Banner: ", ssAsString(ssAt(model, TalkDSLSymbol("banner"))))); return ssWidgetProp(_r4, "fontSize", 15) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r5: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r5, "text", ssConcat("Last Job Result: ", ssAsString(ssAt(model, TalkDSLSymbol("result"))))); return ssWidgetProp(_r5, "fontSize", 15) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r6: Any? = TalkDSLWidget("HorizontalStack"); _ = ssWidgetProp(_r6, "spacing", 10); _ = ssWidgetAdd(_r6, { () -> Any? in let _r7: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r7, "text", "Start / Pause Timer"); return ssWidgetProp(_r7, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("toggle")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r8: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r8, "text", "Run Background Job"); return ssWidgetProp(_r8, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("runJob")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r9: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r9, "text", "Cancel Job"); return ssWidgetProp(_r9, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("cancelJob")) }) }()); return _r6 }()); return _r1 }()
@@ -3119,22 +3119,22 @@ open class AsyncTimerApp: TalkDSLMVUApp {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 250)
+#sourceLocation(file: "App.st", line: 308)
 open class FlyoutMenuApp: TalkDSLMVUApp {
 
-    #sourceLocation(file: "App.st", line: 254)
+    #sourceLocation(file: "App.st", line: 312)
     open override func initModel() -> Any? {
         // Smalltalk: init
         return ssDict([(TalkDSLSymbol("menuOpen"), false), (TalkDSLSymbol("page"), "Home")])
     }
 
-    #sourceLocation(file: "App.st", line: 259)
+    #sourceLocation(file: "App.st", line: 320)
     open override func update(_ msg: Any?, model: Any?) -> Any? {
         // Smalltalk: update:model:
         return ssMatch(msg, [(TalkDSLSymbol("toggleMenu"), { () -> Any? in return ssAtPutImmutable(model, TalkDSLSymbol("menuOpen"), (ssBool(ssAt(model, TalkDSLSymbol("menuOpen"))) ? ssCallBlock({ () -> Any? in return false }) : ssCallBlock({ () -> Any? in return true }))) }), (TalkDSLSymbol("closeMenu"), { () -> Any? in return ssAtPutImmutable(model, TalkDSLSymbol("menuOpen"), false) }), (TalkDSLSymbol("showHome"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("page"), "Home"), TalkDSLSymbol("menuOpen"), false) }), (TalkDSLSymbol("showSettings"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, TalkDSLSymbol("page"), "Settings"), TalkDSLSymbol("menuOpen"), false) }), (TalkDSLSymbol("_"), { () -> Any? in return model })])
     }
 
-    #sourceLocation(file: "App.st", line: 278)
+    #sourceLocation(file: "App.st", line: 335)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = TalkDSLWidget("Flyout"); _ = ssWidgetProp(_r1, "isOpen", ssAt(model, TalkDSLSymbol("menuOpen"))); _ = ssWidgetProp(_r1, "paneWidth", 250); _ = ssWidgetProp(_r1, "onDismiss", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("closeMenu")) }); _ = ssWidgetSetChild(_r1, 0, { () -> Any? in let _r2: Any? = TalkDSLWidget("VerticalStack"); _ = ssWidgetProp(_r2, "spacing", 12); _ = ssWidgetProp(_r2, "padding", 16); _ = ssWidgetProp(_r2, "backgroundColor", "#1E1E2E"); _ = ssWidgetAdd(_r2, { () -> Any? in let _r3: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r3, "text", "Menu"); _ = ssWidgetProp(_r3, "fontSize", 20); _ = ssWidgetFlag(_r3, "bold"); return _r3 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r4: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r4, "text", "Home"); _ = ssWidgetProp(_r4, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("showHome")) }); return _r4 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r5: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r5, "text", "Settings"); _ = ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("showSettings")) }); return _r5 }()); return _r2 }()); _ = ssWidgetSetChild(_r1, 1, { () -> Any? in let _r6: Any? = TalkDSLWidget("VerticalStack"); _ = ssWidgetProp(_r6, "spacing", 14); _ = ssWidgetProp(_r6, "padding", 20); _ = ssWidgetAdd(_r6, { () -> Any? in let _r7: Any? = TalkDSLWidget("Button"); _ = ssWidgetProp(_r7, "text", "Open menu"); _ = ssWidgetProp(_r7, "onTap", { () -> Any? in return ssCallBlock(dispatch, TalkDSLSymbol("toggleMenu")) }); return _r7 }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r8: Any? = TalkDSLWidget("Label"); _ = ssWidgetProp(_r8, "text", ssConcat("Page: ", ssAsString(ssAt(model, TalkDSLSymbol("page"))))); _ = ssWidgetProp(_r8, "fontSize", 22); _ = ssWidgetFlag(_r8, "bold"); return _r8 }()); return _r6 }()); return _r1 }()

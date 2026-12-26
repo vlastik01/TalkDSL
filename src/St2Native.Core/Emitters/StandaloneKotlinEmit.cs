@@ -149,6 +149,118 @@ internal static class StandaloneKotlinEmit
         return lines;
     }
 
+    /// <summary>
+    /// Nested MVU pages share the shell model. <c>ssAt</c> / <c>ssAtPutImmutable</c> must read
+    /// and copy every generated Model type without reflection, or a page <c>view:dispatch:</c>
+    /// crashes on a hard cast to its own Model.
+    /// </summary>
+    public static string ApplyModelCollectionAccess(
+        string runtime,
+        IReadOnlyDictionary<string, StandaloneMvuAnalyzer.AppShape> shapes)
+    {
+        if (shapes.Count == 0)
+            return runtime;
+
+        const string oldAt = """
+fun ssAt(collection: Any?, key: Any?): Any? {
+    if (collection is Map<*, *>) {
+        return collection[ssKeyString(key)]
+    }
+    if (collection is List<*>) {
+        val idx = ssInt(key) - 1
+        if (idx in collection.indices) return collection[idx]
+    }
+    return null
+}
+""";
+        const string oldPut = """
+fun ssAtPutImmutable(collection: Any?, key: Any?, value: Any?): Map<String, Any?> {
+    val copy = linkedMapOf<String, Any?>()
+    if (collection is Map<*, *>) {
+        for ((k, v) in collection) {
+            copy[ssKeyString(k)] = v
+        }
+    }
+    copy[ssKeyString(key)] = value
+    return copy
+}
+""";
+        if (!runtime.Contains(oldAt, StringComparison.Ordinal) || !runtime.Contains(oldPut, StringComparison.Ordinal))
+            throw new InvalidOperationException("Standalone Kotlin runtime is missing ssAt / ssAtPutImmutable.");
+
+        return runtime
+            .Replace(oldAt, EmitModelAwareSsAt(shapes), StringComparison.Ordinal)
+            .Replace(oldPut, EmitModelAwareSsAtPutImmutable(shapes), StringComparison.Ordinal);
+    }
+
+    private static string EmitModelAwareSsAt(
+        IReadOnlyDictionary<string, StandaloneMvuAnalyzer.AppShape> shapes)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("fun ssAt(collection: Any?, key: Any?): Any? {");
+        sb.AppendLine("    val k = ssKeyString(key)");
+        sb.AppendLine("    when (collection) {");
+        foreach (var shape in shapes.Values.OrderBy(s => s.ClassName, StringComparer.Ordinal))
+        {
+            var typeName = StandaloneMvuAnalyzer.ModelTypeName(shape.ClassName);
+            sb.AppendLine($"        is {typeName} -> return when (k) {{");
+            if (shape.Fields.Count == 0)
+                sb.AppendLine("            \"unused\" -> collection.unused");
+            else
+            {
+                foreach (var f in shape.Fields)
+                    sb.AppendLine($"            \"{f.Name}\" -> collection.{f.Name}");
+            }
+            sb.AppendLine("            else -> null");
+            sb.AppendLine("        }");
+        }
+        sb.AppendLine("    }");
+        sb.AppendLine("    if (collection is Map<*, *>) {");
+        sb.AppendLine("        return collection[k]");
+        sb.AppendLine("    }");
+        sb.AppendLine("    if (collection is List<*>) {");
+        sb.AppendLine("        val idx = ssInt(key) - 1");
+        sb.AppendLine("        if (idx in collection.indices) return collection[idx]");
+        sb.AppendLine("    }");
+        sb.AppendLine("    return null");
+        sb.AppendLine("}");
+        return sb.ToString().TrimEnd();
+    }
+
+    private static string EmitModelAwareSsAtPutImmutable(
+        IReadOnlyDictionary<string, StandaloneMvuAnalyzer.AppShape> shapes)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("fun ssAtPutImmutable(collection: Any?, key: Any?, value: Any?): Any? {");
+        sb.AppendLine("    val k = ssKeyString(key)");
+        sb.AppendLine("    when (collection) {");
+        foreach (var shape in shapes.Values.OrderBy(s => s.ClassName, StringComparer.Ordinal))
+        {
+            var typeName = StandaloneMvuAnalyzer.ModelTypeName(shape.ClassName);
+            sb.AppendLine($"        is {typeName} -> return when (k) {{");
+            if (shape.Fields.Count == 0)
+                sb.AppendLine("            \"unused\" -> collection.copy(unused = value)");
+            else
+            {
+                foreach (var f in shape.Fields)
+                    sb.AppendLine($"            \"{f.Name}\" -> collection.copy({f.Name} = value)");
+            }
+            sb.AppendLine("            else -> collection");
+            sb.AppendLine("        }");
+        }
+        sb.AppendLine("    }");
+        sb.AppendLine("    val copy = linkedMapOf<String, Any?>()");
+        sb.AppendLine("    if (collection is Map<*, *>) {");
+        sb.AppendLine("        for ((mk, mv) in collection) {");
+        sb.AppendLine("            copy[ssKeyString(mk)] = mv");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
+        sb.AppendLine("    copy[k] = value");
+        sb.AppendLine("    return copy");
+        sb.AppendLine("}");
+        return sb.ToString().TrimEnd();
+    }
+
     public static string EmitModelConstructor(StandaloneMvuAnalyzer.AppShape shape)
     {
         var typeName = StandaloneMvuAnalyzer.ModelTypeName(shape.ClassName);

@@ -94,6 +94,14 @@ Anim class >> modalSlideDown [
     "PopModalAsync — opaque full-height slide down (list stays under via stackBase:)."
     ^ #{ #kind -> #slideDown. #to -> 0. #ms -> 320. #easing -> #CubicOut }
 ]
+
+Anim class >> vibrate [
+    ^ self vibrateMs: 2000
+]
+
+Anim class >> vibrateMs: ms [
+    ^ #{ #kind -> #vibrate. #ms -> ms }
+]
 ```
 
 Host kinds also used by BotAnim demos (`RotateToAsync` / `ScaleToAsync` / `TranslateToAsync`): `#rotateTo`, `#translateTo`, `#parallel`, `#sequence` (Live `PlayWidgetAnimationCoreAsync`).

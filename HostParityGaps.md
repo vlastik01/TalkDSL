@@ -104,6 +104,18 @@ Gaps: 1
 - **Swift:** present
 - **Kotlin:** present
 
+## RaisedButtonPress
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## RaisedButtonNativePress
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
 ## EllipseShape
 
 - **Live:** present
@@ -315,6 +327,24 @@ Gaps: 1
 - **Kotlin:** present
 
 ## MediaPick
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## GridCellDescendants
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## CardAnimateOnTap
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## GridStarRowInScroll
 
 - **Live:** present
 - **Swift:** present

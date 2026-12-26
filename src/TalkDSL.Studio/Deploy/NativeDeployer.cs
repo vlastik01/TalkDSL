@@ -109,6 +109,15 @@ public static class NativeDeployer
                     _ => "mvu"
                 });
                 break;
+            case NativeEmissionMode.NativeCompose:
+                sb.Append(" --native-compose --arch ");
+                sb.Append(workspace.StandaloneArchitecture switch
+                {
+                    StandaloneArchitecture.ViewModel => "viewmodel",
+                    StandaloneArchitecture.UdfReducer => "udf",
+                    _ => "mvu"
+                });
+                break;
             case NativeEmissionMode.PureNative:
                 sb.Append(" --pure-native");
                 break;

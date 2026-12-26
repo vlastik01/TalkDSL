@@ -1634,6 +1634,13 @@ public static class MauiInteractionHoister
 
                 if (type.Contains("Tap", StringComparison.OrdinalIgnoreCase))
                 {
+                    // Demo gallery cards emit #pushPage / drill taps; NavigateCommand is unused.
+                    if (page.DemoEntries.Count > 0 &&
+                        commandPath is not null &&
+                        MauiNaming.CommandToMessageSymbol(MauiNaming.NormalizeCommandPath(commandPath))
+                            .Equals("navigate", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
                     var msg = commandPath is not null
                         ? ResolveOrCreateCommand(vm, commandPath, page.XamlFilePath, gesture.Line)
                         : ResolveOrCreateCommand(vm, "TappedCommand", page.XamlFilePath, gesture.Line);

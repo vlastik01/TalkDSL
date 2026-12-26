@@ -22,7 +22,7 @@ public partial class CounterApp : SmalltalkMVUAppBase
         return TalkDSLRuntime.Dict((new TalkDSLSymbol("count"), 0), (new TalkDSLSymbol("step"), 1));
     }
 
-    #line 10 "App.st"
+    #line 13 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -41,7 +41,7 @@ public partial class CounterApp : SmalltalkMVUAppBase
         return model;
     }
 
-    #line 20 "App.st"
+    #line 23 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -50,18 +50,18 @@ public partial class CounterApp : SmalltalkMVUAppBase
 }
 #line default
 
-#line 41 "App.st"
+#line 54 "App.st"
 public partial class TodoApp : SmalltalkMVUAppBase
 {
 
-    #line 45 "App.st"
+    #line 58 "App.st"
     public override object? Init()
     {
         // Smalltalk: init
         return TalkDSLRuntime.Dict((new TalkDSLSymbol("items"), new List<object?> { "Design TalkDSL AST", "Extract Native Project", "Ship Zero-Bridge App" }));
     }
 
-    #line 50 "App.st"
+    #line 63 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -70,7 +70,7 @@ public partial class TodoApp : SmalltalkMVUAppBase
         return TalkDSLRuntime.Match(msg, (new TalkDSLSymbol("addSample"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("items"), TalkDSLRuntime.AddImmutable(items, "New Task Item")); })), (new TalkDSLSymbol("removeLast"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("items"), TalkDSLRuntime.RemoveAtImmutable(items, TalkDSLRuntime.Size(items))); })), (new TalkDSLSymbol("_"), (Func<object?>)(() => { return model; })));
     }
 
-    #line 61 "App.st"
+    #line 74 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -79,13 +79,13 @@ public partial class TodoApp : SmalltalkMVUAppBase
 }
 #line default
 
-#line 76 "App.st"
+#line 98 "App.st"
 public partial class CheckoutService : SmalltalkDynamicObject
 {
     public object? lastTotal { get; set; }
     public object? lastSyncReceipt { get; set; }
 
-    #line 80 "App.st"
+    #line 102 "App.st"
     public virtual object? ProcessOrderAmountTaxRateUserId(object? amount, object? rate, object? uid)
     {
         // Smalltalk: processOrderAmount:taxRate:userId:
@@ -100,11 +100,11 @@ public partial class CheckoutService : SmalltalkDynamicObject
 }
 #line default
 
-#line 99 "App.st"
+#line 121 "App.st"
 public partial class MyCounterApp : CounterApp
 {
 
-    #line 103 "App.st"
+    #line 125 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -113,18 +113,18 @@ public partial class MyCounterApp : CounterApp
 }
 #line default
 
-#line 108 "App.st"
+#line 132 "App.st"
 public partial class AsyncDemoApp : SmalltalkMVUAppBase
 {
 
-    #line 112 "App.st"
+    #line 136 "App.st"
     public override object? Init()
     {
         // Smalltalk: init
         return TalkDSLRuntime.Dict((new TalkDSLSymbol("status"), "Idle"), (new TalkDSLSymbol("ticks"), 0), (new TalkDSLSymbol("response"), "Click Start Timer or Fetch HTTP"));
     }
 
-    #line 117 "App.st"
+    #line 145 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -135,7 +135,7 @@ public partial class AsyncDemoApp : SmalltalkMVUAppBase
         return TalkDSLRuntime.Match(msgType, (new TalkDSLSymbol("startTimer"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "Timer running (800ms)..."), TalkDSLCmd.Delay(800, new TalkDSLSymbol("timerDone"), new TalkDSLSymbol("timer"))); })), (new TalkDSLSymbol("timerDone"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "Timer completed"), new TalkDSLSymbol("ticks"), TalkDSLRuntime.Add(TalkDSLRuntime.At(model, new TalkDSLSymbol("ticks")), 1)); })), (new TalkDSLSymbol("fetchHttp"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "Fetching https://httpbin.org/uuid ..."), TalkDSLRuntime.TaskToCmd(TalkDSLHttp.Get("https://httpbin.org/uuid"), new TalkDSLSymbol("fetchHttp"), (Func<object?, object?>)((object? body) => { return TalkDSLRuntime.Dict((new TalkDSLSymbol("type"), new TalkDSLSymbol("httpLoaded")), (new TalkDSLSymbol("payload"), body)); }), (Func<object?, object?>)((object? err) => { return TalkDSLRuntime.Dict((new TalkDSLSymbol("type"), new TalkDSLSymbol("httpFailed")), (new TalkDSLSymbol("error"), err)); }))); })), (new TalkDSLSymbol("httpLoaded"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "HTTP Loaded"), new TalkDSLSymbol("response"), TalkDSLRuntime.At(msg, new TalkDSLSymbol("payload"))); })), (new TalkDSLSymbol("httpFailed"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "HTTP Error"), new TalkDSLSymbol("response"), TalkDSLRuntime.At(msg, new TalkDSLSymbol("error"))); })), (new TalkDSLSymbol("cancelAll"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "Cancelled in-flight commands"), TalkDSLCmd.Batch(new List<object?> { TalkDSLCmd.Cancel(new TalkDSLSymbol("timer")), TalkDSLCmd.Cancel(new TalkDSLSymbol("fetchHttp")) })); })), (new TalkDSLSymbol("_"), (Func<object?>)(() => { return model; })));
     }
 
-    #line 154 "App.st"
+    #line 183 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -144,18 +144,18 @@ public partial class AsyncDemoApp : SmalltalkMVUAppBase
 }
 #line default
 
-#line 172 "App.st"
+#line 216 "App.st"
 public partial class AsyncTimerApp : SmalltalkMVUAppBase
 {
 
-    #line 176 "App.st"
+    #line 220 "App.st"
     public override object? Init()
     {
         // Smalltalk: init
         return TalkDSLRuntime.Dict((new TalkDSLSymbol("running"), false), (new TalkDSLSymbol("seconds"), 0), (new TalkDSLSymbol("banner"), "Ready"), (new TalkDSLSymbol("result"), "None"));
     }
 
-    #line 181 "App.st"
+    #line 230 "App.st"
     public override object? Subscriptions(object? model)
     {
         // Smalltalk: subscriptions:
@@ -166,7 +166,7 @@ public partial class AsyncTimerApp : SmalltalkMVUAppBase
         return TalkDSLSub.None;
     }
 
-    #line 189 "App.st"
+    #line 236 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -177,7 +177,7 @@ public partial class AsyncTimerApp : SmalltalkMVUAppBase
         return TalkDSLRuntime.Match(msgType, (new TalkDSLSymbol("toggle"), (Func<object?>)(() => { object? nextRunning = null; nextRunning = (TalkDSLRuntime.Bool(TalkDSLRuntime.At(model, new TalkDSLSymbol("running"))) ? TalkDSLRuntime.CallBlock((Func<object?>)(() => { return false; })) : TalkDSLRuntime.CallBlock((Func<object?>)(() => { return true; }))); return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("running"), nextRunning), new TalkDSLSymbol("banner"), (TalkDSLRuntime.Bool(nextRunning) ? TalkDSLRuntime.CallBlock((Func<object?>)(() => { return "Timer running"; })) : TalkDSLRuntime.CallBlock((Func<object?>)(() => { return "Timer paused"; })))); })), (new TalkDSLSymbol("tick"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("seconds"), TalkDSLRuntime.Add(TalkDSLRuntime.At(model, new TalkDSLSymbol("seconds")), 1)); })), (new TalkDSLSymbol("runJob"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("banner"), "Computing in background..."), TalkDSLCmd.Run((Func<object?>)(() => { return TalkDSLRuntime.Mul(TalkDSLRuntime.Add(100, 25), 4); }), (Func<object?, object?>)((object? val) => { return TalkDSLRuntime.Dict((new TalkDSLSymbol("type"), new TalkDSLSymbol("jobDone")), (new TalkDSLSymbol("value"), val)); }), (Func<object?, object?>)((object? err) => { return TalkDSLRuntime.Dict((new TalkDSLSymbol("type"), new TalkDSLSymbol("jobFailed")), (new TalkDSLSymbol("error"), err)); }), new TalkDSLSymbol("compute"))); })), (new TalkDSLSymbol("jobDone"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("result"), TalkDSLRuntime.AsString(TalkDSLRuntime.At(msg, new TalkDSLSymbol("value")))), new TalkDSLSymbol("banner"), "Background job finished"), TalkDSLCmd.Delay(1200, new TalkDSLSymbol("clearBanner"))); })), (new TalkDSLSymbol("jobFailed"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("result"), TalkDSLRuntime.AsString(TalkDSLRuntime.At(msg, new TalkDSLSymbol("error")))), new TalkDSLSymbol("banner"), "Background job failed"); })), (new TalkDSLSymbol("cancelJob"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("banner"), "Cancelled background job"), TalkDSLCmd.Batch(new List<object?> { TalkDSLCmd.Cancel(new TalkDSLSymbol("compute")), TalkDSLCmd.Delay(600, new TalkDSLSymbol("clearBanner")) })); })), (new TalkDSLSymbol("clearBanner"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("banner"), "Ready"); })), (new TalkDSLSymbol("_"), (Func<object?>)(() => { return model; })));
     }
 
-    #line 232 "App.st"
+    #line 275 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -186,25 +186,25 @@ public partial class AsyncTimerApp : SmalltalkMVUAppBase
 }
 #line default
 
-#line 250 "App.st"
+#line 308 "App.st"
 public partial class FlyoutMenuApp : SmalltalkMVUAppBase
 {
 
-    #line 254 "App.st"
+    #line 312 "App.st"
     public override object? Init()
     {
         // Smalltalk: init
         return TalkDSLRuntime.Dict((new TalkDSLSymbol("menuOpen"), false), (new TalkDSLSymbol("page"), "Home"));
     }
 
-    #line 259 "App.st"
+    #line 320 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
         return TalkDSLRuntime.Match(msg, (new TalkDSLSymbol("toggleMenu"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("menuOpen"), (TalkDSLRuntime.Bool(TalkDSLRuntime.At(model, new TalkDSLSymbol("menuOpen"))) ? TalkDSLRuntime.CallBlock((Func<object?>)(() => { return false; })) : TalkDSLRuntime.CallBlock((Func<object?>)(() => { return true; })))); })), (new TalkDSLSymbol("closeMenu"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("menuOpen"), false); })), (new TalkDSLSymbol("showHome"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("page"), "Home"), new TalkDSLSymbol("menuOpen"), false); })), (new TalkDSLSymbol("showSettings"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("page"), "Settings"), new TalkDSLSymbol("menuOpen"), false); })), (new TalkDSLSymbol("_"), (Func<object?>)(() => { return model; })));
     }
 
-    #line 278 "App.st"
+    #line 335 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:

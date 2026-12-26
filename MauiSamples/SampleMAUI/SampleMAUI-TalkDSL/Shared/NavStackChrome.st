@@ -1,4 +1,5 @@
 "Reusable NavigationPage stack chrome: Flyout-matched 320ms slide on scroll body (#navPage)."
+
 SmalltalkObject subclass: #NavStackChrome
     instanceVariableNames: ''
     classVariableNames: ''.

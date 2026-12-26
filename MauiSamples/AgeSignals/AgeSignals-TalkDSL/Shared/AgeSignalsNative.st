@@ -1,4 +1,5 @@
 "Live / desktop fake. Platform files override this: Android Play, iOS Declared Age Range, Windows AgeSignalService."
+
 Object subclass: #AgeSignalsNative
     instanceVariableNames: ''
     classVariableNames: ''.

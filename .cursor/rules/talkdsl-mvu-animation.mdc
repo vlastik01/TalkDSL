@@ -9,6 +9,7 @@ alwaysApply: false
 ## Rebuild vs animation
 - `onTap` that `dispatch`es will rebuild the tree and **destroy** the control mid-pulse.
 - If a widget has `animateOnTap:` **and** `onTap:`, **finish the animation, then dispatch**.
+- `animateOnTap:` may be an Anim dict or a zero-arg block. The block is the first action of the tap; its return value is the spec the host plays. Then the original `onTap:` block runs.
 
 ## Label
 - `animateOnTap:` → scale/fade only; **no** list-row gray hover/press chrome.
@@ -24,5 +25,5 @@ animateOnTap: Anim scalePulse
 animateOnFocus: (Anim scaleTo: 1.05 ms: 100)
 ```
 Equivalent dict: `#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }`.
-Kinds: `#scalePulse` `#scaleTo` `#fadePulse` `#slideUp` `#slideDown` `#slideInFromRight` `#slideInFromLeft`. New kinds need a host change, not only `.st`.
+Kinds: `#scalePulse` `#scaleTo` `#fadePulse` `#slideUp` `#slideDown` `#slideInFromRight` `#slideInFromLeft` `#vibrate`. New kinds need a host change, not only `.st`.
 MAUI NavigationPage: push → `#slideInFromRight`, pop → `#slideInFromLeft` via `Cmd animate:` + `animationKey:`.

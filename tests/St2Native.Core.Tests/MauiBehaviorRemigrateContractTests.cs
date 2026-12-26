@@ -54,6 +54,17 @@ public class MauiBehaviorRemigrateContractTests
                 Assert.DoesNotContain("#blurFocus", shared, StringComparison.Ordinal);
             }
 
+            if (subject.Equals("DataTemplateHome", StringComparison.Ordinal))
+            {
+                // AppThemeBinding cards follow #isDarkTheme; this home page has no theme Switch.
+                Assert.DoesNotContain("switch_Toggled", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("Light theme", shared, StringComparison.Ordinal);
+                // Gallery cards dispatch #pushPage; NavigateCommand must not leave a hollow stub.
+                Assert.DoesNotContain("navigate fired", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("#navigate ->", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("#status ->", shared, StringComparison.Ordinal);
+            }
+
             if (subject.Equals("VideoTransport", StringComparison.Ordinal))
             {
                 Assert.DoesNotContain("[Unsupported MAUI control: PositionSlider]", shared, StringComparison.Ordinal);
@@ -3147,12 +3158,18 @@ public class MauiBehaviorRemigrateContractTests
                             <VerticalStackLayout BindableLayout.ItemsSource="{Binding Demos}">
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="models:DemoInfo">
-                                        <Border>
+                                        <Border Style="{StaticResource Card}">
                                             <Grid ColumnDefinitions="Auto,*,Auto">
                                                 <Border WidthRequest="44" HeightRequest="44" Background="{StaticResource Violet}">
                                                     <Label Text="{Binding Glyph}" FontFamily="MaterialIcons" />
                                                 </Border>
-                                                <Label Grid.Column="1" Text="{Binding Title}" />
+                                                <VerticalStackLayout Grid.Column="1">
+                                                    <Label Text="{Binding Title}" Style="{StaticResource Headline}" />
+                                                    <Label Text="{Binding Description}" Style="{StaticResource Caption}" />
+                                                </VerticalStackLayout>
+                                                <Label Grid.Column="2"
+                                                       Text="›"
+                                                       TextColor="{AppThemeBinding Light={StaticResource TextTertiaryLight}, Dark={StaticResource TextTertiaryDark}}" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -6893,6 +6910,40 @@ public class MauiBehaviorRemigrateContractTests
                     <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
                                         xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
                         <Color x:Key="Violet">#7C5CFF</Color>
+                        <Color x:Key="SurfaceLight">#FFFFFF</Color>
+                        <Color x:Key="SurfaceDark">#1D1B27</Color>
+                        <Color x:Key="OutlineLight">#E3E0EC</Color>
+                        <Color x:Key="OutlineDark">#353146</Color>
+                        <Color x:Key="TextPrimaryLight">#17151F</Color>
+                        <Color x:Key="TextPrimaryDark">#F4F2FA</Color>
+                        <Color x:Key="TextSecondaryLight">#5B5670</Color>
+                        <Color x:Key="TextSecondaryDark">#ADA8BF</Color>
+                        <Color x:Key="TextTertiaryLight">#6B6682</Color>
+                        <Color x:Key="TextTertiaryDark">#8C879F</Color>
+                    </ResourceDictionary>
+                    """);
+                File.WriteAllText(Path.Combine(stylesDir, "Styles.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                        <Style TargetType="Label">
+                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextPrimaryLight}, Dark={StaticResource TextPrimaryDark}}" />
+                        </Style>
+                        <Style x:Key="Headline" TargetType="Label">
+                            <Setter Property="FontSize" Value="17" />
+                        </Style>
+                        <Style x:Key="Caption" TargetType="Label">
+                            <Setter Property="FontSize" Value="13" />
+                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextSecondaryLight}, Dark={StaticResource TextSecondaryDark}}" />
+                        </Style>
+                        <Style x:Key="Card" TargetType="Border">
+                            <Setter Property="Background" Value="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}" />
+                            <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource OutlineLight}, Dark={StaticResource OutlineDark}}" />
+                            <Setter Property="StrokeThickness" Value="1" />
+                            <Setter Property="StrokeShape" Value="RoundRectangle 18" />
+                            <Setter Property="Padding" Value="14" />
+                        </Style>
                     </ResourceDictionary>
                     """);
                 File.WriteAllText(Path.Combine(mauiDir, "MaterialIcons.cs"),

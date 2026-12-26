@@ -425,7 +425,25 @@ public static class HostParityReport
             "Button pickMedia: #video / #image opens the platform media picker and passes the path to onMediaPicked:.",
             "HOST_PARITY: MediaPick",
             "HOST_PARITY: MediaPick",
-            "HOST_PARITY: MediaPick")
+            "HOST_PARITY: MediaPick"),
+        new(
+            "GridCellDescendants",
+            "A Grid cell sizes its direct child. Nested Labels wrap so Auto,*,Auto rows keep title and description. Android must clear LocalTalkDSLGridCell before rendering Card/VerticalStack children.",
+            "HOST_PARITY: GridCellDescendants",
+            "SsGridView",
+            "HOST_PARITY: GridCellDescendants"),
+        new(
+            "CardAnimateOnTap",
+            "Card animateOnTap: (Anim dict or zero-arg block) plays first, then onTap:. Live PlayWidgetAnimationThen; Android talkdslPlayAnim then ssCallBlock; iOS SsCardTapHost.",
+            "HOST_PARITY: CardAnimateOnTap",
+            "HOST_PARITY: CardAnimateOnTap",
+            "HOST_PARITY: CardAnimateOnTap"),
+        new(
+            "GridStarRowInScroll",
+            "A Grid with rowHeights: * inside ScrollView wraps to its rows. Android must not fillMaxHeight under unbounded scroll height, or CollectionView item rows collapse to 0.",
+            "HOST_PARITY: GridStarRowInScroll",
+            "HOST_PARITY: GridStarRowInScroll",
+            "HOST_PARITY: GridStarRowInScroll")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

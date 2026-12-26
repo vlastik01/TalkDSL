@@ -192,6 +192,7 @@ if (args.Length >= 3 && args[0] == "eval")
 
 var emissionMode = NativeEmissionMode.Existing;
 var standaloneArch = StandaloneArchitecture.Mvu;
+var nativeCompose = false;
 var positionalArgs = new List<string>();
 for (var i = 0; i < args.Length; i++)
 {
@@ -202,6 +203,11 @@ for (var i = 0; i < args.Length; i++)
         emissionMode = NativeEmissionMode.Release;
     else if (arg is "--standalone")
         emissionMode = NativeEmissionMode.Standalone;
+    else if (arg is "--native-compose")
+    {
+        nativeCompose = true;
+        emissionMode = NativeEmissionMode.NativeCompose;
+    }
     else if (arg is "--existing" or "--debug")
         emissionMode = NativeEmissionMode.Existing;
     else if (arg is "--arch" or "--architecture")
@@ -217,12 +223,16 @@ for (var i = 0; i < args.Length; i++)
             Console.Error.WriteLine($"Unknown architecture '{args[i]}'. Use mvu, viewmodel, or udf.");
             return 1;
         }
-        // Choosing an arch implies Standalone handoff.
-        emissionMode = NativeEmissionMode.Standalone;
+        // Choosing an arch implies Standalone handoff unless Native Compose was requested.
+        if (!nativeCompose)
+            emissionMode = NativeEmissionMode.Standalone;
     }
     else
         positionalArgs.Add(arg);
 }
+
+if (nativeCompose)
+    emissionMode = NativeEmissionMode.NativeCompose;
 
 var samplePath = positionalArgs.Count > 0 ? positionalArgs[0] : FindSampleAppDirectory();
 if (!Directory.Exists(samplePath))
@@ -241,6 +251,11 @@ if (emissionMode == NativeEmissionMode.Standalone)
 {
     Console.WriteLine("[st2native] Standalone applies to this whole workspace (any entry project).");
     Console.WriteLine($"[st2native] StandaloneArchitecture = {workspace.StandaloneArchitecture}");
+}
+if (emissionMode == NativeEmissionMode.NativeCompose)
+{
+    Console.WriteLine("[st2native] Native Compose applies to the Android host.");
+    Console.WriteLine($"[st2native] NativeComposeArchitecture = {workspace.StandaloneArchitecture}");
 }
 
 if (positionalArgs.Count >= 2)

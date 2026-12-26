@@ -65,7 +65,8 @@ internal static class TalkDSLPushPopNavEmitter
             appSb.AppendLine("        #date -> ('' nowUniversalSortableString).");
         foreach (var key in contact.Keys.OrderBy(k => k, StringComparer.Ordinal))
             appSb.AppendLine($"        #{key} -> ''.");
-        appSb.AppendLine("        #isDarkTheme -> false.");
+        var entryApp = pages.First(p => p.Key.Equals(entryKey, StringComparison.OrdinalIgnoreCase)).Page.AppClassName;
+        appSb.AppendLine($"        #isDarkTheme -> {TalkDSLNavStackEmitter.IsDarkThemeFromEntryInit(entryApp)}.");
         if (menuPage is not null)
             appSb.AppendLine("        #menuOpen -> false.");
         var emittedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -175,14 +176,15 @@ internal static class TalkDSLPushPopNavEmitter
         // Dock the bar and give the page the remaining height so star rows
         // (HeaderFooterPage 0.1*/0.8*/0.1*) pin the footer to the bottom.
         var shellStart = menuPage is null ? "    ^ " : "    shell := ";
+        var pageBg = TalkDSLNavStackEmitter.PageBackground(project);
         if (bar.Transparent)
         {
             // Transparent NavigationPage bar (Android/iOS translucent): the page runs under the bar.
             appSb.AppendLine(shellStart + "Overlay new");
             appSb.AppendLine("        fillHeight: true;");
             appSb.AppendLine("        pageKey: page;");
-            appSb.AppendLine("        backgroundColor: '#F6F5FA';");
-            appSb.AppendLine("        userAppTheme: #light;");
+            appSb.AppendLine($"        backgroundColor: '{pageBg}';");
+            appSb.AppendLine($"        userAppTheme: {TalkDSLNavStackEmitter.UserAppThemeExpr};");
             appSb.AppendLine("        add: (NavStackChrome applyToScroll: body model: model);");
             appSb.AppendLine("        add: ((self navBar: model dispatch: dispatch) verticalAlignment: #start; yourself);");
         }
@@ -192,8 +194,8 @@ internal static class TalkDSLPushPopNavEmitter
             appSb.AppendLine("        spacing: 0;");
             appSb.AppendLine("        fillHeight: true;");
             appSb.AppendLine("        pageKey: page;");
-            appSb.AppendLine("        backgroundColor: '#F6F5FA';");
-            appSb.AppendLine("        userAppTheme: #light;");
+            appSb.AppendLine($"        backgroundColor: '{pageBg}';");
+            appSb.AppendLine($"        userAppTheme: {TalkDSLNavStackEmitter.UserAppThemeExpr};");
             appSb.AppendLine("        add: ((self navBar: model dispatch: dispatch) dock: #top; yourself);");
             appSb.AppendLine("        add: (NavStackChrome applyToScroll: body model: model);");
         }
@@ -251,7 +253,7 @@ internal static class TalkDSLPushPopNavEmitter
 
     /// <summary>
     /// Bar look from the app's <c>NavigationPage</c> subclass (BarBackgroundColor / BarTextColor).
-    /// Without one, the shell keeps its light bar.
+    /// Without one, the bar follows the app's Light/Dark page colors.
     /// </summary>
     private static BarStyle ReadBarStyle(MauiProjectInfo project)
     {
@@ -266,8 +268,8 @@ internal static class TalkDSLPushPopNavEmitter
             if (raw.Trim().StartsWith('#')) return raw.Trim();
             return project.StyleCatalog?.TryResolveColorToken(raw, out var hex) == true ? hex : null;
         }
-        var bg = transparent ? "#00000000" : Resolve(background) ?? "#F6F5FA";
-        var glyph = Resolve(navPage?.NavBarTextColor) ?? (transparent ? "#FFFFFF" : "#17151F");
+        var bg = transparent ? "#00000000" : Resolve(background) ?? TalkDSLNavStackEmitter.PageBackground(project);
+        var glyph = Resolve(navPage?.NavBarTextColor) ?? (transparent ? "#FFFFFF" : TalkDSLNavStackEmitter.TextPrimary(project));
         return new BarStyle(transparent, bg, glyph);
     }
 

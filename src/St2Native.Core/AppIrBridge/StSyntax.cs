@@ -351,7 +351,7 @@ public static class StSyntax
             while (Peek().Kind == TokenKind.Binary && Peek().Text == "<")
                 pragmas.Add(ParsePragma());
             var temps = ParseTemporaries();
-            var statements = ParseStatements(TokenKind.End);
+            var statements = ParseStatements(TokenKind.End, temps);
             Expect(TokenKind.End);
             return new StxBody(pragmas, temps, statements, _hasComments);
         }
@@ -383,15 +383,23 @@ public static class StSyntax
             return temps;
         }
 
-        private List<StxNode> ParseStatements(TokenKind terminator)
+        private List<StxNode> ParseStatements(TokenKind terminator, List<string>? temps = null)
         {
             var statements = new List<StxNode>();
             while (true)
             {
                 while (Peek().Kind == TokenKind.Period) Next();
                 if (Peek().Kind == terminator || Peek().Kind == TokenKind.End) break;
+                if (temps is not null && Peek().Kind == TokenKind.Binary && Peek().Text == "|")
+                {
+                    temps.AddRange(ParseTemporaries());
+                    continue;
+                }
                 statements.Add(ParseStatement());
                 if (Peek().Kind == TokenKind.Period) continue;
+                // TalkDSL samples declare extra temporaries after earlier statements.
+                if (temps is not null && Peek().Kind == TokenKind.Binary && Peek().Text == "|")
+                    continue;
                 break;
             }
             while (Peek().Kind == TokenKind.Period) Next();
@@ -643,7 +651,7 @@ public static class StSyntax
                     throw new StxParseException($"Expected '|' after block parameters at {Peek().Position}.");
             }
             var temps = ParseTemporaries();
-            var statements = ParseStatements(TokenKind.RBracket);
+            var statements = ParseStatements(TokenKind.RBracket, temps);
             Expect(TokenKind.RBracket);
             return new StxBlock(parameters, temps, statements);
         }

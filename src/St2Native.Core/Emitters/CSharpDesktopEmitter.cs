@@ -2179,6 +2179,18 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                         await Tween(t => raisedScale.ScaleX = raisedScale.ScaleY = 1 + (to - 1) * t);
                         await Tween(t => raisedScale.ScaleX = raisedScale.ScaleY = to + (1 - to) * t);
                     }
+                    else if (kind is "vibrate" or "shake")
+                    {
+                        var started = System.Diagnostics.Stopwatch.StartNew();
+                        while (started.ElapsedMilliseconds < animMs)
+                        {
+                            var t = started.ElapsedMilliseconds / (double)animMs;
+                            var wave = Math.Sin(t * 18 * Math.PI * 2) * (1 - t);
+                            raisedRotate.Angle = wave * 6;
+                            await Task.Delay(16);
+                        }
+                        raisedRotate.Angle = 0;
+                    }
                 }
 
                 var raisedTap = node.GetProp("onTap");
@@ -3864,6 +3876,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             }
             case "Grid":
             {
+                // HOST_PARITY: GridStarRowInScroll — star rows wrap when height is unbounded.
                 var columnSpec = node.StringProp("columnWidths", "");
                 var columnParts = string.IsNullOrWhiteSpace(columnSpec)
                     ? Array.Empty<string>()

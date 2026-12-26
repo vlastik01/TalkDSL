@@ -82,7 +82,7 @@ public class HostParityReportTests
             ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
         Assert.NotNull(repo);
 
-        foreach (var subject in new[] { "TimePickerNativeDialog", "PickerControl", "Grid2DTracksAndSpans", "ProgressBarControl", "WrapStackLayout", "LabelUnderline", "RadialGaugeChart", "BarGaugeChart", "ImageAspectFit" })
+        foreach (var subject in new[] { "TimePickerNativeDialog", "PickerControl", "Grid2DTracksAndSpans", "ProgressBarControl", "WrapStackLayout", "LabelUnderline", "RadialGaugeChart", "BarGaugeChart", "ImageAspectFit", "GridCellDescendants", "CardAnimateOnTap", "GridStarRowInScroll" })
         {
             var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == subject);
             Assert.True(row.Live);

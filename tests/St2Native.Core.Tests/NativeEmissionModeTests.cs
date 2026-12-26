@@ -118,6 +118,67 @@ CounterApp >> apiHeaders [
     }
 
     [Fact]
+    public void NativeCompose_mode_emits_typed_compose_without_widget_ir()
+    {
+        using var dir = TempProject.CreateWithButtons();
+        var ws = new SmalltalkWorkspace(dir.Path)
+        {
+            EmissionMode = NativeEmissionMode.NativeCompose,
+            StandaloneArchitecture = StandaloneArchitecture.ViewModel
+        };
+        ws.ActiveProject = ws.DiscoveredProjects.FirstOrDefault();
+        var kotlin = ws.EmitKotlin();
+
+        Assert.Contains("@Composable", kotlin, StringComparison.Ordinal);
+        Assert.Contains("fun CounterAppScreen", kotlin, StringComparison.Ordinal);
+        Assert.Contains("data class CounterAppModel", kotlin, StringComparison.Ordinal);
+        Assert.Contains("sealed class Msg", kotlin, StringComparison.Ordinal);
+        Assert.Contains("data object Increment", kotlin, StringComparison.Ordinal);
+        Assert.Contains(".copy(count =", kotlin, StringComparison.Ordinal);
+        Assert.Contains("class AppViewModel", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("Widget(", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("ssWidgetProp", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("viewDispatch", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("ssAt(", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("javaClass", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("java.lang.reflect", kotlin, StringComparison.Ordinal);
+
+        ws.RebuildAllTargets();
+        var androidDir = Path.Combine(dir.Path, "Generated", "CounterMobileApp", "KotlinAndroid");
+        var src = Path.Combine(androidDir, "app", "src", "main", "java", "com", "countermobileapp", "compose", "app");
+        Assert.True(File.Exists(Path.Combine(src, "Screens.kt")), src);
+        Assert.True(File.Exists(Path.Combine(src, "AppViewModel.kt")));
+        Assert.False(File.Exists(Path.Combine(src, "ComposeWidgets.kt")));
+        var gradle = File.ReadAllText(Path.Combine(androidDir, "app", "build.gradle.kts"));
+        Assert.Contains("com.countermobileapp.compose", gradle, StringComparison.Ordinal);
+        Assert.DoesNotContain("com.talkdsl.countermobileapp", gradle, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Arch_alone_still_selects_standalone_android_widget_host()
+    {
+        using var dir = TempProject.CreateWithButtons();
+        var ws = new SmalltalkWorkspace(dir.Path)
+        {
+            EmissionMode = NativeEmissionMode.Standalone,
+            StandaloneArchitecture = StandaloneArchitecture.ViewModel
+        };
+        ws.ActiveProject = ws.DiscoveredProjects.FirstOrDefault();
+        ws.RebuildAllTargets();
+        var src = Path.Combine(
+            dir.Path, "Generated", "CounterMobileApp", "KotlinAndroid",
+            "app", "src", "main", "java", "com", "countermobileapp", "app");
+        Assert.True(Directory.Exists(src), src);
+        var files = Directory.GetFiles(src, "*.kt");
+        var joined = string.Join("\n", files.Select(File.ReadAllText));
+        Assert.Contains("viewDispatch", joined, StringComparison.Ordinal);
+        Assert.Contains("ComposeWidgets.kt", string.Join("\n", files.Select(Path.GetFileName)), StringComparison.Ordinal);
+        Assert.DoesNotContain("package com.countermobileapp.compose.app", joined, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(src, "Screens.kt")));
+        Assert.False(File.Exists(Path.Combine(src, "AppUi.kt")));
+    }
+
+    [Fact]
     public void Standalone_mode_emits_typed_model_and_compose_view()
     {
         using var dir = TempProject.Create();
@@ -159,6 +220,44 @@ CounterApp >> apiHeaders [
         Assert.Contains("override fun ComposeView", kotlin, StringComparison.Ordinal);
         Assert.Contains("Column(", kotlin, StringComparison.Ordinal);
         Assert.Contains("Text(text =", kotlin, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Standalone_nested_page_view_reads_the_shell_model()
+    {
+        using var dir = TempProject.CreateWithNestedPage();
+        var ws = new SmalltalkWorkspace(dir.Path) { EmissionMode = NativeEmissionMode.Standalone };
+        ws.ActiveProject = ws.DiscoveredProjects.FirstOrDefault();
+        var kotlin = ws.EmitKotlin();
+        var swift = ws.EmitSwift();
+
+        Assert.DoesNotContain("(model as PageAppModel)", kotlin, StringComparison.Ordinal);
+        Assert.Contains("ssAt(model, Named(\"title\"))", kotlin, StringComparison.Ordinal);
+        Assert.Contains("is ShellAppModel -> return when (k)", kotlin, StringComparison.Ordinal);
+        Assert.Contains("is PageAppModel -> return when (k)", kotlin, StringComparison.Ordinal);
+        Assert.Contains("\"title\" -> collection.title", kotlin, StringComparison.Ordinal);
+        Assert.Contains("collection.copy(title = value)", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("javaClass", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("java.lang.reflect", kotlin, StringComparison.Ordinal);
+
+        Assert.Contains("collection as? ShellAppModel", swift, StringComparison.Ordinal);
+        Assert.Contains("collection as? PageAppModel", swift, StringComparison.Ordinal);
+        Assert.Contains("case \"title\": return model.title", swift, StringComparison.Ordinal);
+
+        ws.RebuildAllTargets();
+        var composePath = Path.Combine(
+            dir.Path, "Generated", "CounterMobileApp", "KotlinAndroid",
+            "app", "src", "main", "java", "com", "countermobileapp", "app", "ComposeWidgets.kt");
+        Assert.True(File.Exists(composePath), composePath);
+        var compose = File.ReadAllText(composePath);
+        Assert.Contains("\"Label\" ->", compose, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"Slider\" ->", compose, StringComparison.Ordinal);
+
+        var runtimePath = Path.Combine(dir.Path, "Generated", "CounterMobileApp", "Swift", "Runtime.swift");
+        Assert.True(File.Exists(runtimePath), runtimePath);
+        var runtime = File.ReadAllText(runtimePath);
+        Assert.Contains("case \"Label\":", runtime, StringComparison.Ordinal);
+        Assert.DoesNotContain("case \"Slider\":", runtime, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -600,6 +699,74 @@ CounterApp >> view: model dispatch: dispatch [
     ^ VerticalStack new
         add: (Label new text: (model at: #count) asString; yourself);
         yourself
+]
+""");
+            return new TempProject(path);
+        }
+
+        public static TempProject CreateWithNestedPage()
+        {
+            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "talkdsl-emit-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(path);
+            Directory.CreateDirectory(System.IO.Path.Combine(path, "Shared"));
+            Directory.CreateDirectory(System.IO.Path.Combine(path, "Projects"));
+            File.WriteAllText(System.IO.Path.Combine(path, "Projects", "Projects.st"), """
+TalkDSLProject subclass: #CounterMobileProject
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+CounterMobileProject class >> spec [
+    <protocol: 'project-spec'>
+    ^ #{
+        #name -> 'CounterMobileApp'.
+        #entryClass -> #ShellApp.
+        #packages -> #( 'App' ).
+        #targets -> #( #swift #kotlin #csharp #csharpDesktop ).
+        #excludeProtocols -> #( 'tests' 'dev-playground' 'project-spec' ).
+        #interopLibraries -> #( ).
+        #assets -> #( )
+    }
+]
+""");
+            File.WriteAllText(System.IO.Path.Combine(path, "Shared", "App.st"), """
+SmalltalkMVUApp subclass: #PageApp
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+PageApp >> init [
+    <protocol: 'mvu-lifecycle'>
+    ^ #{ #title -> 'Nested' }
+]
+
+PageApp >> update: msg model: model [
+    <protocol: 'mvu-lifecycle'>
+    ^ model
+]
+
+PageApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ Label new
+        text: ((model at: #title) asString);
+        yourself
+]
+
+SmalltalkMVUApp subclass: #ShellApp
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+ShellApp >> init [
+    <protocol: 'mvu-lifecycle'>
+    ^ #{ #title -> 'Shell'. #page -> 'page' }
+]
+
+ShellApp >> update: msg model: model [
+    <protocol: 'mvu-lifecycle'>
+    ^ model
+]
+
+ShellApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ PageApp new view: model dispatch: dispatch
 ]
 """);
             return new TempProject(path);

@@ -92,6 +92,108 @@ internal static class StandaloneSwiftEmit
         sb.AppendLine();
     }
 
+    /// <summary>
+    /// Standalone Swift keeps typed Model structs, but <c>view:dispatch:</c> still reads
+    /// fields with <c>ssAt</c>. Nested pages also receive the shell model.
+    /// </summary>
+    public static string ApplyModelCollectionAccess(
+        string runtime,
+        IReadOnlyDictionary<string, StandaloneMvuAnalyzer.AppShape> shapes)
+    {
+        if (shapes.Count == 0)
+            return runtime;
+
+        const string oldAt = """
+public func ssAt(_ collection: Any?, _ key: Any?) -> Any? {
+    if let dict = collection as? [String: Any?] {
+        return dict[ssKeyString(key)] ?? nil
+    }
+    if let arr = collection as? [Any?] {
+        let idx = ssInt(key) - 1
+        if idx >= 0 && idx < arr.count { return arr[idx] }
+    }
+    return nil
+}
+""";
+        const string oldPut = """
+public func ssAtPutImmutable(_ collection: Any?, _ key: Any?, _ value: Any?) -> Any? {
+    var copy = (collection as? [String: Any?]) ?? [:]
+    copy[ssKeyString(key)] = value
+    return copy
+}
+""";
+        if (!runtime.Contains(oldAt, StringComparison.Ordinal) || !runtime.Contains(oldPut, StringComparison.Ordinal))
+            throw new InvalidOperationException("Standalone Swift runtime is missing ssAt / ssAtPutImmutable.");
+
+        return runtime
+            .Replace(oldAt, EmitModelAwareSsAt(shapes), StringComparison.Ordinal)
+            .Replace(oldPut, EmitModelAwareSsAtPutImmutable(shapes), StringComparison.Ordinal);
+    }
+
+    private static string EmitModelAwareSsAt(
+        IReadOnlyDictionary<string, StandaloneMvuAnalyzer.AppShape> shapes)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("public func ssAt(_ collection: Any?, _ key: Any?) -> Any? {");
+        sb.AppendLine("    let k = ssKeyString(key)");
+        foreach (var shape in shapes.Values.OrderBy(s => s.ClassName, StringComparer.Ordinal))
+        {
+            var typeName = StandaloneMvuAnalyzer.ModelTypeName(shape.ClassName);
+            sb.AppendLine($"    if let model = collection as? {typeName} {{");
+            sb.AppendLine("        switch k {");
+            if (shape.Fields.Count == 0)
+                sb.AppendLine("        case \"unused\": return model.unused");
+            else
+            {
+                foreach (var f in shape.Fields)
+                    sb.AppendLine($"        case \"{f.Name}\": return model.{f.Name}");
+            }
+            sb.AppendLine("        default: return nil");
+            sb.AppendLine("        }");
+            sb.AppendLine("    }");
+        }
+        sb.AppendLine("    if let dict = collection as? [String: Any?] {");
+        sb.AppendLine("        return dict[k] ?? nil");
+        sb.AppendLine("    }");
+        sb.AppendLine("    if let arr = collection as? [Any?] {");
+        sb.AppendLine("        let idx = ssInt(key) - 1");
+        sb.AppendLine("        if idx >= 0 && idx < arr.count { return arr[idx] }");
+        sb.AppendLine("    }");
+        sb.AppendLine("    return nil");
+        sb.AppendLine("}");
+        return sb.ToString().TrimEnd();
+    }
+
+    private static string EmitModelAwareSsAtPutImmutable(
+        IReadOnlyDictionary<string, StandaloneMvuAnalyzer.AppShape> shapes)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("public func ssAtPutImmutable(_ collection: Any?, _ key: Any?, _ value: Any?) -> Any? {");
+        sb.AppendLine("    let k = ssKeyString(key)");
+        foreach (var shape in shapes.Values.OrderBy(s => s.ClassName, StringComparer.Ordinal))
+        {
+            var typeName = StandaloneMvuAnalyzer.ModelTypeName(shape.ClassName);
+            sb.AppendLine($"    if var model = collection as? {typeName} {{");
+            sb.AppendLine("        switch k {");
+            if (shape.Fields.Count == 0)
+                sb.AppendLine("        case \"unused\": model.unused = value");
+            else
+            {
+                foreach (var f in shape.Fields)
+                    sb.AppendLine($"        case \"{f.Name}\": model.{f.Name} = value");
+            }
+            sb.AppendLine("        default: break");
+            sb.AppendLine("        }");
+            sb.AppendLine("        return model");
+            sb.AppendLine("    }");
+        }
+        sb.AppendLine("    var copy = (collection as? [String: Any?]) ?? [:]");
+        sb.AppendLine("    copy[k] = value");
+        sb.AppendLine("    return copy");
+        sb.AppendLine("}");
+        return sb.ToString().TrimEnd();
+    }
+
     public static string EmitModelConstructor(StandaloneMvuAnalyzer.AppShape shape)
     {
         var typeName = StandaloneMvuAnalyzer.ModelTypeName(shape.ClassName);

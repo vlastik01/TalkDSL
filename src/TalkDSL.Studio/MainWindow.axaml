@@ -34,6 +34,10 @@
                 Content="Create Project..."
                 Background="#89B4FA" Foreground="#11111B" FontWeight="SemiBold"
                 ToolTip.Tip="Pick an empty folder outside this repo and write a small TalkDSL app there"/>
+        <Button Name="OpenProjectButton"
+                Content="Open Project..."
+                Background="#89B4FA" Foreground="#11111B" FontWeight="SemiBold"
+                ToolTip.Tip="Open an existing TalkDSL project folder (one that contains .st files)"/>
         <Border Width="1" Background="#45475A" Margin="4,2"/>
         <TextBlock Text="Deploy:" VerticalAlignment="Center" Foreground="#A6ADC8" FontSize="12"/>
         <ComboBox Width="100"

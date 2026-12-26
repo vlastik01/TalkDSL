@@ -11,6 +11,9 @@ internal static class EmissionModeHelpers
     public static bool IsStandalone(NativeEmissionMode mode)
         => mode == NativeEmissionMode.Standalone;
 
+    public static bool IsNativeCompose(NativeEmissionMode mode)
+        => mode == NativeEmissionMode.NativeCompose;
+
     public static bool ShouldEmitReleaseMessages(NativeEmissionMode mode)
         => mode is NativeEmissionMode.Release or NativeEmissionMode.Standalone;
 

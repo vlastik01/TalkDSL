@@ -1,4 +1,5 @@
 "Migrated from MAUI AppFlyoutPage.xaml + FlyoutShellViewModel"
+
 SmalltalkMVUApp subclass: #MigratedFlyoutApp
     instanceVariableNames: ''
     classVariableNames: ''.
@@ -21,9 +22,7 @@ MigratedFlyoutApp >> update: msg model: model [
         #toggleFlyout -> [
             model at: #isFlyoutOpen putImmutable: ((model at: #isFlyoutOpen) ifTrue: [ false ] ifFalse: [ true ])
         ].
-        #closeFlyout -> [
-            model at: #isFlyoutOpen putImmutable: false
-        ].
+        #closeFlyout -> [ model at: #isFlyoutOpen putImmutable: false ].
         #selectHome -> [
             | next |
             FlyoutChrome applyStatusBarForRoute: 'Home'.
@@ -70,8 +69,23 @@ MigratedFlyoutApp >> view: model dispatch: dispatch [
             padding: 16;
             spacing: 12;
             backgroundColor: '#FFFFFF';
-            add: (Label new text: 'Menu'; fontSize: 22; bold; color: '#1C1C1E'; yourself);
-            add: (ListView new items: (model at: #menuItems); spacing: 8; selectedItem: (model at: #route); onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]; yourself);
+            add: (Label new
+                text: 'Menu';
+                fontSize: 22;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (ListView new
+                items: (model at: #menuItems);
+                spacing: 8;
+                selectedItem: (model at: #route);
+                onSelect: [ :item |
+                    dispatch value: #{
+                        #type -> #selectMenuItem.
+                        #value -> (item asString)
+                    }
+                ];
+                yourself);
             add: (Button new
                 text: 'Home';
                 foregroundColor: '#FFFFFF';
@@ -98,47 +112,52 @@ MigratedFlyoutApp >> view: model dispatch: dispatch [
                 yourself);
             yourself);
         detail: (VerticalStack new
-                spacing: 8;
+            spacing: 8;
+            backgroundColor: '#FFFFFF';
+            add: (HorizontalStack new
+                padding: 10;
+                spacing: 12;
                 backgroundColor: '#FFFFFF';
-                add: (HorizontalStack new
-                    padding: 10;
-                    spacing: 12;
+                add: (Button new
+                    text: 'Menu';
+                    padding: 8;
+                    cornerRadius: 8;
                     backgroundColor: '#FFFFFF';
-                    add: (Button new
-                        text: 'Menu';
-                        padding: 8;
-                        cornerRadius: 8;
-                        backgroundColor: '#FFFFFF';
-                        alignment: #start;
-                        foregroundColor: '#1C1C1E';
-                        onTap: [ dispatch value: #toggleFlyout ];
-                        yourself);
-                    add: (Label new
-                        text: 'Detail';
-                        alignment: #center;
-                        fontSize: 17;
-                        bold;
-                        color: '#1C1C1E';
-                        yourself);
+                    alignment: #start;
+                    foregroundColor: '#1C1C1E';
+                    onTap: [ dispatch value: #toggleFlyout ];
                     yourself);
-                add: (VerticalStack new
-                    padding: 20;
-                    spacing: 12;
-                    add: (Button new
-                        text: 'Open menu';
-                        foregroundColor: '#FFFFFF';
-                        backgroundColor: '#512BD4';
-                        cornerRadius: 8;
-                        padding: 14;
-                        onTap: [ dispatch value: #toggleFlyout ];
-                        yourself);
-                    add: (Label new text: ('Route: ', (model at: #route) asString); fontSize: 20; color: '#1C1C1E'; yourself);
+                add: (Label new
+                    text: 'Detail';
+                    alignment: #center;
+                    fontSize: 17;
+                    bold;
+                    color: '#1C1C1E';
                     yourself);
                 yourself);
+            add: (VerticalStack new
+                padding: 20;
+                spacing: 12;
+                add: (Button new
+                    text: 'Open menu';
+                    foregroundColor: '#FFFFFF';
+                    backgroundColor: '#512BD4';
+                    cornerRadius: 8;
+                    padding: 14;
+                    onTap: [ dispatch value: #toggleFlyout ];
+                    yourself);
+                add: (Label new
+                    text: ('Route: ' , ((model at: #route) asString));
+                    fontSize: 20;
+                    color: '#1C1C1E';
+                    yourself);
+                yourself);
+            yourself);
         yourself
 ]
 
 "Migrated from MAUI SimpleFlyoutPage.xaml + SimpleFlyoutViewModel"
+
 SmalltalkMVUApp subclass: #MigratedFlyoutApp
     instanceVariableNames: ''
     classVariableNames: ''.
@@ -161,9 +180,7 @@ MigratedFlyoutApp >> update: msg model: model [
         #toggleFlyout -> [
             model at: #isFlyoutOpen putImmutable: ((model at: #isFlyoutOpen) ifTrue: [ false ] ifFalse: [ true ])
         ].
-        #closeFlyout -> [
-            model at: #isFlyoutOpen putImmutable: false
-        ].
+        #closeFlyout -> [ model at: #isFlyoutOpen putImmutable: false ].
         #selectHome -> [
             | next |
             next := model.
@@ -199,8 +216,23 @@ MigratedFlyoutApp >> view: model dispatch: dispatch [
             padding: 16;
             spacing: 12;
             backgroundColor: '#FFFFFF';
-            add: (Label new text: 'Menu'; fontSize: 22; bold; color: '#1C1C1E'; yourself);
-            add: (ListView new items: (model at: #menuItems); spacing: 8; selectedItem: (model at: #route); onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]; yourself);
+            add: (Label new
+                text: 'Menu';
+                fontSize: 22;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (ListView new
+                items: (model at: #menuItems);
+                spacing: 8;
+                selectedItem: (model at: #route);
+                onSelect: [ :item |
+                    dispatch value: #{
+                        #type -> #selectMenuItem.
+                        #value -> (item asString)
+                    }
+                ];
+                yourself);
             add: (Button new
                 text: 'Home';
                 foregroundColor: '#FFFFFF';
@@ -233,7 +265,12 @@ MigratedFlyoutApp >> view: model dispatch: dispatch [
                     padding: 8;
                     onTap: [ dispatch value: #toggleFlyout ];
                     yourself);
-                add: (Label new text: 'Detail'; fontSize: 17; bold; color: '#1C1C1E'; yourself);
+                add: (Label new
+                    text: 'Detail';
+                    fontSize: 17;
+                    bold;
+                    color: '#1C1C1E';
+                    yourself);
                 yourself);
             add: (VerticalStack new
                 padding: 20;
@@ -247,13 +284,18 @@ MigratedFlyoutApp >> view: model dispatch: dispatch [
                     padding: 14;
                     onTap: [ dispatch value: #toggleFlyout ];
                     yourself);
-                add: (Label new text: ('Route: ', (model at: #route) asString); fontSize: 20; color: '#1C1C1E'; yourself);
+                add: (Label new
+                    text: ('Route: ' , ((model at: #route) asString));
+                    fontSize: 20;
+                    color: '#1C1C1E';
+                    yourself);
                 yourself);
             yourself);
         yourself
 ]
 
 "Migrated from MAUI MainPage.xaml + MainViewModel"
+
 SmalltalkMVUApp subclass: #FlyoutShellMauiApp
     instanceVariableNames: ''
     classVariableNames: ''.
@@ -278,18 +320,10 @@ FlyoutShellMauiApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #setDarkMode -> [
-            model at: #darkMode putImmutable: (msg at: #value)
-        ].
-        #setNewTaskText -> [
-            model at: #newTaskText putImmutable: (msg at: #value)
-        ].
-        #increment -> [
-            model at: #count putImmutable: ((model at: #count) + (model at: #step))
-        ].
-        #decrement -> [
-            model at: #count putImmutable: ((model at: #count) - (model at: #step))
-        ].
+        #setDarkMode -> [ model at: #darkMode putImmutable: (msg at: #value) ].
+        #setNewTaskText -> [ model at: #newTaskText putImmutable: (msg at: #value) ].
+        #increment -> [ model at: #count putImmutable: ((model at: #count) + (model at: #step)) ].
+        #decrement -> [ model at: #count putImmutable: ((model at: #count) - (model at: #step)) ].
         #reset -> [
             | next |
             next := model.
@@ -298,30 +332,34 @@ FlyoutShellMauiApp >> update: msg model: model [
             next
         ].
         #addTask -> [
-            (((model at: #newTaskText) == '')
-                ifTrue: [ model ]
-                ifFalse: [
+            (((model at: #newTaskText) == '') ifTrue: [ model ] ifFalse: [
                 | next |
                 next := model.
                 next := next at: #tasks putImmutable: ((next at: #tasks) addImmutable: (next at: #newTaskText)).
                 next := next at: #newTaskText putImmutable: ''.
                 next := next at: #status putImmutable: 'Task added'.
                 next
-                ])
+            ])
         ].
         #removeLastTask -> [
-            (((((model at: #tasks) size) > 0) ifTrue: [ model at: #tasks putImmutable: ((model at: #tasks) removeAtImmutable: ((model at: #tasks) size)) ] ifFalse: [ model ]))
+            (((((model at: #tasks) size) > 0) ifTrue: [
+                model at: #tasks putImmutable: ((model at: #tasks) removeAtImmutable: ((model at: #tasks) size))
+            ] ifFalse: [ model ]))
         ].
         #fetchQuote -> [
-            (model at: #status putImmutable: 'Fetching...')
-                withCmd: ((Http get: 'https://httpbin.org/uuid')
-                toCmdKey: #fetchQuote
-                onSuccess: [ :body | #{ #type -> #fetchQuoteLoaded. #payload -> body } ]
-                onError: [ :err | #{ #type -> #fetchQuoteFailed. #error -> err } ])
+            (model at: #status putImmutable: 'Fetching...') withCmd: ((Http get: 'https://httpbin.org/uuid') toCmdKey: #fetchQuote onSuccess: [ :body |
+                #{
+                    #type -> #fetchQuoteLoaded.
+                    #payload -> body
+                }
+            ] onError: [ :err |
+                #{
+                    #type -> #fetchQuoteFailed.
+                    #error -> err
+                }
+            ])
         ].
-        #setStatefulButtonState -> [
-            model at: #statefulButtonState putImmutable: (msg at: #value)
-        ].
+        #setStatefulButtonState -> [ model at: #statefulButtonState putImmutable: (msg at: #value) ].
         #fetchQuoteLoaded -> [
             | next |
             next := model.
@@ -346,14 +384,24 @@ FlyoutShellMauiApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             padding: 20;
             spacing: 14;
-            add: (Label new text: 'MAUI Task Counter'; fontSize: 24; bold; color: '#1C1C1E'; yourself);
+            add: (Label new
+                text: 'MAUI Task Counter';
+                fontSize: 24;
+                bold;
+                color: '#1C1C1E';
+                yourself);
             add: (Card new
                 padding: 14;
                 cornerRadius: 10;
                 backgroundColor: '#1E1E2E';
                 add: (VerticalStack new
                     spacing: 10;
-                    add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 20; bold; color: #white; yourself);
+                    add: (Label new
+                        text: ('Count: ' , ((model at: #count) asString));
+                        fontSize: 20;
+                        bold;
+                        color: #white;
+                        yourself);
                     add: (HorizontalStack new
                         spacing: 10;
                         add: (Button new
@@ -385,7 +433,16 @@ FlyoutShellMauiApp >> view: model dispatch: dispatch [
                 yourself);
             add: (HorizontalStack new
                 spacing: 10;
-                add: (TextField new text: (model at: #newTaskText) asString; onChange: [ :val | dispatch value: #{ #type -> #setNewTaskText. #value -> val } ]; placeholder: 'Enter a new task...'; yourself);
+                add: (TextField new
+                    text: ((model at: #newTaskText) asString);
+                    onChange: [ :val |
+                        dispatch value: #{
+                            #type -> #setNewTaskText.
+                            #value -> val
+                        }
+                    ];
+                    placeholder: 'Enter a new task...';
+                    yourself);
                 add: (Button new
                     text: 'Add Task';
                     padding: 12;
@@ -403,7 +460,10 @@ FlyoutShellMauiApp >> view: model dispatch: dispatch [
                     onTap: [ dispatch value: #removeLastTask ];
                     yourself);
                 yourself);
-            add: (ListView new items: (model at: #tasks); spacing: 8; yourself);
+            add: (ListView new
+                items: (model at: #tasks);
+                spacing: 8;
+                yourself);
             add: (HorizontalStack new
                 spacing: 10;
                 add: (Button new
@@ -414,57 +474,84 @@ FlyoutShellMauiApp >> view: model dispatch: dispatch [
                     foregroundColor: #white;
                     onTap: [ dispatch value: #fetchQuote ];
                     yourself);
-                add: (Label new text: ('Status: ', (model at: #status) asString); fontSize: 14; color: '#1C1C1E'; yourself);
+                add: (Label new
+                    text: ('Status: ' , ((model at: #status) asString));
+                    fontSize: 14;
+                    color: '#1C1C1E';
+                    yourself);
                 yourself);
-            add: (Label new text: (model at: #quoteResponse) asString; fontSize: 13; color: '#1C1C1E'; yourself);
-            add: (Label new text: 'Tap to refresh quote'; fontSize: 14; color: '#512BD4'; onTap: [ dispatch value: #fetchQuote ]; yourself);
-            add: (Label new text: 'Behavior-driven increment'; fontSize: 14; color: '#1C1C1E'; onTap: [ dispatch value: #increment ]; yourself);
+            add: (Label new
+                text: ((model at: #quoteResponse) asString);
+                fontSize: 13;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: 'Tap to refresh quote';
+                fontSize: 14;
+                color: '#512BD4';
+                onTap: [ dispatch value: #fetchQuote ];
+                yourself);
+            add: (Label new
+                text: 'Behavior-driven increment';
+                fontSize: 14;
+                color: '#1C1C1E';
+                onTap: [ dispatch value: #increment ];
+                yourself);
             add: ((model at: #statefulButtonState) match: #{
-                    #Disabled -> [
-                        Button new
-                            text: 'Stateful';
-                            padding: 12;
-                            cornerRadius: 8;
-                            onTap: [ dispatch value: #reset ];
-                            backgroundColor: '#C6C6C8';
-                            foregroundColor: '#8E8E93';
-                            color: '#8E8E93';
-                            opacity: 0.6;
-                            yourself
-                    ].
-                    #Normal -> [
-                        Button new
-                            text: 'Stateful';
-                            padding: 12;
-                            cornerRadius: 8;
-                            onTap: [ dispatch value: #reset ];
-                            backgroundColor: '#512BD4';
-                            foregroundColor: #white;
-                            color: #white;
-                            yourself
-                    ].
-                    #_ -> [
-                        Button new
-                            text: 'Stateful';
-                            padding: 12;
-                            cornerRadius: 8;
-                            backgroundColor: '#512BD4';
-                            foregroundColor: #white;
-                            onTap: [ dispatch value: #reset ];
-                            yourself
-                    ]
-                });
-            add: (Switch new isOn: (model at: #darkMode); onChange: [ :val | dispatch value: #{ #type -> #setDarkMode. #value -> val } ]; yourself);
+                #Disabled -> [
+                    Button new
+                        text: 'Stateful';
+                        padding: 12;
+                        cornerRadius: 8;
+                        onTap: [ dispatch value: #reset ];
+                        backgroundColor: '#C6C6C8';
+                        foregroundColor: '#8E8E93';
+                        color: '#8E8E93';
+                        opacity: 0.6;
+                        yourself
+                ].
+                #Normal -> [
+                    Button new
+                        text: 'Stateful';
+                        padding: 12;
+                        cornerRadius: 8;
+                        onTap: [ dispatch value: #reset ];
+                        backgroundColor: '#512BD4';
+                        foregroundColor: #white;
+                        color: #white;
+                        yourself
+                ].
+                #_ -> [
+                    Button new
+                        text: 'Stateful';
+                        padding: 12;
+                        cornerRadius: 8;
+                        backgroundColor: '#512BD4';
+                        foregroundColor: #white;
+                        onTap: [ dispatch value: #reset ];
+                        yourself
+                ]
+            });
+            add: (Switch new
+                isOn: (model at: #darkMode);
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setDarkMode.
+                        #value -> val
+                    }
+                ];
+                yourself);
             yourself);
         yourself
 ]
 
 "Shared fallback for the migrated flyout status bar. Platform files override this selector."
+
 SmalltalkObject subclass: #FlyoutChrome
     instanceVariableNames: ''
     classVariableNames: ''.
 
 FlyoutChrome class >> applyStatusBarForRoute: route [
     <protocol: 'native-shared'>
-    ^ 'status:' , route asString
+    ^ 'status:' , (route asString)
 ]

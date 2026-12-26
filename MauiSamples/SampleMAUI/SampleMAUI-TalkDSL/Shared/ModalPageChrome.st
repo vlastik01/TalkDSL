@@ -1,4 +1,5 @@
 "Reusable PushModalAsync / PopModalAsync chrome: slide up on open, slide down on dismiss."
+
 SmalltalkObject subclass: #ModalPageChrome
     instanceVariableNames: ''
     classVariableNames: ''.

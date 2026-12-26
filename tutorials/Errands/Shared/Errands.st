@@ -26,26 +26,20 @@ ErrandsApp >> update: msg model: model [
         #toggleMenu -> [
             model at: #menuOpen putImmutable: ((model at: #menuOpen) ifTrue: [ false ] ifFalse: [ true ])
         ].
-        #closeMenu -> [
-            model at: #menuOpen putImmutable: false
-        ].
+        #closeMenu -> [ model at: #menuOpen putImmutable: false ].
         #showList -> [
             (model at: #screen putImmutable: #list) at: #menuOpen putImmutable: false
         ].
         #showAbout -> [
             (model at: #screen putImmutable: #about) at: #menuOpen putImmutable: false
         ].
-        #setDraft -> [
-            model at: #draft putImmutable: (msg at: #value)
-        ].
+        #setDraft -> [ model at: #draft putImmutable: (msg at: #value) ].
         #addItem -> [
-            (((model at: #draft) == '')
-                ifTrue: [ model ]
-                ifFalse: [
-                    | next |
-                    next := model at: #items putImmutable: ((model at: #items) addImmutable: (model at: #draft)).
-                    next at: #draft putImmutable: ''
-                ])
+            (((model at: #draft) == '') ifTrue: [ model ] ifFalse: [
+                | next |
+                next := model at: #items putImmutable: ((model at: #items) addImmutable: (model at: #draft)).
+                next at: #draft putImmutable: ''
+            ])
         ].
         #openItem -> [
             (model at: #selected putImmutable: (msg at: #value)) at: #screen putImmutable: #detail
@@ -54,14 +48,10 @@ ErrandsApp >> update: msg model: model [
             | items index next |
             items := model at: #items.
             index := items indexOf: (model at: #selected).
-            next := (index > 0)
-                ifTrue: [ model at: #items putImmutable: (items removeAtImmutable: index) ]
-                ifFalse: [ model ].
+            next := (index > 0) ifTrue: [ model at: #items putImmutable: (items removeAtImmutable: index) ] ifFalse: [ model ].
             (next at: #selected putImmutable: '') at: #screen putImmutable: #list
         ].
-        #back -> [
-            model at: #screen putImmutable: #list
-        ].
+        #back -> [ model at: #screen putImmutable: #list ].
         #_ -> [ model ]
     }
 ]
@@ -83,7 +73,12 @@ ErrandsApp >> menu: model dispatch: dispatch [
         spacing: 12;
         padding: 16;
         backgroundColor: '#102027';
-        add: (Label new text: 'Errands'; fontSize: 22; bold; color: '#E0F2F1'; yourself);
+        add: (Label new
+            text: 'Errands';
+            fontSize: 22;
+            bold;
+            color: '#E0F2F1';
+            yourself);
         add: (Button new
             text: 'List';
             padding: 12;
@@ -121,7 +116,6 @@ ErrandsApp >> listScreen: model dispatch: dispatch [
         rowHeights: 'auto,auto,auto,*';
         spacing: 14;
         padding: 20;
-       
         add: (Button new
             text: 'Menu';
             padding: 10;
@@ -131,14 +125,25 @@ ErrandsApp >> listScreen: model dispatch: dispatch [
             onTap: [ dispatch value: #toggleMenu ];
             row: 0;
             yourself);
-        add: (Label new text: 'Today'; fontSize: 28; bold; color: '#102027'; row: 1; yourself);
+        add: (Label new
+            text: 'Today';
+            fontSize: 28;
+            bold;
+            color: '#102027';
+            row: 1;
+            yourself);
         add: (HorizontalStack new
             row: 2;
             spacing: 10;
             add: (TextField new
-                text: (model at: #draft) asString;
+                text: ((model at: #draft) asString);
                 placeholder: 'New errand';
-                onChange: [ :val | dispatch value: #{ #type -> #setDraft. #value -> val } ];
+                onChange: [ :val |
+                    dispatch value: #{
+                        #type -> #setDraft.
+                        #value -> val
+                    }
+                ];
                 onSubmit: [ dispatch value: #addItem ];
                 yourself);
             add: (Button new
@@ -152,33 +157,53 @@ ErrandsApp >> listScreen: model dispatch: dispatch [
             yourself);
         add: (ScrollView new
             row: 3;
-            add: (self collectionView: (model at: #items)
-                itemTemplate: [ :item | self itemRow: item dispatch: dispatch ]);
+            add: (self collectionView: (model at: #items) itemTemplate: [ :item |
+                self itemRow: item dispatch: dispatch
+            ]);
             yourself);
         yourself
 ]
 
 "MAUI DataTemplate: how one errand looks."
+
 ErrandsApp >> itemRow: item dispatch: dispatch [
     <protocol: 'ui-views'>
     | card highlighted |
     highlighted := item asString beginsWith: 'p'.
     card := Card new.
-    highlighted
-        ifTrue: [ card alignment: #start; width: Screen width / 2; backgroundColor: 'yellow' ]
-        ifFalse: [ card alignment: #stretch; backgroundColor: 'white' ].
-    ^ card padding: 12;
+    highlighted ifTrue: [
+        card
+            alignment: #start;
+            width: (Screen width / 2);
+            backgroundColor: 'yellow'
+    ] ifFalse: [
+        card
+            alignment: #stretch;
+            backgroundColor: 'white'
+    ].
+    ^ card
+        padding: 12;
         cornerRadius: 10;
         add: (HorizontalStack new
             spacing: 12;
-            add: (Label new text: item asString; fontSize: 17; color: '#102027'; verticalAlignment: #center; yourself);
+            add: (Label new
+                text: (item asString);
+                fontSize: 17;
+                color: '#102027';
+                verticalAlignment: #center;
+                yourself);
             add: (Button new
                 text: 'Open';
                 padding: 8;
                 cornerRadius: 8;
                 backgroundColor: '#00897B';
                 foregroundColor: #white;
-                onTap: [ dispatch value: #{ #type -> #openItem. #value -> item asString } ];
+                onTap: [
+                    dispatch value: #{
+                        #type -> #openItem.
+                        #value -> (item asString)
+                    }
+                ];
                 yourself);
             yourself);
         yourself
@@ -198,7 +223,12 @@ ErrandsApp >> detailScreen: model dispatch: dispatch [
             foregroundColor: #white;
             onTap: [ dispatch value: #back ];
             yourself);
-        add: (Label new text: (model at: #selected) asString; fontSize: 26; bold; color: '#102027'; yourself);
+        add: (Label new
+            text: ((model at: #selected) asString);
+            fontSize: 26;
+            bold;
+            color: '#102027';
+            yourself);
         add: (Button new
             text: 'Mark done';
             padding: 12;
@@ -224,7 +254,12 @@ ErrandsApp >> aboutScreen: model dispatch: dispatch [
             foregroundColor: #white;
             onTap: [ dispatch value: #toggleMenu ];
             yourself);
-        add: (Label new text: 'About'; fontSize: 28; bold; color: '#102027'; yourself);
+        add: (Label new
+            text: 'About';
+            fontSize: 28;
+            bold;
+            color: '#102027';
+            yourself);
         add: (Label new
             text: 'One Smalltalk file. Live on the desktop, Swift on iPhone, Kotlin on Android.';
             fontSize: 16;
@@ -234,13 +269,15 @@ ErrandsApp >> aboutScreen: model dispatch: dispatch [
 ]
 
 "MAUI CollectionView: one itemTemplate row per errand, stacked."
+
 ErrandsApp >> collectionView: items itemTemplate: template [
     <protocol: 'ui-views'>
     ^ items inject: (VerticalStack new
-            spacing: 8;
-            padding: 8;
-            backgroundColor: 'blue';
-            cornerRadius: 10;
-            yourself)
-        into: [ :col :item | col add: (template value: item) ]
+        spacing: 8;
+        padding: 8;
+        backgroundColor: 'blue';
+        cornerRadius: 10;
+        yourself) into: [ :col :item |
+        col add: (template value: item)
+    ]
 ]

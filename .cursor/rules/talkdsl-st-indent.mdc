@@ -1,0 +1,30 @@
+---
+description: Always format TalkDSL/Smalltalk .st sources with indentation that shows parent/child structure.
+globs: **/*.st
+alwaysApply: true
+---
+
+# Smalltalk indentation
+
+Format every `.st` file so nesting is obvious. Use 4 spaces. Do not leave widget children at the same indent as their parent.
+
+- Method bodies, block bodies, dictionary entries, and cascade messages indent one level under their opener.
+- Put the receiver on its own line when a cascade has children or more than one message.
+- Put each cascade message on its own line.
+- Indent `add:` / `content:` / `detail:` / `flyout:` children under the parent widget.
+
+```smalltalk
+^ ScrollView new
+    add: (VerticalStack new
+        spacing: 10;
+        add: (Card new
+            padding: 14;
+            add: (Label new
+                text: 'No data template';
+                yourself);
+            yourself);
+        yourself);
+    yourself
+```
+
+Reformat with `python3 scripts/format-talkdsl-st.py --write <project-or-repo>`.
